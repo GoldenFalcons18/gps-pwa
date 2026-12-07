@@ -2171,16 +2171,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             setSingleLine(true)
             setText(java.text.SimpleDateFormat("yyyy/MM/dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date()))
         }
-        val latitude = android.widget.EditText(this).apply {
-            hint = "緯度（十進度）"
-            inputType = 12290
-            setText(latestLat?.toString() ?: "0")
-        }
-        val longitude = android.widget.EditText(this).apply {
-            hint = "経度（十進度）"
-            inputType = 12290
-            setText(latestLon?.toString() ?: "0")
-        }
+        val coordinates = WaypointCoordinatePicker(this, latestLat ?: 0.0, latestLon ?: 0.0)
         val folder = android.widget.Spinner(this).apply {
             adapter = android.widget.ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, folders.map {
                 it + if (it == mainWaypointFolder) " ★デフォルト" else ""
@@ -2194,9 +2185,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             addView(name)
             addView(TextView(this@MainActivity).apply { text = "保存フォルダ" })
             addView(folder)
-            addView(TextView(this@MainActivity).apply { text = "座標（十進度）" })
-            addView(latitude)
-            addView(longitude)
+            addView(TextView(this@MainActivity).apply { text = "緯度 / 経度" })
+            addView(coordinates)
             addView(Button(this@MainActivity).apply {
                 text = "マーク・色"
                 setOnClickListener {
@@ -2209,26 +2199,17 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
         val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle("新規ウェイポイント")
-            .setView(form)
+            .setView(android.widget.ScrollView(this).apply { addView(form) })
             .setNegativeButton("キャンセル", null)
-            .setPositiveButton("保存", null)
+            .setPositiveButton("完了", null)
+            .setNeutralButton("保存してナビゲート", null)
             .create()
         dialog.setOnShowListener {
-            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
-                val lat = latitude.text.toString().toDoubleOrNull()
-                val lon = longitude.text.toString().toDoubleOrNull()
-                if (lat == null || !lat.isFinite() || lat !in -90.0..90.0) {
-                    latitude.error = "緯度は -90〜90 で入力してください"
-                    return@setOnClickListener
-                }
-                if (lon == null || !lon.isFinite() || lon !in -180.0..180.0) {
-                    longitude.error = "経度は -180〜180 で入力してください"
-                    return@setOnClickListener
-                }
+            fun save(andNavigate: Boolean) {
                 val point = Waypoint(
                     name = name.text.toString().trim().ifEmpty { "Waypoint ${waypoints.size + 1}" },
-                    lat = lat,
-                    lon = lon,
+                    lat = coordinates.latitude,
+                    lon = coordinates.longitude,
                     mark = mark,
                     color = color,
                     group = folders.getOrElse(folder.selectedItemPosition) { mainWaypointFolder }
@@ -2238,8 +2219,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 renderWaypointList()
                 updateNavigationUi()
                 dialog.dismiss()
-                if(makeTarget) confirmTarget(point)
+                if (makeTarget || andNavigate) confirmTarget(point)
             }
+            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener { save(false) }
+            dialog.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).setOnClickListener { save(true) }
         }
         dialog.show()
     }
@@ -2822,25 +2805,22 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
         val name=editor(original.name)
         name.setSingleLine(true)
-        val lat=editor(original.lat.toString(),"緯度（十進度）",12290)
-        val lon=editor(original.lon.toString(),"経度（十進度）",12290)
+        val coordinates = WaypointCoordinatePicker(this, original.lat, original.lon)
         val content = LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
             setPadding((20*density).toInt(),(8*density).toInt(),(20*density).toInt(),(8*density).toInt())
             setBackgroundColor(Color.rgb(22,22,22))
             addView(label("名前"));addView(name)
             addView(label("保存フォルダ"));addView(folder)
-            addView(label("緯度・経度（十進度）"));addView(lat);addView(lon)
+            addView(label("緯度 / 経度"));addView(coordinates)
             addView(Button(this@MainActivity).apply { text="マーク・色";setOnClickListener { WaypointAppearanceDialog.show(this@MainActivity,mark,color) { m,c->mark=m;color=c } } })
         }
-        val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("ウェイポイントを編集").setView(content)
-            .setNegativeButton("キャンセル", null).setPositiveButton("保存", null).create()
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("ウェイポイントを編集")
+            .setView(android.widget.ScrollView(this).apply { addView(content) })
+            .setNegativeButton("キャンセル", null).setPositiveButton("完了", null).create()
         dialog.setOnShowListener {
             dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
-                val latitude = lat.text.toString().toDoubleOrNull(); val longitude = lon.text.toString().toDoubleOrNull()
-                if (latitude == null || !latitude.isFinite() || latitude !in -90.0..90.0) { lat.error = "-90〜90で入力"; return@setOnClickListener }
-                if (longitude == null || !longitude.isFinite() || longitude !in -180.0..180.0) { lon.error = "-180〜180で入力"; return@setOnClickListener }
-                val changed = original.copy(name = name.text.toString().trim().ifEmpty { original.name }, lat = latitude, lon = longitude, mark = mark, color = color, group = folders[folder.selectedItemPosition])
+                val changed = original.copy(name = name.text.toString().trim().ifEmpty { original.name }, lat = coordinates.latitude, lon = coordinates.longitude, mark = mark, color = color, group = folders[folder.selectedItemPosition])
                 val index = waypoints.indexOfFirst { it.id == original.id }
                 if (index >= 0) waypoints[index] = changed
                 if (activeWaypoint?.id == original.id) activeWaypoint = changed
