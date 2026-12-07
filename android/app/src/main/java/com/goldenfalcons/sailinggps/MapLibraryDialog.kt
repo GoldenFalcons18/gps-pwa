@@ -10,11 +10,99 @@ class MapLibraryDialog(private val context: Context, private val points: () -> L
     private val export: (List<Waypoint>, List<MapFeature>, String) -> Unit, private val importFile: () -> Unit) {
     private fun menu(title: String, actions: List<Pair<String,()->Unit>>) { AlertDialog.Builder(context).setTitle(title).setItems(actions.map{it.first}.toTypedArray()){_,i->actions[i].second()}.setNegativeButton("閉じる",null).show() }
     private fun groups() = (state().groups+points().map{it.group}+state().features.map{it.group}).filter{it.isNotBlank()}.distinct().sorted()
-    fun show(): Unit = if(BuildConfig.DEBUG && (context as? android.app.Activity)?.intent?.getBooleanExtra("previewCircleEditor",false)==true) editFeature(points().firstOrNull()?.let{MapFeature(name=it.name,kind="circle",waypointIds=listOf(it.id))},"circle") else menu("地点・グループ・エリア",listOf(
-        "KMZ / KML / JSON インポート" to importFile, "エクスポート" to { exportScope() },
-        "グループ" to { groupList() }, "円エリアを作成" to { editFeature(null,"circle") },
-        "囲みエリアを作成" to { editFeature(null,"area") }, "地点間の直線を作成" to { editFeature(null,"line") },
-        "エリア・直線の一覧" to { featureList() }))
+    fun show() {
+        if (BuildConfig.DEBUG && (context as? android.app.Activity)?.intent?.getBooleanExtra("previewCircleEditor", false) == true) {
+            editFeature(points().firstOrNull()?.let { MapFeature(name = it.name, kind = "circle", waypointIds = listOf(it.id)) }, "circle")
+            return
+        }
+        fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
+        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(context)
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(android.graphics.Color.BLACK)
+        }
+        val header = LinearLayout(context).apply {
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(4), dp(8), 0)
+        }
+        header.addView(TextView(context).apply {
+            text = "地点・グループ・エリア"
+            textSize = 19f
+            setTextColor(android.graphics.Color.WHITE)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(Button(context).apply {
+            text = "完了"
+            isAllCaps = false
+            background = null
+            setTextColor(android.graphics.Color.rgb(255, 159, 10))
+            setOnClickListener { dialog.dismiss() }
+        })
+        root.addView(header)
+        val content = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), 0, dp(16), dp(20))
+        }
+        fun section(title: String, actions: List<Pair<String, () -> Unit>>, note: String? = null) {
+            content.addView(TextView(context).apply {
+                text = title
+                textSize = 13f
+                setTextColor(android.graphics.Color.LTGRAY)
+                setPadding(dp(8), dp(16), 0, dp(6))
+            })
+            val group = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                clipToOutline = true
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(android.graphics.Color.rgb(28, 28, 30))
+                    cornerRadius = dp(12).toFloat()
+                }
+            }
+            actions.forEachIndexed { index, (title, action) ->
+                group.addView(Button(context).apply {
+                    text = title
+                    textSize = 16f
+                    isAllCaps = false
+                    gravity = android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.START
+                    setTextColor(android.graphics.Color.rgb(255, 159, 10))
+                    backgroundTintList = null
+                    background = null
+                    minimumHeight = dp(48)
+                    setPadding(dp(14), dp(6), dp(14), dp(6))
+                    setOnClickListener { dialog.dismiss(); action() }
+                }, LinearLayout.LayoutParams(-1, -2))
+                if (index < actions.lastIndex) group.addView(android.view.View(context).apply {
+                    setBackgroundColor(android.graphics.Color.rgb(58, 58, 60))
+                }, LinearLayout.LayoutParams(-1, dp(1).coerceAtLeast(1)).apply {
+                    marginStart = dp(14)
+                })
+            }
+            if (note != null) group.addView(TextView(context).apply {
+                text = note
+                textSize = 13f
+                setTextColor(android.graphics.Color.LTGRAY)
+                setPadding(dp(14), dp(6), dp(14), dp(12))
+            })
+            content.addView(group)
+        }
+        section("インポート", listOf("KMZ / KML / JSON インポート" to importFile),
+            "コンパス55のKMZを選べます。既存の地点は残して追加します。")
+        section("エクスポート", listOf("エクスポート" to { exportScope() }))
+        section("グループ", listOf("グループ" to { groupList() }))
+        section("エリア・直線", listOf(
+            "円エリアを作成" to { editFeature(null, "circle") },
+            "囲みエリアを作成" to { editFeature(null, "area") },
+            "地点間の直線を作成" to { editFeature(null, "line") },
+            "エリア・直線の一覧" to { featureList() }
+        ))
+        val scroll = ScrollView(context).apply { addView(content) }
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        dialog.setContentView(root)
+        dialog.show()
+        dialog.behavior.skipCollapsed = true
+        dialog.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+        dialog.window?.setLayout(-1, -1)
+    }
     private fun selected(title: String, source: List<Waypoint> = points(), done: (List<Waypoint>)->Unit) {
         val all=source;val order=mutableListOf<Int>()
         AlertDialog.Builder(context).setTitle(title + "（選択順に結ぶ）")
