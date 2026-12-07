@@ -91,6 +91,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private var running = false
     private var recordingPaused = false
     private var pendingStartAfterLocationPermission = false
+    private var pendingNewTrack = false
     private var backgroundPermissionPromptShownThisSession = false
     private var gpsGapSeconds = 0L
 
@@ -1627,12 +1628,16 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     }
 
     private fun setupButtons() {
-        b.btnStart.setOnClickListener { startGpsLogging() }
+        b.btnStart.setOnClickListener { startGpsLogging(newTrack = !recordingPaused && !running) }
         b.btnStop.setOnClickListener { stopGpsLogging() }
-        b.btnRecordStart.setOnClickListener { startGpsLogging() }
+        b.btnRecordStart.setOnClickListener { startGpsLogging(newTrack = true) }
         b.btnRecordPause.setOnClickListener { pauseGpsLogging() }
         b.btnRecordResume.setOnClickListener { resumeGpsLogging() }
         b.btnRecordStop.setOnClickListener { stopGpsLogging() }
+        if (BuildConfig.DEBUG) listOf(
+            b.btnRecordStart to "record-start", b.btnRecordPause to "record-pause",
+            b.btnRecordResume to "record-resume", b.btnRecordStop to "record-stop"
+        ).forEach { (control, label) -> control.doOnLayoutForPreview(label) }
         b.btnExport.setOnClickListener { exportGpx() }
         b.btnClearTrack.setOnClickListener { clearTrack() }
         b.btnAddWp.setOnClickListener { addWaypointFromInputs() }
@@ -1681,7 +1686,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
     }
 
-    private fun startGpsLogging() {
+    private fun startGpsLogging(newTrack: Boolean = false) {
+        pendingNewTrack = newTrack
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             pendingStartAfterLocationPermission = true
             requestNeededPermissions()
@@ -1728,8 +1734,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     private fun startGpsLoggingWithPermission() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
+        val newTrack = pendingNewTrack
         val intent = Intent(this, GpsLoggingService::class.java).setAction(GpsLoggingService.ACTION_START)
+            .putExtra(GpsLoggingService.EXTRA_NEW_TRACK, newTrack)
         ContextCompat.startForegroundService(this, intent)
+        pendingNewTrack = false
+        if (newTrack) { pointCount = 0; gpsGapSeconds = 0; mapPanel?.clearTrack() }
         running = true
         recordingPaused = false
         updateStatusUi()
@@ -2259,17 +2269,13 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         )
     }
 
-    private fun showNewWaypointDialog(makeTarget: Boolean = false) = showWaypointEditor(
-        Waypoint(
-            name = java.text.SimpleDateFormat("yyyy/MM/dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date()),
-            lat = latestLat ?: 0.0,
-            lon = latestLon ?: 0.0,
-            mark = draftMark,
-            color = draftColor,
-            group = mainWaypointFolder
-        ),
-        makeTarget = makeTarget
+    private fun newWaypointDraft(lat: Double = latestLat ?: 0.0, lon: Double = latestLon ?: 0.0) = Waypoint(
+        name = java.text.SimpleDateFormat("yyyy/MM/dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date()),
+        lat = lat, lon = lon, mark = draftMark, color = draftColor, group = mainWaypointFolder
     )
+
+    private fun showNewWaypointDialog(makeTarget: Boolean = false) =
+        showWaypointEditor(newWaypointDraft(), makeTarget = makeTarget)
 
     private val listAccent get() = Color.rgb(255, 159, 10)
 
@@ -2639,21 +2645,24 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             else if (tag.isEmpty()) Toast.makeText(this, "マーク名を入力してください", Toast.LENGTH_LONG).show()
             else {
                 val (date, time) = WindMarkLogStore.markDateTime()
-                store.add(MarkLogRow(date, time, tag, point.first, point.second))
-                markTagInput.text.clear()
-                markCount.text = "記録済み: " + store.marks().size + "件"
-                Toast.makeText(this, "マーク位置を記録しました", Toast.LENGTH_SHORT).show()
+                runCatching { store.add(MarkLogRow(date, time, tag, point.first, point.second)) }
+                    .onSuccess {
+                        markTagInput.text.clear()
+                        markCount.text = "記録済み: " + store.marks().size + "件"
+                        Toast.makeText(this, "マーク位置を保存しました", Toast.LENGTH_SHORT).show()
+                    }.onFailure(::transferError)
             }
         }
         markPanel.addView(recordMark)
         markPanel.addView(markCount)
-        markPanel.addView(action("マークCSVを共有") {
+        val shareMarks = action("マークCSVを共有") {
             val csv = store.markCsv()
             shareCsv("mark-log.csv", csv) {
                 pendingMarkCsvText = csv
                 exportMarkCsvDocument.launch("mark-log.csv")
             }
-        })
+        }
+        markPanel.addView(shareMarks)
 
         windPanel.addView(label("風の記録", 14f))
         windPanel.addView(windLocationLabel)
@@ -2667,22 +2676,30 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             else if (direction == null || direction !in 0.0..360.0 || speed == null || !speed.isFinite() || speed < 0.0)
                 Toast.makeText(this, "風向は0〜360°、風速は0以上で入力してください", Toast.LENGTH_LONG).show()
             else {
-                store.add(WindLogRow(WindMarkLogStore.windTime(), point.first, point.second,
-                    if (direction == 360.0) 0.0 else direction, speed))
-                windCount.text = "記録済み: " + store.winds().size + "件"
-                renderLocation()
-                Toast.makeText(this, "風を記録しました", Toast.LENGTH_SHORT).show()
+                runCatching { store.add(WindLogRow(WindMarkLogStore.windTime(), point.first, point.second,
+                    if (direction == 360.0) 0.0 else direction, speed)) }
+                    .onSuccess {
+                        windCount.text = "記録済み: " + store.winds().size + "件"
+                        renderLocation()
+                        Toast.makeText(this, "風を保存しました", Toast.LENGTH_SHORT).show()
+                    }.onFailure(::transferError)
             }
         }
         windPanel.addView(recordWind)
         windPanel.addView(windCount)
-        windPanel.addView(action("風CSVを共有") {
+        val shareWind = action("風CSVを共有") {
             val csv = store.windCsv()
             shareCsv("wind-log.csv", csv) {
                 pendingWindCsvText = csv
                 exportWindCsvDocument.launch("wind-log.csv")
             }
-        })
+        }
+        windPanel.addView(shareWind)
+        if (BuildConfig.DEBUG) listOf(
+            markTagInput to "mark-tag", recordMark to "record-mark", shareMarks to "share-marks",
+            directionInput to "wind-direction", speedInput to "wind-speed", recordWind to "record-wind",
+            shareWind to "share-wind"
+        ).forEach { (control, id) -> control.doOnLayoutForPreview(id) }
 
         markTagInput.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -2727,8 +2744,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         if (isFinishing || isDestroyed) return
         val left = listOf(
             PhoneMenuItem("新規追跡", "新しいカウンターで記録") {
-                if (running || recordingPaused) stopGpsLogging()
-                startGpsLogging()
+                startGpsLogging(newTrack = true)
             },
             PhoneMenuItem(if (running) "カウンターを一時停止" else "カウンターを再開") {
                 if (running) pauseGpsLogging() else startGpsLogging()
@@ -2955,39 +2971,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         showPhoneListSheet(dialog, "航跡一覧（${files.size}件）", "閉じる", list)
     }
 
-    private fun createMapWaypoint(lat: Double, lon: Double) {
-        // Creating a map waypoint must not silently replace the current navigation target.
-        val previousActiveWaypoint = activeWaypoint
-        val input = android.widget.EditText(this).apply { hint = "ウェイポイント名"; setSingleLine(true) }
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; addView(input)
-            addView(Button(this@MainActivity).apply { text = "マーク・色を選ぶ"; setOnClickListener { chooseDraftAppearance() } })
-        }
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("地図の地点を追加")
-            .setMessage("${NavigationUtils.formatDm(lat, true)} / ${NavigationUtils.formatDm(lon, false)}")
-            .setView(content).setNegativeButton("キャンセル", null)
-            .setPositiveButton("保存") { _, _ ->
-                val wp = Waypoint(name = input.text.toString().trim().ifEmpty { "地点 ${waypoints.size + 1}" }, lat = lat, lon = lon, mark = draftMark, color = draftColor, group = mainWaypointFolder)
-                waypoints += wp
-                activeWaypoint = previousActiveWaypoint
-                waypointStore.saveAll(waypoints)
-                waypointStore.setActiveId(previousActiveWaypoint?.id)
-                renderWaypointList(); updateNavigationUi()
-                debug("Map waypoint saved / ${wp.id}")
-                Toast.makeText(this, "${wp.name} を保存しました", Toast.LENGTH_SHORT).show()
-            }.show().also { dialog ->
-                if (BuildConfig.DEBUG) {
-                    dialog.window?.decorView?.viewTreeObserver?.addOnGlobalLayoutListener {
-                        fun bounds(view: android.view.View): String {
-                            val xy = IntArray(2); view.getLocationOnScreen(xy)
-                            return "${xy[0]},${xy[1]},${xy[0] + view.width},${xy[1] + view.height}"
-                        }
-                        android.util.Log.d("SailingUiBounds", "DIALOG input=${bounds(input)} save=${bounds(dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE))}")
-                    }
-                }
-            }
-    }
+    private fun createMapWaypoint(lat: Double, lon: Double) =
+        showWaypointEditor(newWaypointDraft(lat, lon), fromMap = true)
 
     private fun saveCurrentLocationWaypoint(lat: Double, lon: Double) {
         val name = b.etWpName.text.toString().trim().ifEmpty { "現在地 ${waypoints.size + 1}" }
@@ -3021,7 +3006,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     private fun editWaypoint(original: Waypoint) = showWaypointEditor(original, editing = true)
 
-    private fun showWaypointEditor(draft: Waypoint, editing: Boolean = false, makeTarget: Boolean = false) {
+    private fun showWaypointEditor(draft: Waypoint, editing: Boolean = false, makeTarget: Boolean = false, fromMap: Boolean = false) {
         var mark = draft.mark
         var color = draft.color
         var folder = draft.group.ifBlank { mainWaypointFolder }
@@ -3176,7 +3161,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         val done = listButton("完了") { save(false) }
         showPhoneListSheet(dialog, "ウェイポイント", "キャンセル", form, rightAction = done)
         form.requestFocus()
-        if (editing && BuildConfig.DEBUG) {
+        if (BuildConfig.DEBUG && (editing || fromMap)) {
             val decor = dialog.window?.decorView
             val boundsLogger = object : Runnable {
                 private var attempts = 0
@@ -3187,12 +3172,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                         view.getLocationOnScreen(xy)
                         return "${xy[0]},${xy[1]},${xy[0] + view.width},${xy[1] + view.height}"
                     }
-                    android.util.Log.d("SailingUiBounds", "EDIT input=${bounds(name)} save=${bounds(done)}")
+                    android.util.Log.d("SailingUiBounds", "${if (fromMap) "DIALOG" else "EDIT"} input=${bounds(name)} save=${bounds(done)}")
                     decor?.postDelayed(this, 250)
                 }
             }
             decor?.post(boundsLogger)
-            if (intent.getBooleanExtra("autoSaveWaypointEdit", false)) decor?.postDelayed({
+            if (editing && intent.getBooleanExtra("autoSaveWaypointEdit", false)) decor?.postDelayed({
                 intent.getStringExtra("editWaypointName")?.let(name::setText)
                 done.performClick()
             }, 750)

@@ -79,9 +79,17 @@ class WindMarkLogStore(context: Context) {
     }
     private fun append(name: String, value: JSONObject) {
         val file = File(directory, name)
-        val array = runCatching { JSONArray(file.readText()) }.getOrElse { JSONArray() }
+        val atomic = android.util.AtomicFile(file)
+        val array = if (file.exists()) JSONArray(String(atomic.readFully(), Charsets.UTF_8)) else JSONArray()
         array.put(value)
-        file.writeText(array.toString())
+        val stream = atomic.startWrite()
+        try {
+            stream.write(array.toString().toByteArray(Charsets.UTF_8))
+            atomic.finishWrite(stream)
+        } catch (error: Exception) {
+            atomic.failWrite(stream)
+            throw error
+        }
     }
     companion object {
         private val localDateTimeFormatter = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd,HH:mm:ss", Locale.US)

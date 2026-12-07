@@ -179,3 +179,13 @@ jobs:
           name: iPhone-dashboard-screenshots
           path: ios/screenshots/*.png
           if-no-files-found: ignore
+      - name: Verify recording and CSV sharing through the iPhone UI
+        run: bash scripts/test-ios-parity-actions.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iPhone-native-interaction-results
+          path: |
+            ios/parity-actions.xcresult
+            ios/parity-action-evidence/
+          if-no-files-found: ignore

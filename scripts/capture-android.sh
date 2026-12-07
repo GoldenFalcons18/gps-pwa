@@ -9,13 +9,13 @@ adb shell run-as "$APP" mkdir -p shared_prefs
 python3 - <<'PY'
 import xml.etree.ElementTree as E, json
 root=E.Element('map')
-E.SubElement(root,'string',name='items').text=json.dumps([{'id':'test-a','name':'TEST A','lat':35.317433,'lon':139.4661},{'id':'test-b','name':'TEST B','lat':35.320,'lon':139.470}])
-E.SubElement(root,'string',name='activeId').text='test-a'
+E.SubElement(root,'string',name='items').text=json.dumps([{'id':'d50a25bb-f4ca-4367-86e8-85ada59d81d3','name':'TEST A','lat':0.017433,'lon':0.0661},{'id':'d50a25bb-f4ca-4367-86e8-85ada59d81d4','name':'TEST B','lat':0.020,'lon':0.070}])
+E.SubElement(root,'string',name='activeId').text='d50a25bb-f4ca-4367-86e8-85ada59d81d3'
 E.ElementTree(root).write('waypoints.xml',encoding='utf-8',xml_declaration=True)
 PY
 adb shell run-as "$APP" sh -c "'cat > shared_prefs/waypoints.xml'" < waypoints.xml
 mkdir -p screenshots
-adb emu geo fix 139.467 35.318
+adb emu geo fix 0.067 0.018
 adb shell am start -n "$APP/.MainActivity"
 sleep 5
 adb exec-out screencap -p > screenshots/Android-speed.png
@@ -42,10 +42,10 @@ if grep -q 'Wind/mark log screen failed' screenshots/wind-mark-log-runtime.log; 
 # Exercise the current-location action with recording stopped; verify persisted data.
 adb shell am force-stop com.android.launcher3
 # The debug-only launch hook invokes the visible button's real click listener.
-adb emu geo fix 139.467 35.318
+adb emu geo fix 0.067 0.018
 sleep 3
 for counter in 1 2 3 4 5; do
-  adb emu geo fix 139.467 35.318
+  adb emu geo fix 0.067 0.018
   sleep 1
 done
 adb logcat -d -s SailingGpsLogger > screenshots/one-tap-location.log
@@ -57,7 +57,7 @@ root=E.parse('quick-waypoints.xml').getroot()
 items=json.loads(next(n.text for n in root if n.get('name')=='items'))
 assert len(items)==3,items
 point=items[-1]
-assert abs(point['lat']-35.318)<0.0001 and abs(point['lon']-139.467)<0.0001,point
+assert abs(point['lat']-0.018)<0.0001 and abs(point['lon']-0.067)<0.0001,point
 assert next(n.text for n in root if n.get('name')=='activeId')==point['id']
 print('One-tap current waypoint saved and selected with recording stopped')
 PY
@@ -76,7 +76,7 @@ adb shell am force-stop "$APP"
 printf '%s' '<map><boolean name="navigator" value="false"/><boolean name="metricUnits" value="true"/></map>' | adb shell run-as "$APP" sh -c "'cat > shared_prefs/display.xml'"
 adb shell am start -n "$APP/.MainActivity"
 sleep 3
-adb emu geo fix 139.467 35.318
+adb emu geo fix 0.067 0.018
 sleep 2
 adb logcat -d -s SailingGpsLogger > screenshots/metric-units.log
 cat screenshots/metric-units.log
@@ -140,7 +140,7 @@ assert len(items)==4,items
 point=items[-1]
 assert point['name'].startswith('MAP_TE') and len(point['name'])>=6,point
 assert -90<=point['lat']<=90 and -180<=point['lon']<=180, f'Invalid map waypoint coordinate: {point!r}'
-assert abs(point['lat']-35.318)+abs(point['lon']-139.467)>0.0001,point
+assert abs(point['lat']-0.018)+abs(point['lon']-0.067)>0.0001,point
 assert next(n.text for n in root if n.get('name')=='activeId')!=point['id']
 print('Map long press saved a separate coordinate without changing the active target')
 PYVERIFY
@@ -155,7 +155,7 @@ adb emu sensor set acceleration 0:0:9.81
 adb emu sensor set magnetic-field 0:50:-35
 adb logcat -c
 adb shell am start -W -n "$APP/.MainActivity"
-adb emu geo fix 139.467 35.318
+adb emu geo fix 0.067 0.018
 sleep 3
 for CASE in 'north,0:50:-35' 'east,-50:0:-35' 'south,0:-50:-35' 'west,50:0:-35' '359,0.8726:49.9924:-35' '001,-0.8726:49.9924:-35'; do
   LABEL=${CASE%%,*}
@@ -201,7 +201,7 @@ assert mark=='灯台' and color=='#12ABCD',repr((point,mark,color))
 assert len(items)==4
 pathlib.Path('screenshots/appearance-result.txt').write_text('PASS: custom mark and RGB color saved through native dialog and retained after restart; existing waypoints retained.\n')
 PYAPPEARANCEVERIFY
-adb emu geo fix 139.467 35.318
+adb emu geo fix 0.067 0.018
 sleep 3
 adb exec-out screencap -p > screenshots/Android-custom-waypoint-map.png
 adb logcat -d -s AndroidRuntime > screenshots/runtime.log
@@ -211,7 +211,7 @@ if grep -q 'FATAL EXCEPTION' screenshots/runtime.log; then exit 1; fi
 adb shell am force-stop "$APP"
 adb logcat -c
 adb shell am start -W -n "$APP/.MainActivity" --ez clearTarget true
-adb emu geo fix 139.467 35.318
+adb emu geo fix 0.067 0.018
 sleep 4
 adb logcat -d -s SailingUiBounds > screenshots/touch-bounds.log
 read -r WP_X WP_Y < <(python3 - <<'PYTOUCH'
@@ -259,7 +259,7 @@ for key in ['id','lat','lon','mark','color']:assert changed[key]==original[key],
 assert target=='__none__'
 pathlib.Path('screenshots/map-interaction-result.txt').write_text('PASS: target-none survives restart; tap does not select; long press edits existing waypoint without duplication or target changes.\n')
 PYEDITVERIFY
-adb emu geo fix 139.467 35.318
+adb emu geo fix 0.067 0.018
 sleep 2
 adb exec-out screencap -p > screenshots/Android-target-none.png
 adb logcat -d -s AndroidRuntime > screenshots/runtime.log
@@ -269,7 +269,7 @@ if grep -q 'FATAL EXCEPTION' screenshots/runtime.log; then exit 1; fi
 adb shell am force-stop "$APP"
 adb logcat -c
 adb shell am start -W -n "$APP/.MainActivity" --ez previewNavigationOptions true
-adb emu geo fix 139.467 35.318
+adb emu geo fix 0.067 0.018
 sleep 3
 adb exec-out screencap -p > screenshots/Android-navigation-options.png
 adb logcat -d -s SailingUiBounds > screenshots/navigation-options-bounds.log
@@ -463,6 +463,11 @@ for ENTRY in MainMenu:menu ModePicker:mode-picker StartTimer:start-timer Setting
   sleep 3
   adb exec-out screencap -p > "screenshots/Android-$SCREEN.png"
 done
+adb shell am force-stop "$APP"
+adb shell am start -W -n "$APP/.MainActivity" --ez previewWindMarkLog true --ez previewWindTab true >/dev/null
+sleep 3
+adb exec-out screencap -p > screenshots/Android-wind-tab.png
+bash scripts/test-android-parity-actions.sh
 adb logcat -d -s AndroidRuntime > screenshots/ui-parity-runtime.log
 if grep -q 'FATAL EXCEPTION' screenshots/ui-parity-runtime.log; then exit 1; fi
 if [ "$LIBRARY_READY" -ne 1 ]; then

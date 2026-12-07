@@ -165,6 +165,7 @@ final class GPSRecorder: NSObject, ObservableObject, CLLocationManagerDelegate {
     private var waypointTimeout: Timer?
     private let manager = CLLocationManager()
     private var pendingStart = false
+    private var pendingNewTrack = false
     private var alwaysAuthorizationRequestAttempted = false
     private var handle: FileHandle?
     private let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -175,7 +176,11 @@ final class GPSRecorder: NSObject, ObservableObject, CLLocationManagerDelegate {
             return tracksDirectory.appendingPathComponent(name.trimmingCharacters(in: .whitespacesAndNewlines))
         }
         let files = (try? FileManager.default.contentsOfDirectory(at: tracksDirectory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-        return files.filter { $0.pathExtension == "csv" }.sorted { ($0.lastPathComponent) < ($1.lastPathComponent) }.last ?? directory.appendingPathComponent("track.csv")
+        return files.filter { $0.pathExtension == "csv" }.max { a, b in
+            let dateA = (try? a.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+            let dateB = (try? b.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+            return dateA == dateB ? a.lastPathComponent < b.lastPathComponent : dateA < dateB
+        } ?? directory.appendingPathComponent("track.csv")
     }
     private var waypointFile: URL { directory.appendingPathComponent("waypoints.json") }
 
@@ -225,13 +230,15 @@ final class GPSRecorder: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     func start(newTrack: Bool = false) {
-        guard !recording else { return }
+        guard !recording || newTrack else { return }
         if manager.authorizationStatus == .notDetermined {
+            pendingNewTrack = newTrack
             pendingStart = true
             manager.requestWhenInUseAuthorization()
             return
         }
         if manager.authorizationStatus == .authorizedWhenInUse {
+            pendingNewTrack = newTrack
             pendingStart = true
             alwaysAuthorizationRequestAttempted = false
             manager.requestAlwaysAuthorization()
@@ -245,10 +252,25 @@ final class GPSRecorder: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
         do {
             try FileManager.default.createDirectory(at: tracksDirectory, withIntermediateDirectories: true)
-            let resumedName = !newTrack ? (try? String(contentsOf: activeSessionFile, encoding: .utf8))?.trimmingCharacters(in:.whitespacesAndNewlines) : nil
-            let name = resumedName.flatMap { $0.isEmpty ? nil : $0 } ?? "track-\(ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "").replacingOccurrences(of: "-", with: "").replacingOccurrences(of: ".", with: "" )).csv"
+            let resumedName = !newTrack ? (try? String(contentsOf: activeSessionFile, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+            let name: String
+            if let resumedName, !resumedName.isEmpty {
+                name = resumedName
+            } else {
+                let clock = ISO8601DateFormatter()
+                clock.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+                let stamp = clock.string(from: Date()).replacingOccurrences(of: ":", with: "").replacingOccurrences(of: "-", with: "")
+                var sequence = 0
+                var candidate = "track-\(stamp)-0000.csv"
+                while FileManager.default.fileExists(atPath: tracksDirectory.appendingPathComponent(candidate).path) {
+                    sequence += 1
+                    candidate = "track-\(stamp)-\(String(format: "%04d", sequence)).csv"
+                }
+                name = candidate
+            }
             let sessionURL = tracksDirectory.appendingPathComponent(name)
             if !FileManager.default.fileExists(atPath: sessionURL.path) { try Data().write(to: sessionURL) }
+            if newTrack && (recording || recordingPaused) { stop() }
             try name.write(to: activeSessionFile, atomically: true, encoding: .utf8)
             let csv = sessionURL
             try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: csv.path)
@@ -319,6 +341,7 @@ final class GPSRecorder: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
     func stop() {
         pendingStart = false
+        pendingNewTrack = false
         manager.stopUpdatingLocation(); manager.stopUpdatingHeading()
         manager.stopMonitoringSignificantLocationChanges()
         manager.allowsBackgroundLocationUpdates = false
@@ -344,7 +367,9 @@ final class GPSRecorder: NSObject, ObservableObject, CLLocationManagerDelegate {
             case .authorizedAlways:
                 pendingStart = false
                 alwaysAuthorizationRequestAttempted = false
-                start()
+                let requestedNewTrack = pendingNewTrack
+                pendingNewTrack = false
+                start(newTrack: requestedNewTrack)
             case .authorizedWhenInUse:
                 if !alwaysAuthorizationRequestAttempted {
                     alwaysAuthorizationRequestAttempted = true
@@ -928,7 +953,7 @@ struct ContentView: View {
             } else {
                 HStack(spacing: proxy.size.width * 0.12) {
                     VStack(spacing: 5) {
-                        menuTile("新規追跡", detail: "新しいカウンターで記録") { menuAction { if gps.recording { gps.stop() }; gps.start(newTrack: true) } }
+                        menuTile("新規追跡", detail: "新しいカウンターで記録") { menuAction { gps.start(newTrack: true) } }
                         menuTile(gps.recording ? "カウンターを一時停止" : "カウンターを再開") { menuAction { gps.recording ? gps.pause() : gps.start() } }
                         menuTile("カウンターをリセット", detail: "保存した航跡は保持") { menuAction { gps.resetCounter() } }
                         menuTile("地点・グループ・エリア", detail: "入出力・円・囲み・直線") { menuAction { libraryPresented = true } }

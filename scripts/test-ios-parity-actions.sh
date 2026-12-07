@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Same disposable simulator and public synthetic GPS fixture as the screenshot run.
+set -euo pipefail
+cd ios
+APP=com.goldenfalcons.sailinggps
+DEVICE=$(xcrun simctl list devices booted --json | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["udid"] for key,v in d["devices"].items() if "iOS-" in key for x in v if x["state"]=="Booted" and x["name"].startswith("iPhone")))')
+xcrun simctl terminate "$DEVICE" "$APP" || true
+xcrun simctl privacy "$DEVICE" grant location-always "$APP"
+xcrun simctl location "$DEVICE" set "0.020,0.069"
+DATA=$(xcrun simctl get_app_container "$DEVICE" "$APP" data)
+export DATA
+mkdir -p parity-action-evidence
+# Only remove the simulator's test data. Do not run this against a physical device.
+case "$DATA" in */CoreSimulator/Devices/*/data/Containers/Data/Application/*) ;; *) exit 1 ;; esac
+rm -rf "$DATA/Documents/tracks" "$DATA/Documents/active-track.txt" "$DATA/Documents/wind-mark-logs" "$DATA/tmp/shared-csv"
+xcodebuild -project SailingGPS.xcodeproj -scheme SailingGPS -destination "id=$DEVICE" \
+  -configuration Debug -derivedDataPath build -parallel-testing-enabled NO -resultBundlePath parity-actions.xcresult \
+  -only-testing:SailingGPSUITests/NativeParityActions CODE_SIGNING_ALLOWED=NO test
+DATA=$(xcrun simctl get_app_container "$DEVICE" "$APP" data)
+export DATA
+python3 - <<'PY'
+import csv,os
+from pathlib import Path
+container=Path(os.environ["DATA"])
+tracks=sorted((container/"Documents/tracks").glob("*.csv"))
+assert len(tracks)==2,tracks
+assert tracks[0].read_text().count("#session\n")==2,tracks[0]
+assert tracks[1].read_text().count("#session\n")==1,tracks[1]
+assert not (container/"Documents/active-track.txt").exists()
+out=Path("parity-action-evidence")
+(out/"recording.txt").write_text("PASS iPhone UI: first track has two start segments; next recording is a different track. No active marker after stop.\n")
+def rows(kind,header):
+    path=container/"tmp/shared-csv"/f"{kind}-log.csv"
+    with path.open(newline="") as f:
+        r=csv.DictReader(f)
+        assert r.fieldnames==header
+        data=list(r)
+    (out/f"ios-test-{kind}.csv").write_bytes(path.read_bytes())
+    return data
+mark=rows("mark","date,time,mark_tag,latitude,longitude".split(","))
+wind=rows("wind","time,latitude,longitude,wind_from_deg,wind_speed_kn".split(","))
+assert mark[-1]["mark_tag"]=="2S",mark
+assert abs(float(mark[-1]["latitude"])-.020)<.002,mark
+assert float(wind[-1]["wind_from_deg"])==0 and float(wind[-1]["wind_speed_kn"])==8.5,wind
+(out/"csv.txt").write_text("PASS iPhone UI: synthetic mark and wind were recorded; sharing generated valid CSVs. No recipient selected.\n")
+PY

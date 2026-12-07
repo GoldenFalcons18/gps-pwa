@@ -39,6 +39,7 @@ struct WindMarkLogView: View {
     @State private var markRows: [WindMarkPoint] = []
     @State private var windRows: [WindObservation] = []
     @State private var notice = ""
+    @FocusState private var editing: Bool
 
     var body: some View {
         NavigationStack {
@@ -53,42 +54,45 @@ struct WindMarkLogView: View {
                         Text("現在地: " + coordinateText(freshLocation?.coordinate))
                             .font(.footnote).foregroundColor(freshLocation == nil ? Color.orange : Color.secondary)
                         TextField("マーク名（例: 1, 2S, 2P）", text: $markTag)
-                            .textInputAutocapitalization(.characters)
+                            .textInputAutocapitalization(.characters).accessibilityIdentifier("mark-tag")
+                            .focused($editing)
                         Button("現在地のマークを記録", systemImage: "mappin.and.ellipse") { saveMark() }
                             .disabled(freshLocation == nil || markTag.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            .accessibilityIdentifier("record-mark")
                     }
                     Section("記録済み: \(markRows.count)件") {
-                        ShareLinkButton(title: "マークCSVを共有", export: exportMarks)
+                        ShareLinkButton(title: "マークCSVを共有", identifier: "share-marks", export: exportMarks)
                     }
                 } else {
                     Section("風の記録") {
-                        Text("記録位置: " + coordinateText(gps.location?.coordinate))
-                            .font(.footnote).foregroundStyle(gps.location == nil ? .orange : .secondary)
+                        Text("記録位置: " + coordinateText(freshLocation?.coordinate))
+                            .font(.footnote).foregroundStyle(freshLocation == nil ? .orange : .secondary)
                         HStack {
                             Text("風向（風上の方位）")
                             Spacer()
-                            TextField("0–359", text: $windDirection).keyboardType(.decimalPad)
+                            TextField("0–359", text: $windDirection).keyboardType(.decimalPad).accessibilityIdentifier("wind-direction")
                                 .multilineTextAlignment(.trailing).frame(width: 100)
                             Text("°")
                         }
                         HStack {
                             Text("風速")
                             Spacer()
-                            TextField("例 8.5", text: $windSpeed).keyboardType(.decimalPad)
+                            TextField("例 8.5", text: $windSpeed).keyboardType(.decimalPad).accessibilityIdentifier("wind-speed")
                                 .multilineTextAlignment(.trailing).frame(width: 100)
                             Text("kn")
                         }
                         Button("現在地で風を記録", systemImage: "wind") { saveWind() }
-                            .disabled(freshLocation == nil)
+                            .disabled(freshLocation == nil).accessibilityIdentifier("record-wind")
                     }
                     Section("記録済み: \(windRows.count)件") {
-                        ShareLinkButton(title: "風CSVを共有", export: exportWind)
+                        ShareLinkButton(title: "風CSVを共有", identifier: "share-wind", export: exportWind)
                     }
                 }
                 if !notice.isEmpty {
                     Section { Text(notice).foregroundStyle(.orange) }
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle("風・マーク記録")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -111,25 +115,27 @@ struct WindMarkLogView: View {
         let tag = markTag.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !tag.isEmpty else { notice = "マーク名を入力してください"; return }
         let (date, time) = markDateTime()
-        markRows.append(WindMarkPoint(date: date, time: time, mark_tag: tag,
-                                      latitude: location.coordinate.latitude, longitude: location.coordinate.longitude))
-        save(markRows, name: "mark-log.json")
-        markTag = ""
-        notice = "マーク位置を保存しました"
+        let next = markRows + [WindMarkPoint(date: date, time: time, mark_tag: tag,
+                                              latitude: location.coordinate.latitude, longitude: location.coordinate.longitude)]
+        if save(next, name: "mark-log.json") {
+            markRows = next
+            markTag = ""
+            editing = false
+            notice = "マーク位置を保存しました"
+        }
     }
 
     private func saveWind() {
         guard let location = freshLocation else { notice = "GPS位置を取得できません"; return }
         guard let direction = Double(windDirection), (0...360).contains(direction),
-              let speed = Double(windSpeed), speed >= 0 else {
+              let speed = Double(windSpeed), speed.isFinite, speed >= 0 else {
             notice = "風向は0〜360°、風速は0以上の数値を入力してください"
             return
         }
-        windRows.append(WindObservation(time: windTime(), latitude: location.coordinate.latitude,
-                                        longitude: location.coordinate.longitude, wind_from_deg: direction == 360 ? 0 : direction,
-                                        wind_speed_kn: speed))
-        save(windRows, name: "wind-log.json")
-        notice = "風を保存しました"
+        let next = windRows + [WindObservation(time: windTime(), latitude: location.coordinate.latitude,
+                                              longitude: location.coordinate.longitude, wind_from_deg: direction == 360 ? 0 : direction,
+                                              wind_speed_kn: speed)]
+        if save(next, name: "wind-log.json") { windRows = next; notice = "風を保存しました" }
     }
 
     private func loadRows() {
@@ -165,11 +171,15 @@ struct WindMarkLogView: View {
         return value
     }
 
-    private func save<T: Encodable>(_ value: T, name: String) {
+    private func save<T: Encodable>(_ value: T, name: String) -> Bool {
         do {
             guard let url = dataDirectory()?.appendingPathComponent(name) else { throw CocoaError(.fileNoSuchFile) }
             try JSONEncoder().encode(value).write(to: url, options: .atomic)
-        } catch { notice = "保存に失敗しました: \(error.localizedDescription)" }
+            return true
+        } catch {
+            notice = "保存に失敗しました: \(error.localizedDescription)"
+            return false
+        }
     }
 
     private func dataDirectory() -> URL? {
@@ -179,23 +189,25 @@ struct WindMarkLogView: View {
         return dir
     }
 
-    private func exportMarks() -> URL {
+    private func exportMarks() throws -> URL {
         let body = (["date,time,mark_tag,latitude,longitude"] + markRows.map {
             "\($0.date),\($0.time),\(csv($0.mark_tag)),\(number($0.latitude)),\(number($0.longitude))"
         }).joined(separator: "\n") + "\n"
-        return export(body, filename: "mark-log.csv")
+        return try export(body, filename: "mark-log.csv")
     }
 
-    private func exportWind() -> URL {
+    private func exportWind() throws -> URL {
         let body = (["time,latitude,longitude,wind_from_deg,wind_speed_kn"] + windRows.map {
             "\($0.time),\(number($0.latitude)),\(number($0.longitude)),\(number($0.wind_from_deg)),\(number($0.wind_speed_kn))"
         }).joined(separator: "\n") + "\n"
-        return export(body, filename: "wind-log.csv")
+        return try export(body, filename: "wind-log.csv")
     }
 
-    private func export(_ text: String, filename: String) -> URL {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
-        try? text.data(using: .utf8)?.write(to: url, options: .atomic)
+    private func export(_ text: String, filename: String) throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("shared-csv", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appendingPathComponent(filename)
+        try Data(text.utf8).write(to: url, options: .atomic)
         return url
     }
 
@@ -257,17 +269,22 @@ struct WindMarkLogView: View {
 
 private struct ShareLinkButton: View {
     let title: String
-    let export: () -> URL
+    let identifier: String
+    let export: () throws -> URL
     @State private var file: ShareFile?
+    @State private var exportError = false
     private struct ShareFile: Identifiable { let id = UUID(); let url: URL }
 
     var body: some View {
         Button {
-            file = ShareFile(url: export())
+            do { file = ShareFile(url: try export()) }
+            catch { exportError = true }
         } label: {
             Label(title, systemImage: "square.and.arrow.up")
         }
         .foregroundStyle(.orange)
+        .accessibilityIdentifier(identifier)
+        .alert("CSVを共有できませんでした", isPresented: $exportError) { Button("OK", role: .cancel) {} }
         .sheet(item: $file) { item in
             WindMarkActivityView(items: [item.url])
         }

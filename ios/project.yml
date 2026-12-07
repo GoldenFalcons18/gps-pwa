@@ -62,7 +62,20 @@ targets:
           CODE_SIGN_STYLE: '$(SAILING_CODE_SIGN_STYLE)'
           CODE_SIGN_IDENTITY: '$(SAILING_CODE_SIGN_IDENTITY)'
           PROVISIONING_PROFILE_SPECIFIER: '$(SAILING_PROFILE_UUID)'
-    scheme: {}
+    scheme:
+      testTargets:
+        - SailingGPSUITests
+  SailingGPSUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: SailingGPS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.goldenfalcons.sailinggps.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: '5.0'
   SailingGPSWatch:
     type: application
     platform: watchOS
