@@ -2366,7 +2366,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         windPanel.addView(windCount)
         windPanel.addView(action("風CSVを保存") {
             pendingWindCsvText = store.windCsv()
-            exportWindCsvDocument.launch("race-wind-log.csv")
+            exportWindCsvDocument.launch("wind-log.csv")
         })
 
         root.addView(tabs)
