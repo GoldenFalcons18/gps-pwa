@@ -487,7 +487,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     }
 
     private fun setupFocusPanel() {
-        val largeReadingSp=(resources.configuration.screenWidthDp*0.32f).toInt().coerceIn(84,144)
+        val largeReadingSp=(resources.configuration.screenWidthDp * 0.48f).toInt().coerceIn(84, 190)
         fun card(label:String,color:Int,valueMaxSp:Int=84):Pair<LinearLayout,TextView> {
             val column=LinearLayout(this).apply {
                 orientation=LinearLayout.VERTICAL; gravity=android.view.Gravity.CENTER; setPadding(6,6,6,6)
@@ -502,7 +502,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             column.addView(title,LinearLayout.LayoutParams(-1,-2))
             val value=TextView(this).apply {
                 text="—"; setTextColor(color); textSize=valueMaxSp.toFloat()
-                typeface=android.graphics.Typeface.MONOSPACE; gravity=android.view.Gravity.CENTER
+                typeface=android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD); gravity=android.view.Gravity.CENTER
                 setSingleLine(); ellipsize=android.text.TextUtils.TruncateAt.END
                 includeFontPadding=false
                 layoutParams=LinearLayout.LayoutParams(-1,0,1f)
@@ -531,7 +531,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         targetCard.setOnClickListener { showNavigationOptions() }
         targetCard.contentDescription="目標方位。タップして目標地点を変更"
         targetRow.addView(targetCard,LinearLayout.LayoutParams(0,-1,1f).apply { setMargins(0,4,4,4) })
-        val (distanceCard,distanceValue)=card("",Color.WHITE,52)
+        val (distanceCard,distanceValue)=card("目標距離（nm）",Color.WHITE,72)
         focusDistance=distanceValue
         targetRow.addView(distanceCard,LinearLayout.LayoutParams(0,-1,1f).apply { setMargins(4,4,0,4) })
         b.focusPanel.addView(targetRow,LinearLayout.LayoutParams(-1,0,1f))
