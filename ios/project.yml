@@ -58,6 +58,8 @@ targets:
         CURRENT_PROJECT_VERSION: 149
         TARGETED_DEVICE_FAMILY: '1,2'
       configs:
+        Debug:
+          CURRENT_PROJECT_VERSION: 27
         Release:
           CODE_SIGN_STYLE: '$(SAILING_CODE_SIGN_STYLE)'
           CODE_SIGN_IDENTITY: '$(SAILING_CODE_SIGN_IDENTITY)'
@@ -93,6 +95,8 @@ targets:
         CURRENT_PROJECT_VERSION: 149
         SKIP_INSTALL: YES
       configs:
+        Debug:
+          CURRENT_PROJECT_VERSION: 27
         Release:
           CODE_SIGN_STYLE: '$(SAILING_CODE_SIGN_STYLE)'
           CODE_SIGN_IDENTITY: '$(SAILING_CODE_SIGN_IDENTITY)'

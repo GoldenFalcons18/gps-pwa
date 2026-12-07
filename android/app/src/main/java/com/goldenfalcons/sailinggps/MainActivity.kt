@@ -246,7 +246,14 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             draftMark="港";saveCurrentLocationWaypoint(35.318,139.467)
             b.root.post { editWaypoint(waypoints.last()) }
         }
-        if (BuildConfig.DEBUG && intent.getBooleanExtra("previewLibrary", false)) b.root.postDelayed({ showMapLibrary() }, 350)
+        if (BuildConfig.DEBUG && intent.getBooleanExtra("previewLibrary", false)) {
+            b.root.postDelayed({
+                if (!isFinishing && !isDestroyed) {
+                    android.util.Log.d("SailingUiBounds", "MAP_LIBRARY opening")
+                    showMapLibrary()
+                }
+            }, 1000)
+        }
         if (BuildConfig.DEBUG && intent.getBooleanExtra("previewWaypointEdit", false)) b.root.post {
             waypoints.firstOrNull { it.name == "MAP_TEST" }?.let(::editWaypoint)
         }

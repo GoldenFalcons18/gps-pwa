@@ -194,10 +194,14 @@ class MapLibraryDialog(private val context: Context, private val points: () -> L
         root.addView(ScrollView(context).apply { addView(content) }, LinearLayout.LayoutParams(-1, 0, 1f))
         dialog.setContentView(root)
         dialog.show()
-        if (BuildConfig.DEBUG) root.post {
-            if (root.isShown && root.width > 0 && content.width > 0) {
-                android.util.Log.d("SailingUiBounds", "MAP_LIBRARY rendered")
-            }
+        if (BuildConfig.DEBUG) {
+            root.viewTreeObserver.addOnGlobalLayoutListener(object : android.view.ViewTreeObserver.OnGlobalLayoutListener {
+                override fun onGlobalLayout() {
+                    if (!root.isShown || root.width <= 0 || content.width <= 0) return
+                    root.viewTreeObserver.removeOnGlobalLayoutListener(this)
+                    android.util.Log.d("SailingUiBounds", "MAP_LIBRARY rendered")
+                }
+            })
         }
         dialog.window?.apply {
             setBackgroundDrawableResource(android.R.color.transparent)

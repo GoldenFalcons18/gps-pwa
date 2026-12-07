@@ -327,11 +327,19 @@ adb shell am start -n "$APP/.MainActivity" --ez previewLibraryOverlay true >/dev
 sleep 3
 adb exec-out screencap -p > screenshots/Android-library-overlays.png
 adb shell am force-stop "$APP"
-adb shell am start -n "$APP/.MainActivity" --ez previewLibrary true >/dev/null
-sleep 2
+adb logcat -c
+adb shell am start -W -n "$APP/.MainActivity" --ez previewLibrary true >/dev/null
+LIBRARY_READY=0
+for ATTEMPT in $(seq 1 10); do
+  adb logcat -d -s SailingUiBounds > screenshots/map-library-bounds.log
+  if grep -Fq "MAP_LIBRARY rendered" screenshots/map-library-bounds.log; then
+    LIBRARY_READY=1
+    break
+  fi
+  sleep 1
+done
 adb exec-out screencap -p > screenshots/Android-map-library.png
-adb logcat -d -s SailingUiBounds > screenshots/map-library-bounds.log
-grep -Fq "MAP_LIBRARY rendered" screenshots/map-library-bounds.log
+adb logcat -d -s AndroidRuntime SailingGpsLogger > screenshots/map-library-runtime.log
 adb shell run-as "$APP" cat shared_prefs/waypoints.xml > screenshots/library-persistence.xml
 python3 - <<'PYLIBRARY'
 import json,pathlib,xml.etree.ElementTree as E
@@ -457,3 +465,8 @@ for ENTRY in MainMenu:menu ModePicker:mode-picker StartTimer:start-timer Setting
 done
 adb logcat -d -s AndroidRuntime > screenshots/ui-parity-runtime.log
 if grep -q 'FATAL EXCEPTION' screenshots/ui-parity-runtime.log; then exit 1; fi
+if [ "$LIBRARY_READY" -ne 1 ]; then
+  cat screenshots/map-library-bounds.log screenshots/map-library-runtime.log
+  echo "Map library did not render; other screen captures are available." >&2
+  exit 1
+fi

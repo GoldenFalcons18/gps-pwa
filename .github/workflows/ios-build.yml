@@ -22,12 +22,24 @@ jobs:
         working-directory: ios
       - run: xcodebuild -project SailingGPS.xcodeproj -scheme SailingGPS -destination 'generic/platform=iOS Simulator' -configuration Debug -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
         working-directory: ios
+      - name: Verify iPhone and Watch preview build numbers
+        working-directory: ios
+        run: |
+          python3 - <<'PYTHON'
+          import pathlib, plistlib
+          for product in ("Debug-iphonesimulator/SailingGPS.app", "Debug-watchsimulator/SailingGPSWatch.app"):
+              path = pathlib.Path("build/Build/Products") / product / "Info.plist"
+              with path.open("rb") as file:
+                  build = plistlib.load(file)["CFBundleVersion"]
+              print(f"{product}: build {build}")
+              assert str(build) == "27", (product, build)
+          PYTHON
       - uses: actions/upload-artifact@v4
         with:
           name: iPhone-simulator-build-not-installable-on-device
           path: ios/build/Build/Products/Debug-iphonesimulator/*.app
       - name: Build unsigned iPhone device target
-        run: xcodebuild -project SailingGPS.xcodeproj -scheme SailingGPS -destination 'generic/platform=iOS' -configuration Release -derivedDataPath device-build CODE_SIGNING_ALLOWED=NO build
+        run: xcodebuild -project SailingGPS.xcodeproj -scheme SailingGPS -destination 'generic/platform=iOS' -configuration Release -derivedDataPath device-build CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=27 build
         working-directory: ios
 
       - name: Capture Watch navigation and speed previews
