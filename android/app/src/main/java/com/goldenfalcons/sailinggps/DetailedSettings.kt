@@ -15,7 +15,12 @@ class DetailedSettings(private val activity:Activity,private val library:MapLibr
     private val onModeSelected:(Int)->Unit = {},private val refresh:()->Unit) {
     private val prefs=activity.getSharedPreferences("display",Context.MODE_PRIVATE)
     private fun menu(title:String,items:List<Pair<String,()->Unit>>) = menuSections(title,listOf("" to items))
-    private fun menuSections(title:String,sections:List<Pair<String,List<Pair<String,()->Unit>>>>) {
+    private fun menuSections(
+        title: String,
+        sections: List<Pair<String, List<Pair<String, () -> Unit>>>>,
+        readOnly: Set<String> = emptySet(),
+        headingSwitch: Boolean = false
+    ) {
         val sheet=com.google.android.material.bottomsheet.BottomSheetDialog(activity)
         val density=activity.resources.displayMetrics.density
         val root=android.widget.LinearLayout(activity).apply {
@@ -57,11 +62,30 @@ class DetailedSettings(private val activity:Activity,private val library:MapLibr
                 clipToOutline=true
             }
             items.forEachIndexed { index,item ->
-                val row=android.widget.TextView(activity).apply {
+                val row = if (headingSwitch && item.first == "端末の向きで追従") {
+                    androidx.appcompat.widget.SwitchCompat(activity).apply {
+                        text = item.first
+                        textSize = 17f
+                        setTextColor(android.graphics.Color.WHITE)
+                        minHeight = (54*density).toInt()
+                        setPadding((16*density).toInt(),(10*density).toInt(),(16*density).toInt(),(10*density).toInt())
+                        isChecked = !bool("preferGpsHeading", false)
+                        setOnCheckedChangeListener { _, checked ->
+                            prefs.edit().putBoolean("preferGpsHeading", !checked).apply()
+                            refresh()
+                        }
+                    }
+                } else android.widget.TextView(activity).apply {
                     text=item.first;textSize=17f;setTextColor(android.graphics.Color.WHITE)
                     gravity=android.view.Gravity.CENTER_VERTICAL;minHeight=(54*density).toInt()
                     setPadding((16*density).toInt(),(10*density).toInt(),(16*density).toInt(),(10*density).toInt())
-                    isClickable=true;isFocusable=true;setOnClickListener { sheet.dismiss();item.second() }
+                    if (item.first !in readOnly) {
+                        isClickable=true;isFocusable=true;setOnClickListener { sheet.dismiss();item.second() }
+                    } else if (item.first == "OFFではGPS進行方位で追従します") {
+                        textSize = 13f
+                        setTextColor(android.graphics.Color.LTGRAY)
+                        minHeight = 0
+                    }
                 }
                 group.addView(row,android.widget.LinearLayout.LayoutParams(-1,-2))
                 if(index<items.lastIndex) group.addView(android.view.View(activity).apply { setBackgroundColor(android.graphics.Color.rgb(58,58,60)) },
@@ -188,17 +212,24 @@ class DetailedSettings(private val activity:Activity,private val library:MapLibr
             }
         })
     }
-    fun show():Unit=menuSections("設定",listOf(
+    fun show() {
+        val version = "Sailing GPS ${BuildConfig.VERSION_NAME} · build ${BuildConfig.VERSION_CODE}"
+        val gpsReadout = gpsStatus.ifBlank { "GPS精度 —" }
+        val headingHelp = "OFFではGPS進行方位で追従します"
+        menuSections("設定", listOf(
         "表示" to listOf(
+            "単位：${if(bool("metricUnits",false)) "km/h / m・km" else "knot / nm"}" to { booleanChoice("単位","metricUnits",listOf("knot / nm","km/h / m・km")) },
             "モード：${listOf("スピードメーター","ナビゲーション","セーリング","タイマー","シグナル","風・マーク記録").getOrElse(prefs.getInt("displayMode",0)) { "スピードメーター" }} " to {
                 val labels=listOf("スピードメーター","ナビゲーション","セーリング","タイマー","シグナル","風・マーク記録")
                 menu("モード選択",labels.mapIndexed { index,label ->
                     (if(prefs.getInt("displayMode",0)==index) "✓  " else "    ")+label to { onModeSelected(index);refresh() }
                 })
             },
-            "単位：${if(bool("metricUnits",false)) "km/h・m/km" else "knot・nm"}" to { booleanChoice("単位","metricUnits",listOf("knot・nm","km/h・m/km")) },
-            "地図の追従方位：${if(bool("preferGpsHeading",false)) "GPS進路" else "磁気コンパス"}" to { booleanChoice("地図の追従方位","preferGpsHeading",listOf("磁気コンパス","GPS進路")) },
-            "計器の北基準：${if(bool("instrumentMagnetic",false)) "磁北" else "真北"}" to { booleanChoice("計器の北基準","instrumentMagnetic",listOf("真北","磁北")) },
+            "端末の向きで追従" to {},
+            headingHelp to {},
+            "計器の方位：${if(bool("instrumentMagnetic",false)) "磁気コンパス・磁北" else "GPS進路・真北"}" to {
+                booleanChoice("計器の方位","instrumentMagnetic",listOf("GPS進路・真北","磁気コンパス・磁北"))
+            },
             "コンパス中央の表示：${if(prefs.getString("compassCenterMode","absolute")=="relative") "相対方位" else "絶対方位"}" to { choice("コンパス中央の表示","compassCenterMode",listOf("絶対方位","相対方位（左右）"),listOf("absolute","relative"),"absolute") },
             "下部コンパス表示：${if(prefs.getString("bottomCompassStyle","coordinates")=="numericTape") "数値テープ" else "方位・座標"}" to { choice("下部コンパス表示","bottomCompassStyle",listOf("方位・座標","数値テープ"),listOf("coordinates","numericTape"),"coordinates") }
         ),
@@ -208,8 +239,10 @@ class DetailedSettings(private val activity:Activity,private val library:MapLibr
         "ウェイポイント" to listOf(
             "デフォルトの保存先：$currentFolder" to { choice("デフォルトの保存先","mainWaypointFolder",folders,folders,currentFolder) }
         ),
-        "GPS" to listOf("GPS・アプリ情報" to { message("GPS・アプリ情報",gpsStatus+"\\n\\nSailing GPS ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})") })
-    ))
+        "GPS" to listOf(gpsReadout to {}),
+        "アプリ" to listOf(version to {})
+        ), readOnly = setOf(gpsReadout, version, headingHelp), headingSwitch = true)
+    }
 
     private fun display():Unit=menu("速度・単位・座標・時刻",listOf(
         "単位：${if(bool("metricUnits",false)) "km/h・m/km" else "knot・nm"}" to {
