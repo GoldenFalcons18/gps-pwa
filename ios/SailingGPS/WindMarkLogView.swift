@@ -96,7 +96,12 @@ struct WindMarkLogView: View {
                     Button("完了", action: onClose).foregroundStyle(.orange)
                 }
             }
-            .onAppear(perform: loadRows)
+            .onAppear {
+                loadRows()
+                #if DEBUG
+                if ProcessInfo.processInfo.arguments.contains("--preview-wind-tab") { selectedLog = 1 }
+                #endif
+            }
         }
         .preferredColorScheme(.dark)
     }

@@ -16,11 +16,10 @@ concurrency:
   cancel-in-progress: false
 jobs:
   upload:
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 55
     environment: testflight
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
       BUILD_NUMBER: ${{ inputs.build_number }}
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       IOS_DISTRIBUTION_P12_BASE64: ${{ secrets.IOS_DISTRIBUTION_P12_BASE64 }}
@@ -36,10 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p testflight-logs
-          xcodebuild -version | tee testflight-logs/toolchain.log
-          SDK_VERSION=$(xcrun --sdk iphoneos --show-sdk-version)
-          echo "iOS SDK: $SDK_VERSION" | tee -a testflight-logs/toolchain.log
-          test "${SDK_VERSION%%.*}" -ge 26
+          bash scripts/verify-ios-sdk.sh | tee testflight-logs/toolchain.log
       - name: Validate configuration
         run: |
           python3 - <<'PY'
@@ -112,7 +108,8 @@ jobs:
           assert all(value.get("ITSAppUsesNonExemptEncryption") is False for value in values), "Encryption declaration missing or not false"
           assert all(value.get("CFBundleVersion") == os.environ["BUILD_NUMBER"] for value in values), "iPhone and Watch build numbers must match BUILD_NUMBER"
           assert len({value.get("CFBundleShortVersionString") for value in values}) == 1, "iPhone and Watch marketing versions must match"
-          print("Encryption export declaration and Watch bundle verified.")
+          assert str(values[0].get("DTSDKName", "")).startswith("iphoneos27"), values[0].get("DTSDKName")
+          print("iOS 27 SDK, encryption export declaration and Watch bundle verified.")
           PY
           swift - "$RUNNER_TEMP/SailingGPS.xcarchive/Products/Applications/SailingGPS.app" <<'SWIFT'
           import Foundation

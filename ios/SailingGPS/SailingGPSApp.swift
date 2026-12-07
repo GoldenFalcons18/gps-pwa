@@ -903,7 +903,7 @@ struct ContentView: View {
                 HStack(spacing: proxy.size.width * 0.12) {
                     VStack(spacing: 5) {
                         menuTile("新規追跡", detail: "新しいカウンターで記録") { menuAction { if gps.recording { gps.stop() }; gps.start(newTrack: true) } }
-                        menuTile(gps.recording ? "カウンターを一時停止" : "カウンターを再開") { menuAction { gps.recording ? gps.stop() : gps.start() } }
+                        menuTile(gps.recording ? "カウンターを一時停止" : "カウンターを再開") { menuAction { gps.recording ? gps.pause() : gps.start() } }
                         menuTile("カウンターをリセット", detail: "保存した航跡は保持") { menuAction { gps.resetCounter() } }
                         menuTile("地点・グループ・エリア", detail: "入出力・円・囲み・直線") { menuAction { libraryPresented = true } }
                         menuTile("WPインポート", detail: "既存の地点を残して追加") { menuAction { importingWaypoints = true } }
@@ -1222,7 +1222,7 @@ struct ContentView: View {
                 modeSelectorPresented = true
                 menuPresented = true
             }
-            if ProcessInfo.processInfo.arguments.contains("--preview-wind-mark-log") { mode = 5 }
+            if ProcessInfo.processInfo.arguments.contains("--preview-wind-mark-log") || ProcessInfo.processInfo.arguments.contains("--preview-wind-tab") { mode = 5 }
             if ProcessInfo.processInfo.arguments.contains("--preview-waypoint-list") { waypointListPresented = true }
             if ProcessInfo.processInfo.arguments.contains("--preview-track-list") { trackListPresented = true }
             if ProcessInfo.processInfo.arguments.contains("--preview-waypoint") {

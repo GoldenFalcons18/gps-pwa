@@ -77,6 +77,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             if(currentDisplayMode>=2) updateNavigationUi()
             updateRecordingDashboard()
             if(currentDisplayMode==4) updateSignalUi()
+            updateWindLogLocation?.invoke()
             uiHandler.postDelayed(this, SignalTiming.millisUntilNextSecond(signalNow()))
         }
     }
@@ -110,6 +111,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private lateinit var focusDistance:TextView
     private var smoothedFocusRelativeAngle:Double?=null
     private var windMarkDialog:androidx.appcompat.app.AlertDialog?=null
+    private var updateWindLogLocation: (() -> Unit)? = null
     private var mapPanel: NavigationMapPanel? = null
     private val displayPrefs by lazy { getSharedPreferences("display", MODE_PRIVATE) }
 
@@ -254,9 +256,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 }
             }, 1000)
         }
-        if (BuildConfig.DEBUG && intent.getBooleanExtra("previewWaypointEdit", false)) b.root.post {
-            waypoints.firstOrNull { it.name == "MAP_TEST" }?.let(::editWaypoint)
-        }
+        if (BuildConfig.DEBUG && intent.getBooleanExtra("previewWaypointEdit", false)) b.root.postDelayed({
+            if (!isFinishing && !isDestroyed) waypoints.firstOrNull { it.name == "MAP_TEST" }?.let(::editWaypoint)
+        }, 750)
         if (BuildConfig.DEBUG && intent.getBooleanExtra("previewMapOperations", false)) b.root.post { showMapOperations(35.319,139.469) }
         if (BuildConfig.DEBUG && intent.getBooleanExtra("previewNavigationOptions", false)) b.root.post { showNavigationOptions() }
         if (BuildConfig.DEBUG) {
@@ -2437,21 +2439,45 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
         val markTagInput = android.widget.EditText(this).apply {
             hint = "マーク名（例: 1, 2S, 2P）"
-            inputType = android.text.InputType.TYPE_CLASS_TEXT
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
             setTextColor(Color.WHITE); setHintTextColor(Color.LTGRAY)
         }
         fun currentPosition(): Pair<Double, Double>? {
             val age = (android.os.SystemClock.elapsedRealtime() - latestFixAt) / 1000.0
             val lat = latestLat; val lon = latestLon
-            return if (lat != null && lon != null && age in 0.0..60.0) lat to lon else null
+            return if (lat != null && lon != null && latestFixAt > 0 && latestAccuracyM?.let { it >= 0 } == true && age in 0.0..60.0) lat to lon else null
         }
         fun coordinate(value: Pair<Double, Double>?): String =
             value?.let { "%.6f, %.6f".format(java.util.Locale.US, it.first, it.second) } ?: "GPS受信待ち"
         fun label(text: String, size: Float = 16f) = TextView(this).apply {
             this.text = text; textSize = size; setTextColor(Color.WHITE); setPadding(8, 8, 8, 8)
         }
-        fun action(text: String, click: () -> Unit) = Button(this).apply {
-            this.text = text; isAllCaps = false; setOnClickListener { click() }
+        fun action(text: String, click: () -> Unit) = androidx.appcompat.widget.AppCompatButton(this).apply {
+            this.text = text
+            configurePhoneButton(this, 0xff232325.toInt(), 0xffff9f0a.toInt(), 15f)
+            gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
+            setOnClickListener { click() }
+        }
+        fun rounded(fill: Int) = android.graphics.drawable.GradientDrawable().apply {
+            setColor(fill); cornerRadius = dp(9).toFloat()
+        }
+        fun shareCsv(fileName: String, value: String, fallback: () -> Unit) {
+            runCatching {
+                val cache = java.io.File(cacheDir, "shared-csv")
+                val old = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+                cache.listFiles()?.filter { it.lastModified() < old }?.forEach { it.deleteRecursively() }
+                val folder = java.io.File(cache, java.util.UUID.randomUUID().toString())
+                check(folder.mkdirs()) { "CSVの一時フォルダを作成できません" }
+                val file = java.io.File(folder, fileName)
+                file.writeText(value, Charsets.UTF_8)
+                val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                    type = "text/csv"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    clipData = android.content.ClipData.newRawUri(fileName, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }, "CSVを共有"))
+            }.onFailure { fallback() }
         }
 
         val root = LinearLayout(this).apply {
@@ -2483,6 +2509,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 addView(field, LinearLayout.LayoutParams(dp(84), -2))
                 addView(label(unit))
             }
+        lateinit var recordMark: Button
+        lateinit var recordWind: Button
         fun renderLocation() {
             val point = currentPosition()
             val value = coordinate(point)
@@ -2491,6 +2519,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             val color = if (point == null) Color.rgb(255, 159, 10) else Color.LTGRAY
             locationLabel.setTextColor(color)
             windLocationLabel.setTextColor(color)
+            recordMark.isEnabled = point != null && markTagInput.text.toString().isNotBlank()
+            recordWind.isEnabled = point != null
         }
         val markTab = action("マーク") {}
         val windTab = action("風") {}
@@ -2500,9 +2530,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             listOf(markTab, windTab).forEachIndexed { index, button ->
                 val selected = (index == 1) == showWind
                 button.isSelected = selected
-                button.backgroundTintList = android.content.res.ColorStateList.valueOf(
-                    if (selected) Color.rgb(78, 78, 82) else Color.rgb(28, 28, 30)
-                )
+                button.background = rounded(if (selected) 0xff68686c.toInt() else 0xff252527.toInt())
+                button.gravity = android.view.Gravity.CENTER
                 button.setTextColor(Color.WHITE)
             }
             renderLocation()
@@ -2515,7 +2544,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         markPanel.addView(label("マーク位置", 14f))
         markPanel.addView(locationLabel)
         markPanel.addView(markTagInput)
-        markPanel.addView(action("現在地のマークを記録") {
+        recordMark = action("現在地のマークを記録") {
             val point = currentPosition()
             val tag = markTagInput.text.toString().trim()
             if (point == null) Toast.makeText(this, "新しいGPS位置を受信してから記録してください", Toast.LENGTH_LONG).show()
@@ -2527,24 +2556,28 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 markCount.text = "記録済み: " + store.marks().size + "件"
                 Toast.makeText(this, "マーク位置を記録しました", Toast.LENGTH_SHORT).show()
             }
-        })
+        }
+        markPanel.addView(recordMark)
         markPanel.addView(markCount)
-        markPanel.addView(action("マークCSVを保存") {
-            pendingMarkCsvText = store.markCsv()
-            exportMarkCsvDocument.launch("mark-log.csv")
+        markPanel.addView(action("マークCSVを共有") {
+            val csv = store.markCsv()
+            shareCsv("mark-log.csv", csv) {
+                pendingMarkCsvText = csv
+                exportMarkCsvDocument.launch("mark-log.csv")
+            }
         })
 
         windPanel.addView(label("風の記録", 14f))
         windPanel.addView(windLocationLabel)
         windPanel.addView(fieldRow("風向（風上の方位）", directionInput, "°"))
         windPanel.addView(fieldRow("風速", speedInput, "kn"))
-        windPanel.addView(action("現在地で風を記録") {
+        recordWind = action("現在地で風を記録") {
             val point = currentPosition()
             val direction = directionInput.text.toString().toDoubleOrNull()
             val speed = speedInput.text.toString().toDoubleOrNull()
             if (point == null) Toast.makeText(this, "GPS位置を受信してから記録してください", Toast.LENGTH_LONG).show()
-            else if (direction == null || direction !in 0.0..360.0 || speed == null || speed < 0.0)
-                Toast.makeText(this, "風向は0〜359°、風速は0以上で入力してください", Toast.LENGTH_LONG).show()
+            else if (direction == null || direction !in 0.0..360.0 || speed == null || !speed.isFinite() || speed < 0.0)
+                Toast.makeText(this, "風向は0〜360°、風速は0以上で入力してください", Toast.LENGTH_LONG).show()
             else {
                 store.add(WindLogRow(WindMarkLogStore.windTime(), point.first, point.second,
                     if (direction == 360.0) 0.0 else direction, speed))
@@ -2552,13 +2585,22 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 renderLocation()
                 Toast.makeText(this, "風を記録しました", Toast.LENGTH_SHORT).show()
             }
-        })
+        }
+        windPanel.addView(recordWind)
         windPanel.addView(windCount)
-        windPanel.addView(action("風CSVを保存") {
-            pendingWindCsvText = store.windCsv()
-            exportWindCsvDocument.launch("wind-log.csv")
+        windPanel.addView(action("風CSVを共有") {
+            val csv = store.windCsv()
+            shareCsv("wind-log.csv", csv) {
+                pendingWindCsvText = csv
+                exportWindCsvDocument.launch("wind-log.csv")
+            }
         })
 
+        markTagInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = renderLocation()
+            override fun afterTextChanged(s: android.text.Editable?) = Unit
+        })
         root.addView(tabs)
         root.addView(markPanel)
         root.addView(windPanel.apply { visibility = View.GONE })
@@ -2580,13 +2622,17 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         container.addView(toolbar)
         container.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         dialog.setOnDismissListener {
-            if(windMarkDialog === dialog) windMarkDialog=null
+            if(windMarkDialog === dialog) {
+                windMarkDialog=null
+                updateWindLogLocation=null
+            }
             if (currentDisplayMode == 5) setDisplayMode(0)
         }
         windMarkDialog=dialog
         dialog.show()
         dialog.window?.setLayout(-1, -1)
-        selectTab(false)
+        updateWindLogLocation = ::renderLocation
+        selectTab(BuildConfig.DEBUG && intent.getBooleanExtra("previewWindTab", false))
     }
 
     private fun showNavigationMenu() {
@@ -2929,7 +2975,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 val index = waypoints.indexOfFirst { it.id == original.id }
                 if (index >= 0) waypoints[index] = changed
                 if (activeWaypoint?.id == original.id) activeWaypoint = changed
-                waypointStore.saveAll(waypoints); renderWaypointList(); updateNavigationUi(); debug("WP edited ${original.id}"); dialog.dismiss()
+                waypointStore.saveAll(waypoints, synchronous = true); renderWaypointList(); updateNavigationUi(); debug("WP edited ${original.id}"); dialog.dismiss()
             }
         }
         dialog.show()
