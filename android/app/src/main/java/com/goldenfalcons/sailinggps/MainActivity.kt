@@ -2388,31 +2388,111 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     }
 
     private fun showNavigationMenu() {
-        val counterAction = when {
-            running -> "カウンターを一時停止"
-            else -> "カウンターを再開"
-        }
-        val actions = listOf(
-            "新規追跡" to {
+        if (isFinishing || isDestroyed) return
+        data class MenuItem(val title: String, val detail: String = "", val action: () -> Unit)
+
+        val dialog = android.app.Dialog(this)
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+        val left = listOf(
+            MenuItem("新規追跡", "新しいカウンターで記録") {
                 if (running || recordingPaused) stopGpsLogging()
                 startGpsLogging()
             },
-            counterAction to {
+            MenuItem(if (running) "カウンターを一時停止" else "カウンターを再開") {
                 if (running) pauseGpsLogging() else startGpsLogging()
             },
-            "カウンターをリセット" to { resetTripCounter() },
-            "地点・グループ・エリア" to { showMapLibrary() },
-            "WPインポート" to { importWaypointsDocument.launch(arrayOf("*/*")) },
-            "追跡・GPX出力" to { exportGpx() },
-            "航跡一覧" to { showTrackList() },
-            "設定" to { showSettings() },
-            "モード" to { showDisplayModePicker() },
-            "新規ウェイポイント" to { showNewWaypointDialog() },
-            "目標" to { showNavigationOptions() },
-            "📍 ウェイポイント" to { showWaypointManager() },
-            "現在地に打つ（保存先：$mainWaypointFolder）" to { addCurrentLocationWaypoint() }
+            MenuItem("カウンターをリセット", "保存した航跡は保持") { resetTripCounter() },
+            MenuItem("地点・グループ・エリア", "入出力・円・囲み・直線") { showMapLibrary() },
+            MenuItem("WPインポート", "既存の地点を残して追加") { importWaypointsDocument.launch(arrayOf("*/*")) },
+            MenuItem("追跡・GPX出力") { exportGpx() },
+            MenuItem("航跡一覧", "保存済み記録を確認") { showTrackList() },
+            MenuItem("設定") { showSettings() },
+            MenuItem("モード", "現在のモード・一覧から選択") { showDisplayModePicker() }
         )
-        showActionPanel("メニュー", actions, "完了", leftColumnCount = 9)
+        val right = listOf(
+            MenuItem("新規ウェイポイント") { showNewWaypointDialog() },
+            MenuItem("目標", activeWaypoint?.name ?: "未設定") { showNavigationOptions() },
+            MenuItem("📍 ウェイポイント", "一覧・編集・削除") { showWaypointManager() },
+            MenuItem("現在地に打つ", "保存先：${mainWaypointFolder}") { addCurrentLocationWaypoint() },
+            MenuItem("完了") {}
+        )
+
+        fun menuColumn(items: List<MenuItem>): android.widget.ScrollView {
+            val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            items.forEachIndexed { index, item ->
+                val label = android.text.SpannableString(
+                    if (item.detail.isEmpty()) item.title else "${item.title}\n${item.detail}"
+                ).apply {
+                    val flags = android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                    setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, item.title.length, flags)
+                    if (item.detail.isNotEmpty()) {
+                        val start = item.title.length + 1
+                        setSpan(android.text.style.RelativeSizeSpan(0.8f), start, length, flags)
+                        setSpan(android.text.style.ForegroundColorSpan(Color.LTGRAY), start, length, flags)
+                    }
+                }
+                val border = if (item.title == "完了") Color.rgb(77, 210, 105) else Color.rgb(255, 165, 0)
+                val tile = Button(this).apply {
+                    text = label
+                    textSize = 16f
+                    setTextColor(Color.WHITE)
+                    isAllCaps = false
+                    minHeight = dp(54)
+                    minimumHeight = dp(54)
+                    minWidth = 0
+                    minimumWidth = 0
+                    gravity = android.view.Gravity.CENTER
+                    setPadding(dp(5), dp(5), dp(5), dp(5))
+                    val shape = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(0xED000000.toInt())
+                        setStroke(dp(1).coerceAtLeast(1), border)
+                        cornerRadius = dp(5).toFloat()
+                    }
+                    backgroundTintList = null
+                    background = android.graphics.drawable.RippleDrawable(
+                        android.content.res.ColorStateList.valueOf(0x44FFFFFF), shape, null
+                    )
+                    setOnClickListener {
+                        dialog.dismiss()
+                        item.action()
+                    }
+                }
+                column.addView(tile, LinearLayout.LayoutParams(-1, -2, 1f).apply {
+                    if (index > 0) topMargin = dp(5)
+                })
+            }
+            return android.widget.ScrollView(this).apply {
+                isFillViewport = true
+                addView(column, android.widget.FrameLayout.LayoutParams(-1, -2))
+            }
+        }
+
+        val menu = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            setBackgroundColor(0x73000000)
+            addView(menuColumn(left), LinearLayout.LayoutParams(0, -1, 1f))
+            addView(View(this@MainActivity).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO },
+                LinearLayout.LayoutParams(0, -1, 0.27f))
+            addView(menuColumn(right), LinearLayout.LayoutParams(0, -1, 1f))
+        }
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(menu) { view, insets ->
+            val safe = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                androidx.core.view.WindowInsetsCompat.Type.displayCutout())
+            view.setPadding(safe.left + dp(4), safe.top + dp(4), safe.right + dp(4), safe.bottom + dp(4))
+            insets
+        }
+        dialog.setContentView(menu)
+        dialog.setCanceledOnTouchOutside(false)
+        dialog.window?.apply {
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        }
+        dialog.show()
+        dialog.window?.setLayout(-1, -1)
+        androidx.core.view.ViewCompat.requestApplyInsets(menu)
     }
 
     private fun showTrackList() {
