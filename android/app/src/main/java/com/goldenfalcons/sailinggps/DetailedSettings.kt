@@ -82,7 +82,7 @@ class DetailedSettings(private val activity:Activity,private val library:MapLibr
                     val labelAndValue = item.first.trim().split("：", limit=2)
                     android.widget.LinearLayout(activity).apply {
                         gravity=android.view.Gravity.CENTER_VERTICAL
-                        minHeight=(48*density).toInt()
+                        minimumHeight=(48*density).toInt()
                         setPadding((16*density).toInt(),(8*density).toInt(),(16*density).toInt(),(8*density).toInt())
                         addView(android.widget.TextView(activity).apply {
                             text=labelAndValue[0]; textSize=16f; setTextColor(android.graphics.Color.WHITE)
