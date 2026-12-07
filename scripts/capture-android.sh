@@ -442,3 +442,14 @@ grep -q 'Rendered page=root title=Settings' screenshots/signal-settings.log
 grep -q 'Rendered page=root title=Settings rows=' screenshots/signal-settings.log
 adb logcat -d -s AndroidRuntime > screenshots/signal-runtime.log
 if grep -q 'FATAL EXCEPTION' screenshots/signal-runtime.log; then exit 1; fi
+# Match the iPhone fixtures for the screens that previously lacked Android captures.
+for ENTRY in MainMenu:menu ModePicker:mode-picker StartTimer:start-timer Settings:settings; do
+  EXTRA="preview${ENTRY%%:*}"
+  SCREEN="${ENTRY#*:}"
+  adb shell am force-stop "$APP"
+  adb shell am start -W -n "$APP/.MainActivity" --ez "$EXTRA" true >/dev/null
+  sleep 3
+  adb exec-out screencap -p > "screenshots/Android-$SCREEN.png"
+done
+adb logcat -d -s AndroidRuntime > screenshots/ui-parity-runtime.log
+if grep -q 'FATAL EXCEPTION' screenshots/ui-parity-runtime.log; then exit 1; fi

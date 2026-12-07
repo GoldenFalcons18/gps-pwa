@@ -252,6 +252,14 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
         if (BuildConfig.DEBUG && intent.getBooleanExtra("previewMapOperations", false)) b.root.post { showMapOperations(35.319,139.469) }
         if (BuildConfig.DEBUG && intent.getBooleanExtra("previewNavigationOptions", false)) b.root.post { showNavigationOptions() }
+        if (BuildConfig.DEBUG) {
+            when {
+                intent.getBooleanExtra("previewMainMenu", false) -> b.root.postDelayed({ showNavigationMenu() }, 350)
+                intent.getBooleanExtra("previewModePicker", false) -> b.root.postDelayed({ showDisplayModePicker() }, 350)
+                intent.getBooleanExtra("previewStartTimer", false) -> b.root.postDelayed({ setDisplayMode(3) }, 350)
+                intent.getBooleanExtra("previewSettings", false) -> b.root.postDelayed({ showSettings() }, 350)
+            }
+        }
         if (BuildConfig.DEBUG && intent.getBooleanExtra("previewWindMarkLog", false)) b.root.postDelayed({ setDisplayMode(5) }, 350)
         if (BuildConfig.DEBUG && intent.getBooleanExtra("clearTarget", false)) clearTarget()
         if (BuildConfig.DEBUG && intent.getBooleanExtra("tapCurrentWaypoint", false)) {
