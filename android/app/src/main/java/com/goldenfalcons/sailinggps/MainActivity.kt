@@ -387,6 +387,25 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 updateStartTimerUi()
             }
         }
+        listOf(1, 3, 5, 10).forEachIndexed { index, minutes ->
+            b.startTimerPresetButtons.addView(Button(this).apply {
+                text = "${minutes}分"
+                isAllCaps = false
+                minWidth = 0
+                minimumWidth = 0
+                setTextColor(Color.WHITE)
+                setPadding(0, 0, 0, 0)
+                setOnClickListener {
+                    val prefs = displayPrefs.edit().putInt("startTimerPreset", index)
+                    if (displayPrefs.getLong("startTimerEndAt", 0L) <= System.currentTimeMillis()) {
+                        prefs.remove("startTimerEndAt").remove("startTimerPausedSeconds")
+                    }
+                    prefs.apply()
+                    b.startTimerPreset.setSelection(index)
+                    updateStartTimerUi()
+                }
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+        }
         b.btnCaptureOuterMark.setOnClickListener { captureStartLineEndpoint("outer") }
         b.btnCaptureSignalBoat.setOnClickListener { captureStartLineEndpoint("signal") }
         b.btnStartTimer.setOnClickListener { toggleStartTimer() }
@@ -994,9 +1013,6 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             else -> 0L
         }
         b.tvSignalClock.text=clock
-        b.tvSignalTitle.text=if(raceStartPending) "スタートまで" else if(waitingForFirstSignal) "クラス旗掲揚待ち · ${event.title}" else event.title
-        b.tvSignalTitle.setBackgroundColor(event.color)
-        b.tvSignalTitle.setTextColor(if(android.graphics.Color.luminance(event.color)<0.45f) Color.WHITE else Color.BLACK)
         val apLowerAt=displayPrefs.getLong("signalPostponementLowerAtMs",0L)
         val apLowerRemainingMs=(apLowerAt-now).coerceAtLeast(0L)
         val signalTimelineNowMs=if(waitingForFirstSignal) now else rowBase+elapsedMs
@@ -1016,6 +1032,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             waitingForFirstSignal -> event.title
             else -> "次の信号待ち"
         }
+        val nextArrow = if (!apLowerIsNext && upcomingEvent?.value?.raised == true) "↑" else "↓"
+        b.tvSignalTitle.text = "$nextArrow  $nextActionTitle"
         b.tvSignalCountdown.text=nextActionRemainingMs?.let { remaining ->
             val seconds=SignalTiming.countdownSeconds(remaining.coerceAtLeast(0L)/1000.0)
             "%02d:%02d".format(seconds/60,seconds%60)
@@ -1057,7 +1075,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             row.visibility=if(orangeRaiseAlreadyDone) View.GONE else View.VISIBLE
             signalRowTimeViews.getOrNull(rowIndex)?.text=if(rowBase>0L) java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.JAPAN).format(java.util.Date(rowBase+rowEvent.secondsAfterStart*1000L)) else signalEventTimeLabel(rowEvent,restartMode)
         }
-        b.btnSignalOrange.text=if(raised.any { it.id=="橙" }) "オレンジ旗 降下" else "オレンジ旗 掲揚"
+        b.btnSignalOrange.text=if(raised.any { it.id=="橙" }) "橙旗 降下" else "橙旗 掲揚"
         b.btnSignalOrange.visibility=View.VISIBLE
         b.signalMast.show(raised,true)
         b.btnSignalStart.text=when {waitingForRestart->"再予告待ち";waitingForFirstSignal->"クラス旗待ち（取消）";running->"一時停止";started && !completed->"再開";completed->"再スタート";else->"開始"}
@@ -1118,7 +1136,21 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         val topActions = if (mode <= 1) actionRow else title
         listOf(b.headerRecordingControls, b.btnCurrentWp).forEach { view ->
             (view.parent as? android.view.ViewGroup)?.removeView(view)
-            topActions.addView(view)
+        }
+        if (mode <= 1) {
+            // Same ordering as iPhone: waypoint on the left, unit centered, record on the right.
+            fun side(view: View, gravity: Int) = android.widget.FrameLayout(this).apply {
+                addView(view, android.widget.FrameLayout.LayoutParams(-2, -2, gravity or android.view.Gravity.CENTER_VERTICAL))
+            }
+            actionRow.removeAllViews()
+            actionRow.addView(side(b.btnCurrentWp, android.view.Gravity.START), LinearLayout.LayoutParams(0, -2, 1f))
+            (b.tvSpeedPanelUnit.parent as? android.view.ViewGroup)?.removeView(b.tvSpeedPanelUnit)
+            actionRow.addView(b.tvSpeedPanelUnit, LinearLayout.LayoutParams(-2, -2))
+            b.tvSpeedPanelUnit.visibility = if (mode == 0) View.VISIBLE else View.GONE
+            actionRow.addView(side(b.headerRecordingControls, android.view.Gravity.END), LinearLayout.LayoutParams(0, -2, 1f))
+        } else {
+            topActions.addView(b.headerRecordingControls)
+            topActions.addView(b.btnCurrentWp)
         }
         val menuDestination = if (mode <= 1) b.trackingSummaryTop else title
         (b.btnFocusMenu.parent as? android.view.ViewGroup)?.removeView(b.btnFocusMenu)
@@ -1308,9 +1340,19 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         val presetSeconds=listOf(1,3,5,10).getOrElse(displayPrefs.getInt("startTimerPreset",2)){5}*60.0
         val remaining=if(running) (end-now)/1000.0 else if(paused>0L) paused.toDouble() else presetSeconds
         val finished=end>0L && !running && paused<=0L
-        b.tvStartCountdown.text=if(finished) "START" else StartLineMath.countdown(remaining)
+        b.tvStartCountdown.text=if(finished) "START!" else StartLineMath.countdown(remaining)
         b.btnAlignStartTimer.isEnabled=running
-        b.tvStartCountdown.setTextColor(if(finished) Color.rgb(255,170,0) else Color.GREEN)
+        b.tvStartCountdown.setTextColor(if(finished) Color.rgb(255,159,10) else Color.rgb(52,199,89))
+        val selectedPreset = displayPrefs.getInt("startTimerPreset", 2).coerceIn(0, 3)
+        for (index in 0 until b.startTimerPresetButtons.childCount) {
+            val button = b.startTimerPresetButtons.getChildAt(index) as Button
+            val selected = index == selectedPreset
+            button.isSelected = selected
+            val tint = if (selected) Color.rgb(35, 124, 69) else Color.rgb(44, 44, 46)
+            if (button.backgroundTintList?.defaultColor != tint) {
+                button.backgroundTintList = android.content.res.ColorStateList.valueOf(tint)
+            }
+        }
         b.btnStartTimer.text=if(running) "一時停止" else if(paused>0) "再開" else "開始"
         fun endpoint(prefix:String):StartLineCoordinate? {
             if(!displayPrefs.getBoolean("${prefix}.set",false)) return null
@@ -1727,7 +1769,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         val speed = latestSpeedMps?.takeIf { it.isFinite() && it >= 0 }?.let{if(it<threshold) 0.0 else it}?.times(if (metricUnits) 3.6 else NavigationUtils.MPS_TO_KT)
         val unit = if (metricUnits) "km/h" else "knot"
         b.tvSpeedUnit.text = "SOG · $unit"
-        b.tvSpeedPanelUnit.text = "SOG · $unit"
+        b.tvSpeedPanelUnit.text = unit
         b.tvSog.text = speed?.let { "%.1f".format(java.util.Locale.US, it) } ?: "--"
         b.tvLargeSpeed.largeDecimal=displayPrefs.getBoolean("largeDecimal",true)
         b.tvLargeSpeed.speedValue = if(BuildConfig.DEBUG && intent.hasExtra("previewSpeed")) intent.getStringExtra("previewSpeed")?.toDoubleOrNull() else speed
