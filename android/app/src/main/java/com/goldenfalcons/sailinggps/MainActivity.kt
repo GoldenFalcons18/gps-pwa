@@ -2015,11 +2015,86 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         dialog.setContentView(android.widget.ScrollView(this).apply { addView(column) }); dialog.show()
         dialog.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
     }
+    private fun showPhoneMapPanel(
+        title: String,
+        subtitle: String,
+        actions: List<Pair<String, () -> Unit>>
+    ) {
+        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+        val orange = Color.rgb(255, 165, 0)
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(4), dp(8), dp(8))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.rgb(21, 21, 21))
+                setStroke(dp(1).coerceAtLeast(1), orange)
+                cornerRadius = dp(8).toFloat()
+            }
+        }
+        val header = LinearLayout(this).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
+        val labels = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        labels.addView(TextView(this).apply {
+            text = title; textSize = 16f; setTextColor(Color.WHITE)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+        })
+        if (subtitle.isNotEmpty()) labels.addView(TextView(this).apply {
+            text = subtitle; textSize = 12f; setTextColor(Color.LTGRAY)
+            typeface = android.graphics.Typeface.MONOSPACE
+        })
+        header.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(Button(this).apply {
+            text = "×"; textSize = 23f; setTextColor(orange)
+            contentDescription = "閉じる"
+            background = null; minWidth = 0; minimumWidth = 0; minimumHeight = dp(48)
+            setPadding(0, 0, 0, 0)
+            setOnClickListener { dialog.dismiss() }
+        }, LinearLayout.LayoutParams(dp(48), -2))
+        panel.addView(header)
+        actions.chunked(2).forEach { pair ->
+            val row = LinearLayout(this)
+            pair.forEachIndexed { index, (label, action) ->
+                val button = Button(this).apply {
+                    text = label; textSize = 14f; setTextColor(Color.WHITE); isAllCaps = false
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                    minWidth = 0; minimumWidth = 0; minimumHeight = dp(62)
+                    setPadding(dp(5), dp(6), dp(5), dp(6))
+                    backgroundTintList = null
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(Color.rgb(46, 46, 46))
+                        setStroke(dp(1).coerceAtLeast(1), orange)
+                        cornerRadius = dp(4).toFloat()
+                    }
+                    setOnClickListener { dialog.dismiss(); action() }
+                }
+                row.addView(button, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                    if (index > 0) marginStart = dp(5)
+                })
+                if (BuildConfig.DEBUG) button.viewTreeObserver.addOnGlobalLayoutListener {
+                    val xy = IntArray(2)
+                    button.getLocationOnScreen(xy)
+                    val bounds = "${xy[0]},${xy[1]},${xy[0] + button.width},${xy[1] + button.height}"
+                    Log.d("SailingUiBounds", "ACTION label=${label.replace("\n", "")} bounds=$bounds")
+                    if (label == "ここにウェイポイントを作成") Log.d("SailingUiBounds", "MAPOPS create=$bounds")
+                }
+            }
+            panel.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(5) })
+        }
+        dialog.setContentView(android.widget.ScrollView(this).apply {
+            setPadding(dp(4), 0, dp(4), dp(4))
+            addView(panel)
+        })
+        dialog.show()
+        (panel.parent?.parent as? View)?.setBackgroundColor(Color.TRANSPARENT)
+        dialog.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        dialog.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+    }
+
     private fun showMapOperations(lat: Double, lon: Double) {
         val coords = NavigationUtils.formatDm(lat,true)+", "+NavigationUtils.formatDm(lon,false)
         val showWaypoints = displayPrefs.getBoolean("showWaypoints",true)
         val showCourse = displayPrefs.getBoolean("showCourse",true)
-        showActionPanel("地図の操作\n$coords", listOf(
+        showPhoneMapPanel("地図の操作", coords, listOf(
             "ここにウェイポイントを作成" to { createMapWaypoint(lat,lon) },
             "座標をコピー" to { (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("座標",coords)); Toast.makeText(this,"座標をコピーしました",Toast.LENGTH_SHORT).show() },
             (if (showWaypoints) "ウェイポイントを非表示" else "ウェイポイントを表示") to { displayPrefs.edit().putBoolean("showWaypoints",!showWaypoints).apply(); mapPanel?.setDisplayOptions(!showWaypoints,showCourse) },
@@ -2027,10 +2102,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         ))
     }
     private fun showNavigationOptions() {
-        showActionPanel("ナビゲーションのオプション", listOf(
+        showPhoneMapPanel("ナビゲーションのオプション", "", listOf(
             "新規ウェイポイント" to { pendingNavigation = false; showNewWaypointDialog(makeTarget = true) },
-            "既存ウェイポイント（近い順）" to { showTargetList(true) },
-            "既存ウェイポイント（最近）" to { showTargetList(false) },
+            "既存ウェイポイント\n（近い順）" to { showTargetList(true) },
+            "既存ウェイポイント\n（最近）" to { showTargetList(false) },
             "目標なし" to { clearTarget() }
         ))
     }
