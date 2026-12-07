@@ -1,6 +1,11 @@
+# 1.9.11
+
+- 風CSVの保存名を正しいテンプレート名 wind-log.csv に修正。
+- Android versionCode 136; iPhone / Watch build 149.
+
 # 1.9.10
 
-- 風・マーク記録をCSVテンプレートに合わせ、マークはdate/time/tag/座標、レース風はtime/位置/風向/風速の列で保存します。
+- 風・マーク記録をCSVテンプレートに合わせ、マークはdate/time/tag/座標、風はtime/位置/風向/風速の列で保存します。
 - 以前に保存したA点・B点の記録も読み込み、A・Bのマークとして新しいCSVへ変換します。
 - Android versionCode 135; iPhone / Watch build 147.
 
