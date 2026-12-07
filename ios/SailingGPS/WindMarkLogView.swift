@@ -185,7 +185,7 @@ struct WindMarkLogView: View {
         let body = (["time,latitude,longitude,wind_from_deg,wind_speed_kn"] + windRows.map {
             "\($0.time),\(number($0.latitude)),\(number($0.longitude)),\(number($0.wind_from_deg)),\(number($0.wind_speed_kn))"
         }).joined(separator: "\n") + "\n"
-        return export(body, filename: "race-wind-log.csv")
+        return export(body, filename: "wind-log.csv")
     }
 
     private func export(_ text: String, filename: String) -> URL {
