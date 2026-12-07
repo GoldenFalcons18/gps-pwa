@@ -2254,20 +2254,64 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         val index = parent.indexOfChild(list)
         val params = list.layoutParams
         parent.removeView(list)
-        val scroll = android.widget.ScrollView(this).apply {
-            isFillViewport = true
-            addView(list)
-        }
-        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("ウェイポイント")
-            .setView(scroll)
-            .setPositiveButton("完了", null)
-            .create()
+        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
         dialog.setOnDismissListener {
             (list.parent as? android.view.ViewGroup)?.removeView(list)
             parent.addView(list, index.coerceIn(0, parent.childCount), params)
         }
+        showPhoneListSheet(dialog, "ウェイポイント", "完了", list) { showNewWaypointDialog() }
+    }
+
+    private fun showPhoneListSheet(
+        dialog: com.google.android.material.bottomsheet.BottomSheetDialog,
+        title: String,
+        closeLabel: String,
+        content: View,
+        add: (() -> Unit)? = null
+    ) {
+        fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.BLACK)
+        }
+        val toolbar = LinearLayout(this).apply {
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(4), dp(8), 0)
+        }
+        toolbar.addView(TextView(this).apply {
+            text = title
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        toolbar.addView(Button(this).apply {
+            text = closeLabel
+            isAllCaps = false
+            background = null
+            setTextColor(Color.rgb(255, 159, 10))
+            setOnClickListener { dialog.dismiss() }
+        })
+        if (add != null) toolbar.addView(Button(this).apply {
+            text = "+"
+            textSize = 22f
+            contentDescription = "新規ウェイポイント"
+            background = null
+            minWidth = 0
+            minimumWidth = 0
+            setTextColor(Color.rgb(255, 159, 10))
+            setOnClickListener { dialog.dismiss(); add() }
+        }, LinearLayout.LayoutParams(dp(48), -2))
+        container.addView(toolbar)
+        val scroll = android.widget.ScrollView(this).apply {
+            isFillViewport = true
+            addView(content, android.widget.FrameLayout.LayoutParams(-1, -2))
+        }
+        container.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        dialog.setContentView(container)
         dialog.show()
+        dialog.behavior.skipCollapsed = true
+        dialog.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+        dialog.window?.setLayout(-1, -1)
     }
 
     private fun resetTripCounter() {
@@ -2611,9 +2655,15 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     private fun showTrackList() {
         val files = GpsLoggingService.allTrackFiles(this).reversed()
-        if (files.isEmpty()) { Toast.makeText(this, "保存済みの航跡はありません", Toast.LENGTH_SHORT).show(); return }
+        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
         val active = GpsLoggingService.activeSessionFile(this).takeIf { it.exists() }?.readText()?.trim()
         val list = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(12, 8, 12, 8) }
+        if (files.isEmpty()) list.addView(TextView(this).apply {
+            text = "保存済みの航跡はありません"
+            setTextColor(Color.LTGRAY)
+            setPadding(dp(12), dp(20), dp(12), dp(20))
+        })
         files.forEach { file ->
             val rows = runCatching { file.readLines().mapNotNull { line ->
                 val p=line.split(','); if(p.size<8) null else {
@@ -2626,7 +2676,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             val duration=if(first!=null&&last!=null) ((last[0]-first[0])/1000).toLong().coerceAtLeast(0) else 0L
             val speeds=rows.map{it[3]}.filter{it.isFinite()&&it>=0}.map{it*NavigationUtils.MPS_TO_KT}
             val date=first?.let{java.text.SimpleDateFormat("yyyy/MM/dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(it[0].toLong()))} ?: file.nameWithoutExtension
-            val isRecording=running && active==file.name
+            val isRecording=(running || recordingPaused) && active==file.name
             val card=android.widget.LinearLayout(this).apply { orientation=android.widget.LinearLayout.VERTICAL;setPadding(12,10,12,10);setBackgroundColor(Color.rgb(24,24,24)) }
             val info=android.widget.LinearLayout(this).apply { orientation=android.widget.LinearLayout.VERTICAL;setPadding(8,0,0,0) }
             info.addView(TextView(this).apply { text=(if(isRecording) "● 記録中  " else "")+date;setTextColor(if(isRecording) Color.GREEN else Color.WHITE);textSize=17f })
@@ -2640,17 +2690,46 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                     coords.forEachIndexed{i,p->val x=ox+((p.second-minX)*scale).toFloat();val y=height-oy-((p.first-minY)*scale).toFloat();if(i==0)path.moveTo(x,y)else path.lineTo(x,y)};canvas.drawPath(path,paint)
                 }
             }
-            summary.addView(thumbnail,android.widget.LinearLayout.LayoutParams((72*resources.displayMetrics.density).toInt(),(78*resources.displayMetrics.density).toInt()))
+            thumbnail.background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.rgb(10, 75, 95))
+                cornerRadius = dp(5).toFloat()
+            }
+            thumbnail.clipToOutline = true
+            summary.addView(thumbnail, android.widget.LinearLayout.LayoutParams(dp(76), dp(82)))
             summary.addView(info,android.widget.LinearLayout.LayoutParams(0,-2,1f));card.addView(summary)
-            val actions=android.widget.LinearLayout(this).apply { orientation=android.widget.LinearLayout.HORIZONTAL }
-            actions.addView(Button(this@MainActivity).apply { text="地図";setOnClickListener{setDisplayMode(1);mapPanel?.showTrackFile(file);Toast.makeText(this@MainActivity,date,Toast.LENGTH_SHORT).show()} })
-            actions.addView(Button(this@MainActivity).apply { text="GPX";setOnClickListener{exportGpx(file)} })
-            actions.addView(Button(this@MainActivity).apply { text="削除";isEnabled=!isRecording;setOnClickListener{androidx.appcompat.app.AlertDialog.Builder(this@MainActivity).setTitle("航跡を削除").setMessage("$date の航跡を削除しますか？").setNegativeButton("キャンセル",null).setPositiveButton("削除"){_,_->file.delete();showTrackList()}.show()} })
-            card.addView(actions)
-            list.addView(card,android.widget.LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=10})
+            val actions = android.widget.LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            fun trackButton(label: String, destructive: Boolean = false, action: () -> Unit) =
+                Button(this).apply {
+                    text = label
+                    isAllCaps = false
+                    minWidth = 0
+                    minimumWidth = 0
+                    setTextColor(if (destructive) Color.rgb(255, 105, 97) else Color.WHITE)
+                    setOnClickListener { action() }
+                }
+            actions.addView(trackButton("地図") {
+                dialog.dismiss()
+                setDisplayMode(1)
+                mapPanel?.showTrackFile(file)
+            })
+            actions.addView(trackButton("GPX") {
+                dialog.dismiss()
+                exportGpx(file)
+            })
+            if (!isRecording) actions.addView(trackButton("削除", destructive = true) {
+                androidx.appcompat.app.AlertDialog.Builder(this)
+                    .setTitle("航跡を削除").setMessage("$date の航跡を削除しますか？")
+                    .setNegativeButton("キャンセル", null)
+                    .setPositiveButton("削除") { _, _ ->
+                        file.delete()
+                        dialog.dismiss()
+                        showTrackList()
+                    }.show()
+            })
+            info.addView(actions)
+            list.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         }
-        val scroll=android.widget.ScrollView(this).apply{addView(list)}
-        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("航跡一覧（${files.size}件）").setView(scroll).setNegativeButton("閉じる",null).show()
+        showPhoneListSheet(dialog, "航跡一覧（${files.size}件）", "閉じる", list)
     }
 
     private fun createMapWaypoint(lat: Double, lon: Double) {
