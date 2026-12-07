@@ -245,7 +245,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         if (BuildConfig.DEBUG && intent.getBooleanExtra("previewFolderSave",false)) {
             library=library.copy(groups=(library.groups+"港一覧").distinct());waypointStore.saveLibrary(waypoints,library)
             displayPrefs.edit().putString("mainWaypointFolder","港一覧").apply()
-            draftMark="港";saveCurrentLocationWaypoint(35.318,139.467)
+            draftMark="港";saveCurrentLocationWaypoint(0.018,0.067)
             b.root.post { editWaypoint(waypoints.last()) }
         }
         if (BuildConfig.DEBUG && intent.getBooleanExtra("previewLibrary", false)) {
@@ -259,7 +259,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         if (BuildConfig.DEBUG && intent.getBooleanExtra("previewWaypointEdit", false)) b.root.postDelayed({
             if (!isFinishing && !isDestroyed) waypoints.firstOrNull { it.name == "MAP_TEST" }?.let(::editWaypoint)
         }, 750)
-        if (BuildConfig.DEBUG && intent.getBooleanExtra("previewMapOperations", false)) b.root.post { showMapOperations(35.319,139.469) }
+        if (BuildConfig.DEBUG && intent.getBooleanExtra("previewMapOperations", false)) b.root.post { showMapOperations(0.019,0.069) }
         if (BuildConfig.DEBUG && intent.getBooleanExtra("previewNavigationOptions", false)) b.root.post { showNavigationOptions() }
         if (BuildConfig.DEBUG) {
             when {
@@ -2216,17 +2216,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             "目標なし" to { clearTarget() }
         ))
     }
-    private fun showTargetList(nearest: Boolean, folder: String = mainWaypointFolder) {
-        val lat = latestLat; val lon = latestLon
-        val ordered = if (nearest && lat != null && lon != null) waypoints.sortedBy { NavigationUtils.distanceMeters(lat,lon,it.lat,it.lon) } else waypoints.asReversed()
-        val actions = ordered.filter{it.group==folder}.map { waypoint ->
-            val distance = if (lat != null && lon != null) " · "+DisplayNavigation.distance(NavigationUtils.distanceMeters(lat,lon,waypoint.lat,waypoint.lon), metricUnits) else ""
-            ("${waypoint.mark} ${waypoint.name}$distance") to { confirmTarget(waypoint) }
-        }
-        val folders=waypointFolders
-        val changeFolder:Pair<String,()->Unit> = ("フォルダ: ${folder.ifEmpty{"メインフォルダ"}} ▾") to { androidx.appcompat.app.AlertDialog.Builder(this).setTitle("フォルダ").setItems(folders.map{it + if(it==mainWaypointFolder)" ★デフォルト" else ""}.toTypedArray()){_,i->showTargetList(nearest,folders[i])}.show();Unit }
-        showActionPanel(if (nearest) "目標・近い順" else "目標・最近", listOf(changeFolder)+actions + ("目標なし" to { clearTarget() }))
-    }
+    private fun showTargetList(nearest: Boolean) = showWaypointManager(nearest)
     private fun confirmTarget(waypoint: Waypoint) {
         androidx.appcompat.app.AlertDialog.Builder(this).setTitle(waypoint.name)
             .setMessage(NavigationUtils.formatDm(waypoint.lat,true)+", "+NavigationUtils.formatDm(waypoint.lon,false))
@@ -2269,139 +2259,237 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         )
     }
 
-    private fun showNewWaypointDialog(makeTarget:Boolean=false) {
-        var mark = draftMark
-        var color = draftColor
-        val folders = (waypointFolders + mainWaypointFolder).distinct()
-        val name = android.widget.EditText(this).apply {
-            hint = "名前"
-            setSingleLine(true)
-            setText(java.text.SimpleDateFormat("yyyy/MM/dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date()))
+    private fun showNewWaypointDialog(makeTarget: Boolean = false) = showWaypointEditor(
+        Waypoint(
+            name = java.text.SimpleDateFormat("yyyy/MM/dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date()),
+            lat = latestLat ?: 0.0,
+            lon = latestLon ?: 0.0,
+            mark = draftMark,
+            color = draftColor,
+            group = mainWaypointFolder
+        ),
+        makeTarget = makeTarget
+    )
+
+    private val listAccent get() = Color.rgb(255, 159, 10)
+
+    private fun listButton(label: String, color: Int = listAccent, action: () -> Unit) =
+        Button(this).apply {
+            text = label
+            isAllCaps = false
+            background = null
+            minWidth = 0
+            minimumWidth = 0
+            minimumHeight = dp(48)
+            setTextColor(color)
+            setOnClickListener { action() }
         }
-        val coordinates = WaypointCoordinatePicker(this, latestLat ?: 0.0, latestLon ?: 0.0)
-        val folder = android.widget.Spinner(this).apply {
-            adapter = android.widget.ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, folders.map {
-                it + if (it == mainWaypointFolder) " ★デフォルト" else ""
-            })
-            setSelection(folders.indexOf(mainWaypointFolder).coerceAtLeast(0))
-        }
-        val form = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(24, 8, 24, 8)
-            addView(TextView(this@MainActivity).apply { text = "名前" })
-            addView(name)
-            addView(TextView(this@MainActivity).apply { text = "保存フォルダ" })
-            addView(folder)
-            addView(TextView(this@MainActivity).apply { text = "緯度 / 経度" })
-            addView(coordinates)
-            addView(Button(this@MainActivity).apply {
-                text = "マーク・色"
-                setOnClickListener {
-                    WaypointAppearanceDialog.show(this@MainActivity, mark, color) { newMark, newColor ->
-                        mark = newMark
-                        color = newColor
-                    }
-                }
-            })
-        }
-        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("新規ウェイポイント")
-            .setView(android.widget.ScrollView(this).apply { addView(form) })
-            .setNegativeButton("キャンセル", null)
-            .setPositiveButton("完了", null)
-            .setNeutralButton("保存してナビゲート", null)
-            .create()
-        dialog.setOnShowListener {
-            fun save(andNavigate: Boolean) {
-                val point = Waypoint(
-                    name = name.text.toString().trim().ifEmpty { "Waypoint ${waypoints.size + 1}" },
-                    lat = coordinates.latitude,
-                    lon = coordinates.longitude,
-                    mark = mark,
-                    color = color,
-                    group = folders.getOrElse(folder.selectedItemPosition) { mainWaypointFolder }
-                )
-                waypoints += point
-                waypointStore.saveAll(waypoints)
-                renderWaypointList()
-                updateNavigationUi()
-                dialog.dismiss()
-                if (makeTarget || andNavigate) confirmTarget(point)
-            }
-            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener { save(false) }
-            dialog.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).setOnClickListener { save(true) }
-        }
-        dialog.show()
+
+    private fun listBackground(color: Int, radius: Int = 12) = android.graphics.drawable.GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radius).toFloat()
     }
 
-    private fun showWaypointManager() {
+    private fun listGroup() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = listBackground(Color.rgb(28, 28, 30))
+        clipToOutline = true
+    }
+
+    private fun showWaypointManager(nearest: Boolean = false) {
+        val dialog = androidx.appcompat.app.AppCompatDialog(this)
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(6), dp(16), dp(18))
+        }
+        var folder = mainWaypointFolder
+        fun render() {
+            list.removeAllViews()
+            val group = listGroup()
+            val folders = (waypointFolders + mainWaypointFolder).distinct()
+            group.addView(listButton(if (activeWaypoint == null) "目標なし  ✓" else "目標なし") {
+                clearTarget()
+                dialog.dismiss()
+            }.apply { gravity = android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.START })
+            group.addView(listButton("フォルダ　${folder}${
+                if (folder == mainWaypointFolder) " ★デフォルト" else ""
+            }　▾") {
+                androidx.appcompat.app.AlertDialog.Builder(this)
+                    .setTitle("フォルダ")
+                    .setSingleChoiceItems(folders.toTypedArray(), folders.indexOf(folder)) { picker, index ->
+                        folder = folders[index]
+                        picker.dismiss()
+                        render()
+                    }.setNegativeButton("キャンセル", null).show()
+            }.apply { gravity = android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.START })
+            group.addView(TextView(this).apply {
+                text = "現在地WPの保存先：$mainWaypointFolder"
+                setTextColor(listAccent)
+                textSize = 13f
+                setPadding(dp(16), dp(8), dp(16), dp(8))
+            })
+            group.addView(listButton(
+                if (folder == mainWaypointFolder) "このフォルダがデフォルトです" else "このフォルダをデフォルトにする",
+                if (folder == mainWaypointFolder) Color.LTGRAY else listAccent
+            ) {
+                displayPrefs.edit().putString("mainWaypointFolder", folder).apply()
+                renderWaypointList()
+                render()
+            }.apply {
+                isEnabled = folder != mainWaypointFolder
+                gravity = android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.START
+            })
+            list.addView(group)
+            val lat = latestLat
+            val lon = latestLon
+            val items = waypoints.filter { it.group == folder }.let { points ->
+                if (nearest && lat != null && lon != null) points.sortedBy { NavigationUtils.distanceMeters(lat, lon, it.lat, it.lon) }
+                else points.asReversed()
+            }
+            val rows = listGroup()
+            if (items.isEmpty()) rows.addView(TextView(this).apply {
+                text = "このフォルダにウェイポイントはありません"
+                setTextColor(Color.LTGRAY)
+                setPadding(dp(16), dp(15), dp(16), dp(15))
+            })
+            items.forEachIndexed { i, wp ->
+                val row = LinearLayout(this).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
+                val itemColor = runCatching { Color.parseColor(wp.color) }.getOrDefault(listAccent)
+                fun askDelete() {
+                    androidx.appcompat.app.AlertDialog.Builder(this).setTitle("ウェイポイントを削除")
+                        .setMessage(wp.name).setNegativeButton("キャンセル", null)
+                        .setPositiveButton("削除") { _, _ ->
+                            runCatching { deleteWaypoint(wp) }.onSuccess { render() }.onFailure(::transferError)
+                        }.show()
+                }
+                val entry = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(16), dp(10), dp(4), dp(10))
+                    minimumHeight = dp(54)
+                    isFocusable = true
+                    setOnClickListener { dialog.dismiss(); confirmTarget(wp) }
+                    setOnLongClickListener { askDelete(); true }
+                    addView(LinearLayout(this@MainActivity).apply {
+                        gravity = android.view.Gravity.CENTER_VERTICAL
+                        if (wp.mark in MarineMarks.names) {
+                            val side = dp(20)
+                            val icon = android.graphics.Bitmap.createBitmap(side, side, android.graphics.Bitmap.Config.ARGB_8888)
+                            MarineMarks.draw(android.graphics.Canvas(icon), wp.mark, side / 2f, side / 2f, side.toFloat(), itemColor)
+                            addView(android.widget.ImageView(this@MainActivity).apply { setImageBitmap(icon) },
+                                LinearLayout.LayoutParams(side, side).apply { marginEnd = dp(6) })
+                        }
+                        addView(TextView(this@MainActivity).apply {
+                            text = (if (wp.mark in MarineMarks.names) "" else "${wp.mark} ") + wp.name +
+                                if (activeWaypoint?.id == wp.id) "  ✓" else ""
+                            textSize = 17f
+                            setTextColor(itemColor)
+                        })
+                    })
+                    addView(TextView(this@MainActivity).apply {
+                        text = "${displayCoordinate(wp.lat, true)} / ${displayCoordinate(wp.lon, false)}"
+                        textSize = 12f
+                        setTextColor(Color.LTGRAY)
+                    })
+                }
+                if (BuildConfig.DEBUG) entry.doOnLayoutForPreview(wp.name)
+                androidx.core.view.ViewCompat.addAccessibilityAction(entry, "削除") { _, _ -> askDelete(); true }
+                row.addView(entry, LinearLayout.LayoutParams(0, -2, 1f))
+                row.addView(listButton("編集") { dialog.dismiss(); editWaypoint(wp) }.apply {
+                    contentDescription = "${wp.name}を編集"
+                })
+                rows.addView(row)
+                if (i < items.lastIndex) rows.addView(View(this).apply { setBackgroundColor(Color.rgb(58, 58, 60)) },
+                    LinearLayout.LayoutParams(-1, dp(1)).apply { marginStart = dp(16) })
+            }
+            list.addView(rows, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
+        }
+        render()
+        showPhoneListSheet(dialog, if (nearest) "目標・近い順" else "ウェイポイント・最近", "完了", list, add = { showNewWaypointDialog() })
+    }
+
+    private fun View.doOnLayoutForPreview(label: String) {
+        addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+            val xy = IntArray(2)
+            view.getLocationOnScreen(xy)
+            android.util.Log.d("SailingUiBounds", "ACTION label=$label bounds=${xy[0]},${xy[1]},${xy[0] + view.width},${xy[1] + view.height}")
+        }
+    }
+
+    private fun deleteWaypoint(wp: Waypoint) {
+        val updated = library.copy(features = library.features.map { feature ->
+            if (wp.id in feature.waypointIds) feature.copy(coordinates = feature.points(waypoints), waypointIds = emptyList()) else feature
+        })
+        val remaining = waypoints.filterNot { it.id == wp.id }
+        waypointStore.saveLibrary(remaining, updated)
+        library = updated
+        waypoints.removeAll { it.id == wp.id }
+        if (activeWaypoint?.id == wp.id) activeWaypoint = null
+        waypointStore.setActiveId(activeWaypoint?.id)
         renderWaypointList()
-        val list = b.waypointContainer
-        val parent = list.parent as? android.view.ViewGroup ?: run {
-            showWaypointInputs()
-            return
-        }
-        val index = parent.indexOfChild(list)
-        val params = list.layoutParams
-        parent.removeView(list)
-        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
-        dialog.setOnDismissListener {
-            (list.parent as? android.view.ViewGroup)?.removeView(list)
-            parent.addView(list, index.coerceIn(0, parent.childCount), params)
-        }
-        showPhoneListSheet(dialog, "ウェイポイント", "完了", list) { showNewWaypointDialog() }
+        updateNavigationUi()
     }
 
     private fun showPhoneListSheet(
-        dialog: com.google.android.material.bottomsheet.BottomSheetDialog,
+        dialog: androidx.appcompat.app.AppCompatDialog,
         title: String,
         closeLabel: String,
         content: View,
-        add: (() -> Unit)? = null
+        add: (() -> Unit)? = null,
+        rightAction: View? = null
     ) {
-        fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.BLACK)
         }
         val toolbar = LinearLayout(this).apply {
             gravity = android.view.Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(4), dp(8), 0)
+            setPadding(dp(4), 0, dp(4), 0)
+            addView(listButton(closeLabel) { dialog.dismiss() })
+            addView(View(this@MainActivity), LinearLayout.LayoutParams(0, dp(1), 1f))
+            if (add != null) addView(listButton("+") { dialog.dismiss(); add() }.apply {
+                textSize = 24f
+                contentDescription = "新規ウェイポイント"
+            }, LinearLayout.LayoutParams(dp(48), -2))
+            if (rightAction != null) addView(rightAction)
         }
-        toolbar.addView(TextView(this).apply {
-            text = title
-            textSize = 18f
-            setTextColor(Color.WHITE)
-            setTypeface(null, android.graphics.Typeface.BOLD)
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        toolbar.addView(Button(this).apply {
-            text = closeLabel
-            isAllCaps = false
-            background = null
-            setTextColor(Color.rgb(255, 159, 10))
-            setOnClickListener { dialog.dismiss() }
-        })
-        if (add != null) toolbar.addView(Button(this).apply {
-            text = "+"
-            textSize = 22f
-            contentDescription = "新規ウェイポイント"
-            background = null
-            minWidth = 0
-            minimumWidth = 0
-            setTextColor(Color.rgb(255, 159, 10))
-            setOnClickListener { dialog.dismiss(); add() }
-        }, LinearLayout.LayoutParams(dp(48), -2))
         container.addView(toolbar)
         val scroll = android.widget.ScrollView(this).apply {
             isFillViewport = true
-            addView(content, android.widget.FrameLayout.LayoutParams(-1, -2))
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(TextView(this@MainActivity).apply {
+                    text = title
+                    textSize = 30f
+                    setTextColor(Color.WHITE)
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                    setPadding(dp(16), dp(4), dp(16), dp(10))
+                    androidx.core.view.ViewCompat.setAccessibilityHeading(this, true)
+                })
+                addView(content, LinearLayout.LayoutParams(-1, -2))
+            })
         }
         container.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        dialog.supportRequestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
         dialog.setContentView(container)
+        val window = dialog.window
+        window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.BLACK))
+        window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+            android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+        if (window != null) {
+            androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+            val bars = androidx.core.view.WindowCompat.getInsetsController(window, container)
+            bars.isAppearanceLightStatusBars = false
+            bars.isAppearanceLightNavigationBars = false
+            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(container) { view, insets ->
+                val safe = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                    androidx.core.view.WindowInsetsCompat.Type.displayCutout() or androidx.core.view.WindowInsetsCompat.Type.ime())
+                view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+                insets
+            }
+        }
         dialog.show()
-        dialog.behavior.skipCollapsed = true
-        dialog.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
-        dialog.window?.setLayout(-1, -1)
+        window?.setLayout(-1, -1)
+        androidx.core.view.ViewCompat.requestApplyInsets(container)
     }
 
     private fun resetTripCounter() {
@@ -2789,10 +2877,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     private fun showTrackList() {
         val files = GpsLoggingService.allTrackFiles(this).reversed()
-        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val dialog = androidx.appcompat.app.AppCompatDialog(this)
         fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
         val active = GpsLoggingService.activeSessionFile(this).takeIf { it.exists() }?.readText()?.trim()
-        val list = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(12, 8, 12, 8) }
+        val list = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(dp(16), dp(6), dp(16), dp(18)) }
         if (files.isEmpty()) list.addView(TextView(this).apply {
             text = "保存済みの航跡はありません"
             setTextColor(Color.LTGRAY)
@@ -2810,11 +2898,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             val duration=if(first!=null&&last!=null) ((last[0]-first[0])/1000).toLong().coerceAtLeast(0) else 0L
             val speeds=rows.map{it[3]}.filter{it.isFinite()&&it>=0}.map{it*NavigationUtils.MPS_TO_KT}
             val date=first?.let{java.text.SimpleDateFormat("yyyy/MM/dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(it[0].toLong()))} ?: file.nameWithoutExtension
-            val isRecording=(running || recordingPaused) && active==file.name
-            val card=android.widget.LinearLayout(this).apply { orientation=android.widget.LinearLayout.VERTICAL;setPadding(12,10,12,10);setBackgroundColor(Color.rgb(24,24,24)) }
-            val info=android.widget.LinearLayout(this).apply { orientation=android.widget.LinearLayout.VERTICAL;setPadding(8,0,0,0) }
-            info.addView(TextView(this).apply { text=(if(isRecording) "● 記録中  " else "")+date;setTextColor(if(isRecording) Color.GREEN else Color.WHITE);textSize=17f })
-            info.addView(TextView(this).apply { text="${"%.2f".format(meters/1852.0)} nm   ${duration/3600}:${"%02d".format((duration/60)%60)}:${"%02d".format(duration%60)}   ${rows.size} 点\n平均 ${if(duration>0) "%.1f".format(meters/duration*NavigationUtils.MPS_TO_KT) else "--"} kt   MAX ${speeds.maxOrNull()?.let{"%.1f".format(it)} ?: "--"} kt";setTextColor(Color.LTGRAY);textSize=14f })
+            val isRecording=active==file.name
+            val card=android.widget.LinearLayout(this).apply { orientation=android.widget.LinearLayout.VERTICAL;setPadding(dp(12),dp(10),dp(12),dp(10));background=listBackground(Color.rgb(28,28,30)) }
+            val info=android.widget.LinearLayout(this).apply { orientation=android.widget.LinearLayout.VERTICAL;setPadding(dp(8),0,0,0) }
+            info.addView(TextView(this).apply { text=if(isRecording) "● 記録中" else date;setTextColor(if(isRecording) Color.GREEN else Color.WHITE);textSize=17f })
+            info.addView(TextView(this).apply { text="${"%.2f".format(meters/1852.0)} nm   ${"%02d:%02d:%02d".format(duration/3600, (duration/60)%60, duration%60)}   ${rows.size} 点\n平均 ${if(duration>0) "%.1f".format(meters/duration*NavigationUtils.MPS_TO_KT) else "--"} kt   MAX ${speeds.maxOrNull()?.let{"%.1f".format(it)} ?: "--"} kt";setTextColor(Color.LTGRAY);textSize=14f })
             val summary=android.widget.LinearLayout(this).apply { orientation=android.widget.LinearLayout.HORIZONTAL }
             val coords=rows.map{it[1] to it[2]}
             val thumbnail=object:android.view.View(this){
@@ -2833,13 +2921,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             summary.addView(info,android.widget.LinearLayout.LayoutParams(0,-2,1f));card.addView(summary)
             val actions = android.widget.LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             fun trackButton(label: String, destructive: Boolean = false, action: () -> Unit) =
-                Button(this).apply {
-                    text = label
-                    isAllCaps = false
-                    minWidth = 0
-                    minimumWidth = 0
-                    setTextColor(if (destructive) Color.rgb(255, 105, 97) else Color.WHITE)
-                    setOnClickListener { action() }
+                listButton(label, if (destructive) Color.rgb(255, 105, 97) else Color.WHITE, action).apply {
+                    background = listBackground(Color.rgb(44, 44, 46), 7)
+                    layoutParams = LinearLayout.LayoutParams(-2, dp(44)).apply { marginEnd = dp(4) }
+                    setPadding(dp(7), 0, dp(7), 0)
                 }
             actions.addView(trackButton("地図") {
                 dialog.dismiss()
@@ -2855,9 +2940,13 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                     .setTitle("航跡を削除").setMessage("$date の航跡を削除しますか？")
                     .setNegativeButton("キャンセル", null)
                     .setPositiveButton("削除") { _, _ ->
-                        file.delete()
-                        dialog.dismiss()
-                        showTrackList()
+                        val current = GpsLoggingService.activeSessionFile(this).takeIf { it.exists() }
+                        if (current?.let { runCatching { it.readText().trim() }.getOrNull() } == file.name || !file.delete()) {
+                            Toast.makeText(this, "航跡を削除できませんでした", Toast.LENGTH_SHORT).show()
+                        } else {
+                            dialog.dismiss()
+                            showTrackList()
+                        }
                     }.show()
             })
             info.addView(actions)
@@ -2930,77 +3019,183 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         renderWaypointList(); updateNavigationUi(); debug("Target cleared")
     }
 
-    private fun editWaypoint(original: Waypoint) {
-        var mark = original.mark; var color = original.color
-        val density=resources.displayMetrics.density
-        val inputPadding=(12*density).toInt()
-        val inputBackground=android.content.res.ColorStateList.valueOf(Color.rgb(255,170,0))
-        val folders=(waypointFolders+listOf(original.group,mainWaypointFolder)).filter{it.isNotBlank()}.distinct().sorted()
-        val folder=android.widget.Spinner(this).apply {
-            adapter=android.widget.ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,folders.map{it + if(it==mainWaypointFolder)" ★デフォルト" else ""})
-            setSelection(folders.indexOf(original.group).coerceAtLeast(0))
-        }
-        fun editor(value:String,placeholder:String?=null,keyboard:Int?=null)=android.widget.EditText(this).apply {
+    private fun editWaypoint(original: Waypoint) = showWaypointEditor(original, editing = true)
+
+    private fun showWaypointEditor(draft: Waypoint, editing: Boolean = false, makeTarget: Boolean = false) {
+        var mark = draft.mark
+        var color = draft.color
+        var folder = draft.group.ifBlank { mainWaypointFolder }
+        val folders = (waypointFolders + listOf(folder, mainWaypointFolder)).distinct().sorted()
+        val dialog = androidx.appcompat.app.AppCompatDialog(this)
+        fun field(label: String, value: String) = android.widget.EditText(this).apply {
+            hint = label
+            contentDescription = label
+            setSingleLine(true)
             setText(value)
-            if(placeholder!=null) hint=placeholder
-            if(keyboard!=null) inputType=keyboard
             setTextColor(Color.WHITE)
             setHintTextColor(Color.LTGRAY)
-            textSize=16f
-            backgroundTintList=inputBackground
-            setPadding(inputPadding,inputPadding,inputPadding,inputPadding)
+            textSize = 16f
+            background = null
+            minimumHeight = dp(46)
+            setPadding(dp(8), 0, dp(8), 0)
         }
-        fun label(value:String)=TextView(this@MainActivity).apply {
-            text=value;setTextColor(Color.LTGRAY);textSize=13f
-            setPadding(0,(8*density).toInt(),0,0)
+        val name = field("名前", draft.name)
+        val note = field("注記", draft.note.orEmpty())
+        val freeMark = field("絵文字・文字も入力できます", if (mark in MarineMarks.names) "" else mark)
+        freeMark.setSingleLine(true)
+        val coordinates = WaypointCoordinatePicker(this, draft.lat, draft.lon)
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            isFocusableInTouchMode = true
         }
-        val name=editor(original.name)
-        name.setSingleLine(true)
-        val coordinates = WaypointCoordinatePicker(this, original.lat, original.lon)
-        val content = LinearLayout(this).apply {
-            orientation=LinearLayout.VERTICAL
-            setPadding((20*density).toInt(),(8*density).toInt(),(20*density).toInt(),(8*density).toInt())
-            setBackgroundColor(Color.rgb(22,22,22))
-            addView(label("名前"));addView(name)
-            addView(label("保存フォルダ"));addView(folder)
-            addView(label("緯度 / 経度"));addView(coordinates)
-            addView(Button(this@MainActivity).apply { text="マーク・色";setOnClickListener { WaypointAppearanceDialog.show(this@MainActivity,mark,color) { m,c->mark=m;color=c } } })
+        fun row(label: String, value: View) {
+            val line = LinearLayout(this).apply { gravity = android.view.Gravity.CENTER_VERTICAL; setBackgroundColor(Color.rgb(71, 71, 71)) }
+            line.addView(TextView(this).apply {
+                text = label
+                textSize = 14f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(listAccent)
+                setBackgroundColor(Color.rgb(46, 46, 46))
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(dp(8), 0, dp(4), 0)
+                minimumHeight = dp(46)
+            }, LinearLayout.LayoutParams(dp(96), -1))
+            line.addView(value, LinearLayout.LayoutParams(0, -2, 1f))
+            form.addView(line, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(1) })
         }
-        val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("ウェイポイントを編集")
-            .setView(android.widget.ScrollView(this).apply { addView(content) })
-            .setNegativeButton("キャンセル", null).setPositiveButton("完了", null).create()
-        dialog.setOnShowListener {
-            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
-                val changed = original.copy(name = name.text.toString().trim().ifEmpty { original.name }, lat = coordinates.latitude, lon = coordinates.longitude, mark = mark, color = color, group = folders[folder.selectedItemPosition])
-                val index = waypoints.indexOfFirst { it.id == original.id }
-                if (index >= 0) waypoints[index] = changed
-                if (activeWaypoint?.id == original.id) activeWaypoint = changed
-                waypointStore.saveAll(waypoints, synchronous = true); renderWaypointList(); updateNavigationUi(); debug("WP edited ${original.id}"); dialog.dismiss()
+        fun folderTitle() = folder + if (folder == mainWaypointFolder) " ★デフォルト" else ""
+        val folderButton = listButton(folderTitle()) {}
+        folderButton.setOnClickListener {
+            androidx.appcompat.app.AlertDialog.Builder(this).setTitle("保存フォルダ")
+                .setSingleChoiceItems(folders.toTypedArray(), folders.indexOf(folder)) { picker, position ->
+                    folder = folders[position]
+                    folderButton.text = folderTitle()
+                    picker.dismiss()
+                }.setNegativeButton("キャンセル", null).show()
+        }
+        val preview = TextView(this).apply { textSize = 16f; setPadding(dp(8), dp(12), dp(8), dp(12)) }
+        val choices = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val markButtons = mutableListOf<Pair<String, Button>>()
+        fun refreshMark(updateTiles: Boolean = true) {
+            val selectedColor = runCatching { Color.parseColor(color) }.getOrDefault(listAccent)
+            val previewName = name.text.toString().ifBlank { "ウェイポイント" }
+            preview.text = if (mark in MarineMarks.names) previewName else "$mark  $previewName"
+            preview.setTextColor(selectedColor)
+            fun markIcon(button: TextView, symbol: String, size: Int, onTop: Boolean) {
+                val side = dp(size)
+                val image = android.graphics.Bitmap.createBitmap(side, side, android.graphics.Bitmap.Config.ARGB_8888)
+                MarineMarks.draw(android.graphics.Canvas(image), symbol, side / 2f, side / 2f, side.toFloat(), selectedColor)
+                val icon = android.graphics.drawable.BitmapDrawable(resources, image)
+                button.setCompoundDrawablesWithIntrinsicBounds(if (onTop) null else icon, if (onTop) icon else null, null, null)
+            }
+            if (mark in MarineMarks.names) markIcon(preview, mark, 24, false)
+            else preview.setCompoundDrawablesWithIntrinsicBounds(null, null, null, null)
+            if (updateTiles) markButtons.forEach { (symbol, button) ->
+                button.background = if (symbol == mark) listBackground(Color.rgb(93, 93, 95), 5) else null
+                button.isSelected = symbol == mark
+                button.setTextColor(selectedColor)
+                markIcon(button, symbol, 22, true)
             }
         }
-        dialog.show()
-        listOf(android.content.DialogInterface.BUTTON_NEGATIVE,android.content.DialogInterface.BUTTON_POSITIVE).forEach { which ->
-            dialog.getButton(which)?.setTextColor(Color.rgb(255,170,0))
+        var settingMark = false
+        MarineMarks.names.chunked(4).forEach { symbols ->
+            val tiles = LinearLayout(this)
+            symbols.forEach { symbol ->
+                val button = listButton(symbol) {
+                    settingMark = true
+                    freeMark.setText("")
+                    settingMark = false
+                    mark = symbol
+                    refreshMark()
+                }.apply { textSize = 10f; setPadding(dp(2), dp(4), dp(2), dp(2)) }
+                markButtons += symbol to button
+                tiles.addView(button, LinearLayout.LayoutParams(0, -2, 1f))
+            }
+            repeat(4 - symbols.size) { tiles.addView(View(this), LinearLayout.LayoutParams(0, dp(1), 1f)) }
+            choices.addView(tiles)
         }
-        if (BuildConfig.DEBUG) {
+        choices.addView(freeMark)
+        fun watch(input: android.widget.EditText, change: () -> Unit) {
+            input.addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) { change() }
+            })
+        }
+        watch(freeMark) {
+            if (!settingMark) {
+                mark = freeMark.text.toString().takeIf { it.isNotBlank() } ?: draft.mark
+                refreshMark()
+            }
+        }
+        watch(name) { refreshMark(updateTiles = false) }
+        fun save(navigate: Boolean) {
+            val edited = draft.copy(
+                name = name.text.toString().trim().ifEmpty { "ウェイポイント" },
+                note = note.text.toString().takeIf { it.isNotBlank() },
+                lat = coordinates.latitude,
+                lon = coordinates.longitude,
+                mark = mark,
+                color = color,
+                group = folder
+            )
+            val updated = if (editing) waypoints.map { if (it.id == draft.id) edited else it } else waypoints + edited
+            runCatching { WaypointArchive.validate(edited); waypointStore.saveAll(updated, synchronous = true) }
+                .onSuccess {
+                    waypoints.clear()
+                    waypoints.addAll(updated)
+                    if (activeWaypoint?.id == edited.id) activeWaypoint = edited
+                    renderWaypointList()
+                    updateNavigationUi()
+                    if (editing) debug("WP edited ${edited.id}")
+                    dialog.dismiss()
+                    if (navigate || makeTarget) confirmTarget(edited)
+                }.onFailure(::transferError)
+        }
+        row("名前", name)
+        row("注記", note)
+        row("保存フォルダ", folderButton)
+        form.addView(coordinates)
+        row("マーク", choices)
+        row("カラー", listButton("自由に選ぶ") {
+            WaypointAppearanceDialog.show(this, mark, color, colorOnly = true) { _, picked ->
+                color = picked
+                refreshMark()
+            }
+        })
+        row("プレビュー", preview)
+        row("マップ", TextView(this).apply {
+            text = "保存後、地図に表示します"
+            setTextColor(Color.LTGRAY)
+            setPadding(dp(8), dp(12), dp(8), dp(12))
+        })
+        row("操作", listButton("保存してナビゲート", Color.BLACK) { save(true) }.apply {
+            background = listBackground(listAccent, 6)
+        })
+        refreshMark()
+        val done = listButton("完了") { save(false) }
+        showPhoneListSheet(dialog, "ウェイポイント", "キャンセル", form, rightAction = done)
+        form.requestFocus()
+        if (editing && BuildConfig.DEBUG) {
             val decor = dialog.window?.decorView
             val boundsLogger = object : Runnable {
                 private var attempts = 0
                 override fun run() {
                     if (!dialog.isShowing || attempts++ >= 24) return
-                    fun bounds(view: android.view.View): String { val xy=IntArray(2);view.getLocationOnScreen(xy);return "${xy[0]},${xy[1]},${xy[0]+view.width},${xy[1]+view.height}" }
-                    android.util.Log.d("SailingUiBounds", "EDIT input=${bounds(name)} save=${bounds(dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE))}")
+                    fun bounds(view: View): String {
+                        val xy = IntArray(2)
+                        view.getLocationOnScreen(xy)
+                        return "${xy[0]},${xy[1]},${xy[0] + view.width},${xy[1] + view.height}"
+                    }
+                    android.util.Log.d("SailingUiBounds", "EDIT input=${bounds(name)} save=${bounds(done)}")
                     decor?.postDelayed(this, 250)
                 }
             }
             decor?.post(boundsLogger)
-            decor?.viewTreeObserver?.addOnGlobalLayoutListener { decor.post(boundsLogger) }
-            if (intent.getBooleanExtra("autoSaveWaypointEdit", false)) {
-                decor?.postDelayed({
-                    intent.getStringExtra("editWaypointName")?.let(name::setText)
-                    dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
-                }, 750)
-            }
+            if (intent.getBooleanExtra("autoSaveWaypointEdit", false)) decor?.postDelayed({
+                intent.getStringExtra("editWaypointName")?.let(name::setText)
+                done.performClick()
+            }, 750)
         }
     }
 

@@ -22,6 +22,20 @@ private struct TrackListView: View {
     var onExport: (URL) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var revision = 0
+    @State private var trackToDelete: URL?
+    @State private var confirmTrackDelete = false
+    @State private var trackDeleteError = false
+    private var activeTrackName: String? {
+        let marker = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("active-track.txt")
+        return (try? String(contentsOf: marker, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    private func removeSelectedTrack() {
+        guard let file = trackToDelete else { return }
+        trackToDelete = nil
+        guard file.lastPathComponent != activeTrackName else { trackDeleteError = true; return }
+        do { try FileManager.default.removeItem(at: file); revision += 1 }
+        catch { trackDeleteError = true }
+    }
     private struct Summary: Identifiable {
         var id: URL { file }; let file: URL; let date: Date?; let points: Int; let coordinates:[CLLocationCoordinate2D]; let distance: Double; let duration: TimeInterval; let average: Double?; let maximum: Double?
     }
@@ -45,11 +59,13 @@ private struct TrackListView: View {
         }.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
     }
     var body: some View {
+        let tracks = summaries
+        let activeName = activeTrackName
         NavigationStack {
             List {
-                ForEach(summaries) { s in
-                    let activeName=(try? String(contentsOf: FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0].appendingPathComponent("active-track.txt"),encoding:.utf8))?.trimmingCharacters(in:.whitespacesAndNewlines)
-                    let active=activeName == s.file.lastPathComponent
+                if tracks.isEmpty { Text("保存済みの航跡はありません").foregroundStyle(.secondary) }
+                ForEach(tracks) { s in
+                    let active = activeName == s.file.lastPathComponent
                     HStack(alignment:.top,spacing:10) {
                         TrackThumbnail(points:s.coordinates).frame(width:76,height:82).clipShape(RoundedRectangle(cornerRadius:5))
                         VStack(alignment:.leading,spacing:6) {
@@ -59,12 +75,22 @@ private struct TrackListView: View {
                             HStack {
                                 Button("地図") { onSelect(s.file);dismiss() }.buttonStyle(.bordered)
                                 Button("GPX") { onExport(s.file);dismiss() }.buttonStyle(.bordered)
-                                if !active { Button("削除",role:.destructive) { try? FileManager.default.removeItem(at:s.file);revision += 1 }.buttonStyle(.bordered) }
+                                if !active { Button("削除", role: .destructive) { trackToDelete = s.file; confirmTrackDelete = true }.buttonStyle(.bordered) }
                             }
                         }
                     }.padding(.vertical,5)
                 }
-            }.id(revision).navigationTitle("航跡一覧（\(summaries.count)件）").toolbar { ToolbarItem(placement: .cancellationAction) { Button("閉じる") { dismiss() } } }
+            }.id(revision).navigationTitle("航跡一覧（\(tracks.count)件）")
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("閉じる") { dismiss() } } }
+        }
+        .alert("航跡を削除", isPresented: $confirmTrackDelete) {
+            Button("キャンセル", role: .cancel) { trackToDelete = nil }
+            Button("削除", role: .destructive) { removeSelectedTrack() }
+        } message: {
+            if let file = trackToDelete { Text(file.deletingPathExtension().lastPathComponent) }
+        }
+        .alert("航跡を削除できませんでした", isPresented: $trackDeleteError) {
+            Button("OK", role: .cancel) {}
         }
     }
     private func durationText(_ value:TimeInterval)->String { let n=max(0,Int(value));return String(format:"%02d:%02d:%02d",n/3600,(n/60)%60,n%60) }
@@ -1204,7 +1230,7 @@ struct ContentView: View {
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--preview-library-overlays") {
                 var items=gps.waypoints
-                if items.count<3 { items.append(Waypoint(name:"TEST C",latitude:35.316,longitude:139.468)) }
+                if items.count<3 { items.append(Waypoint(name:"TEST C",latitude:0.016,longitude:0.068)) }
                 if items.count>=3 {
                     var circle=MapFeature(name:"半径200m",kind:"circle");circle.waypointIDs=[items[0].id];circle.group="デモ海域"
                     var area=MapFeature(name:"囲みエリア",kind:"area");area.waypointIDs=Array(items.prefix(3)).map(\.id);area.color="#CC44AA";area.group="デモ海域"
@@ -1213,7 +1239,7 @@ struct ContentView: View {
                 }
             }
             if ProcessInfo.processInfo.arguments.contains("--preview-library") || ProcessInfo.processInfo.arguments.contains("--preview-circle-editor") { libraryPresented=true }
-            if ProcessInfo.processInfo.arguments.contains("--preview-map-operations") { mapOperationsCoordinate = .init(latitude: 35.318, longitude: 139.467); mapOperationsPresented = true }
+            if ProcessInfo.processInfo.arguments.contains("--preview-map-operations") { mapOperationsCoordinate = .init(latitude: 0.018, longitude: 0.067); mapOperationsPresented = true }
             if ProcessInfo.processInfo.arguments.contains("--preview-navigation-options") { navigationOptionsPresented = true }
             if ProcessInfo.processInfo.arguments.contains("--preview-focus") { mode=2 }
             if ProcessInfo.processInfo.arguments.contains("--preview-settings") { settings=true }
@@ -1228,7 +1254,7 @@ struct ContentView: View {
             if ProcessInfo.processInfo.arguments.contains("--preview-waypoint") {
                 gps.library.groups=Array(Set(gps.library.groups+["港一覧","デモ海域"])).sorted()
                 savedMainWaypointFolder="港一覧"
-                editorDraft = Waypoint(name: "新規ウェイポイント", latitude: 35 + 19.528/60, longitude: 139 + 27.130/60, colorName: "#12ABCD", markSymbol: "marine.harbor", group:"港一覧")
+                editorDraft = Waypoint(name: "新規ウェイポイント", latitude: 0.019528, longitude: 0.027130, colorName: "#12ABCD", markSymbol: "marine.harbor", group:"港一覧")
             }
             #endif
             selected = savedTarget == "__none__" ? nil : (gps.waypoints.first { $0.id.uuidString == savedTarget }?.id ?? gps.waypoints.first?.id)
