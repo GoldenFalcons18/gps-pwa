@@ -31,10 +31,14 @@ if grep -q 'FATAL EXCEPTION' screenshots/runtime.log; then cat screenshots/runti
 # Open the wind/mark recording mode and verify the activity remains alive with its screen visible.
 adb shell am force-stop "$APP"
 adb logcat -c
-adb shell am start -n "$APP/.MainActivity" --ez previewWindMarkLog true
-sleep 4
+adb shell am start -W -n "$APP/.MainActivity" --ez previewWindMarkLog true
+for _ in {1..15}; do
+  adb logcat -d -s AndroidRuntime SailingGpsLogger > screenshots/wind-mark-log-runtime.log
+  grep -Fq 'Display mode=WIND_MARK_LOG' screenshots/wind-mark-log-runtime.log && break
+  sleep 1
+done
+sleep 1
 adb exec-out screencap -p > screenshots/Android-wind-mark-log.png
-adb logcat -d -s AndroidRuntime SailingGpsLogger > screenshots/wind-mark-log-runtime.log
 if grep -q 'FATAL EXCEPTION' screenshots/wind-mark-log-runtime.log; then cat screenshots/wind-mark-log-runtime.log; exit 1; fi
 if ! grep -q 'Display mode=WIND_MARK_LOG' screenshots/wind-mark-log-runtime.log; then cat screenshots/wind-mark-log-runtime.log; exit 1; fi
 if grep -q 'Wind/mark log screen failed' screenshots/wind-mark-log-runtime.log; then cat screenshots/wind-mark-log-runtime.log; exit 1; fi

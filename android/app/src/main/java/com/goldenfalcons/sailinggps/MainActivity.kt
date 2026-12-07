@@ -111,7 +111,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private lateinit var focusBearingRelative:TextView
     private lateinit var focusDistance:TextView
     private var smoothedFocusRelativeAngle:Double?=null
-    private var windMarkDialog:androidx.appcompat.app.AlertDialog?=null
+    private var windMarkDialog: androidx.appcompat.app.AppCompatDialog? = null
     private var updateWindLogLocation: (() -> Unit)? = null
     private var mapPanel: NavigationMapPanel? = null
     private val displayPrefs by lazy { getSharedPreferences("display", MODE_PRIVATE) }
@@ -272,7 +272,6 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 intent.getBooleanExtra("previewTrackList", false) -> b.root.postDelayed({ showTrackList() }, 350)
             }
         }
-        if (BuildConfig.DEBUG && intent.getBooleanExtra("previewWindMarkLog", false)) b.root.postDelayed({ setDisplayMode(5) }, 350)
         if (BuildConfig.DEBUG && intent.getBooleanExtra("clearTarget", false)) clearTarget()
         if (BuildConfig.DEBUG && intent.getBooleanExtra("tapCurrentWaypoint", false)) {
             b.root.postDelayed({ b.btnCurrentWp.performClick() }, 1000)
@@ -502,7 +501,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         bindSignalSeek(b.signalShortHorn,b.tvSignalShortHorn,"signalShortHornMs",3100,50,198,"短音")
         bindSignalSeek(b.signalGap,b.tvSignalGap,"signalGapMs",1100,50,58,"間隔")
         bindSignalSeek(b.signalVolume,b.tvSignalVolume,"signalHornVolume",80,1,100,"音量")
-        setDisplayMode(if(BuildConfig.DEBUG && intent.getBooleanExtra("previewFocus",false)) 2 else displayPrefs.getInt("displayMode",if(displayPrefs.getBoolean("navigator",false)) 1 else 0))
+        val initialMode = when {
+            BuildConfig.DEBUG && intent.getBooleanExtra("previewWindMarkLog", false) -> 5
+            BuildConfig.DEBUG && intent.getBooleanExtra("previewFocus", false) -> 2
+            else -> displayPrefs.getInt("displayMode", if (displayPrefs.getBoolean("navigator", false)) 1 else 0)
+        }
+        setDisplayMode(initialMode)
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).roundToInt()
@@ -1319,7 +1323,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         b.btnFocusNorth.visibility=if(mode==2) android.view.View.VISIBLE else android.view.View.GONE
         b.btnFocusMenu.visibility=android.view.View.VISIBLE
         b.btnCurrentWp.visibility=if(mode==0 || mode==1) android.view.View.VISIBLE else android.view.View.GONE
-        displayPrefs.edit().putBoolean("navigator", navigator).putInt("displayMode",mode).apply()
+        if (!BuildConfig.DEBUG || !intent.getBooleanExtra("previewWindMarkLog", false) || mode != 5) {
+            displayPrefs.edit().putBoolean("navigator", navigator).putInt("displayMode", mode).apply()
+        }
         updateNavigationUi()
         debug("Display mode=" + when(mode){0->"SPEEDOMETER";1->"NAVIGATOR";2->"FOCUS";3->"START_TIMER";4->"SIGNAL";else->"WIND_MARK_LOG"})
         if(mode==4) updateSignalUi()
@@ -2458,6 +2464,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             }, LinearLayout.LayoutParams(dp(48), -2))
             if (rightAction != null) addView(rightAction)
         }
+        container.isFocusableInTouchMode = true
         container.addView(toolbar)
         val scroll = android.widget.ScrollView(this).apply {
             isFillViewport = true
@@ -2475,6 +2482,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             })
         }
         container.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        showDarkFullScreenDialog(dialog, container)
+    }
+
+    private fun showDarkFullScreenDialog(dialog: androidx.appcompat.app.AppCompatDialog, container: View) {
         dialog.supportRequestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
         dialog.setContentView(container)
         val window = dialog.window
@@ -2494,6 +2505,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             }
         }
         dialog.show()
+        container.requestFocus()
         window?.setLayout(-1, -1)
         androidx.core.view.ViewCompat.requestApplyInsets(container)
     }
@@ -2544,7 +2556,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         fun coordinate(value: Pair<Double, Double>?): String =
             value?.let { "%.6f, %.6f".format(java.util.Locale.US, it.first, it.second) } ?: "GPS受信待ち"
         fun label(text: String, size: Float = 16f) = TextView(this).apply {
-            this.text = text; textSize = size; setTextColor(Color.WHITE); setPadding(8, 8, 8, 8)
+            this.text = text
+            textSize = size
+            setTextColor(Color.WHITE)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
         }
         fun action(text: String, click: () -> Unit) = androidx.appcompat.widget.AppCompatButton(this).apply {
             this.text = text
@@ -2577,13 +2592,28 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(16)); setBackgroundColor(Color.BLACK)
         }
-        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val tabs = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = rounded(0xff2c2c2e.toInt())
+            setPadding(dp(3), dp(3), dp(3), dp(3))
+        }
+        fun sectionHeader(title: String) = label(title, 13f).apply {
+            setTextColor(Color.LTGRAY)
+            setPadding(dp(4), dp(16), dp(4), dp(5))
+        }
+        fun formGroup() = listGroup()
+        fun separator() = View(this).apply {
+            setBackgroundColor(0xff3a3a3c.toInt())
+            layoutParams = LinearLayout.LayoutParams(-1, dp(1)).apply { marginStart = dp(12) }
+        }
+        val markInputGroup = formGroup()
+        val windInputGroup = formGroup()
         val markPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val windPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val locationLabel = label("")
         val windLocationLabel = label("")
-        val markCount = label("記録済み: " + store.marks().size + "件")
-        val windCount = label("記録済み: " + store.winds().size + "件")
+        val markCount = sectionHeader("記録済み: " + store.marks().size + "件")
+        val windCount = sectionHeader("記録済み: " + store.winds().size + "件")
         val directionInput = android.widget.EditText(this).apply {
             hint = "0–359"
             inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
@@ -2635,9 +2665,15 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         tabs.addView(markTab, LinearLayout.LayoutParams(0, -2, 1f))
         tabs.addView(windTab, LinearLayout.LayoutParams(0, -2, 1f))
 
-        markPanel.addView(label("マーク位置", 14f))
-        markPanel.addView(locationLabel)
-        markPanel.addView(markTagInput)
+        markPanel.addView(sectionHeader("マーク位置"))
+        markInputGroup.addView(locationLabel)
+        markInputGroup.addView(separator())
+        markInputGroup.addView(markTagInput.apply {
+            setSingleLine(true)
+            background = null
+            minimumHeight = dp(45)
+            setPadding(dp(12), 0, dp(12), 0)
+        })
         recordMark = action("現在地のマークを記録") {
             val point = currentPosition()
             val tag = markTagInput.text.toString().trim()
@@ -2653,7 +2689,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                     }.onFailure(::transferError)
             }
         }
-        markPanel.addView(recordMark)
+        markInputGroup.addView(separator())
+        markInputGroup.addView(recordMark.apply { background = null })
+        markPanel.addView(markInputGroup)
         markPanel.addView(markCount)
         val shareMarks = action("マークCSVを共有") {
             val csv = store.markCsv()
@@ -2664,10 +2702,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
         markPanel.addView(shareMarks)
 
-        windPanel.addView(label("風の記録", 14f))
-        windPanel.addView(windLocationLabel)
-        windPanel.addView(fieldRow("風向（風上の方位）", directionInput, "°"))
-        windPanel.addView(fieldRow("風速", speedInput, "kn"))
+        windPanel.addView(sectionHeader("風の記録"))
+        windInputGroup.addView(windLocationLabel)
+        windInputGroup.addView(separator())
+        windInputGroup.addView(fieldRow("風向（風上の方位）", directionInput.apply { background = null }, "°"))
+        windInputGroup.addView(separator())
+        windInputGroup.addView(fieldRow("風速", speedInput.apply { background = null }, "kn"))
         recordWind = action("現在地で風を記録") {
             val point = currentPosition()
             val direction = directionInput.text.toString().toDoubleOrNull()
@@ -2685,7 +2725,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                     }.onFailure(::transferError)
             }
         }
-        windPanel.addView(recordWind)
+        windInputGroup.addView(separator())
+        windInputGroup.addView(recordWind.apply { background = null })
+        windPanel.addView(windInputGroup)
         windPanel.addView(windCount)
         val shareWind = action("風CSVを共有") {
             val csv = store.windCsv()
@@ -2713,17 +2755,19 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.BLACK)
+            isFocusableInTouchMode = true
         }
-        val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setView(container).create()
+        val dialog = androidx.appcompat.app.AppCompatDialog(this)
         val toolbar = LinearLayout(this).apply {
             gravity = android.view.Gravity.CENTER_VERTICAL
             setPadding(dp(14), 0, dp(10), 0)
         }
-        toolbar.addView(label("風・マーク記録", 18f).apply {
+        toolbar.addView(View(this), LinearLayout.LayoutParams(dp(64), dp(1)))
+        toolbar.addView(label("風・マーク記録", 17f).apply {
             setTypeface(null, android.graphics.Typeface.BOLD)
             gravity = android.view.Gravity.CENTER
         }, LinearLayout.LayoutParams(0, -2, 1f))
-        toolbar.addView(action("完了") { dialog.dismiss() })
+        toolbar.addView(listButton("完了") { dialog.dismiss() }, LinearLayout.LayoutParams(dp(64), -2))
         container.addView(toolbar)
         container.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         dialog.setOnDismissListener {
@@ -2734,8 +2778,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             if (currentDisplayMode == 5) setDisplayMode(0)
         }
         windMarkDialog=dialog
-        dialog.show()
-        dialog.window?.setLayout(-1, -1)
+        showDarkFullScreenDialog(dialog, container)
         updateWindLogLocation = ::renderLocation
         selectTab(BuildConfig.DEBUG && intent.getBooleanExtra("previewWindTab", false))
     }
@@ -3160,7 +3203,6 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         refreshMark()
         val done = listButton("完了") { save(false) }
         showPhoneListSheet(dialog, "ウェイポイント", "キャンセル", form, rightAction = done)
-        form.requestFocus()
         if (BuildConfig.DEBUG && (editing || fromMap)) {
             val decor = dialog.window?.decorView
             val boundsLogger = object : Runnable {

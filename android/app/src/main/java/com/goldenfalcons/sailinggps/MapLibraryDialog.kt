@@ -477,6 +477,7 @@ class MapLibraryDialog(private val context: Context, private val points: () -> L
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(0xff000000.toInt())
+            isFocusableInTouchMode = true
             addView(toolbar)
             addView(ScrollView(context).apply {
                 isFillViewport = true
@@ -513,7 +514,7 @@ class MapLibraryDialog(private val context: Context, private val points: () -> L
         dialog.show()
         dialog.window?.setLayout(-1, -1)
         preview.onResume()
-        body.requestFocus()
+        root.requestFocus()
         renderPoints()
         androidx.core.view.ViewCompat.requestApplyInsets(root)
     }
