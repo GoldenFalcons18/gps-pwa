@@ -2272,8 +2272,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     private fun createWindMarkLogDialog() {
         val store = WindMarkLogStore(this)
-        var markA: Pair<Double, Double>? = null
-        var markB: Pair<Double, Double>? = null
+        val markTagInput = android.widget.EditText(this).apply {
+            hint = "マーク名 (例: 1, 2S, 2P)"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT
+            setTextColor(Color.WHITE); setHintTextColor(Color.LTGRAY)
+        }
         fun currentPosition(): Pair<Double, Double>? {
             val age = (android.os.SystemClock.elapsedRealtime() - latestFixAt) / 1000.0
             val lat = latestLat; val lon = latestLon
@@ -2296,9 +2299,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         val windPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val locationLabel = label("")
         val windLocationLabel = label("")
-        val markALabel = label("A点: 未記録")
-        val markBLabel = label("B点: 未記録")
-        val markCount = label("記録済み: " + store.marks().size + "組")
+        val markCount = label("記録済み: " + store.marks().size + "件")
         val windCount = label("記録済み: " + store.winds().size + "件")
         val directionInput = android.widget.EditText(this).apply {
             hint = "風向（風上の方位） 0〜359°"
@@ -2321,26 +2322,19 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         tabs.addView(action("風記録") { markPanel.visibility = View.GONE; windPanel.visibility = View.VISIBLE; renderLocation() },
             LinearLayout.LayoutParams(0, -2, 1f))
 
-        markPanel.addView(label("A点とB点を現在のGPS位置から記録します。", 14f))
+        markPanel.addView(label("マーク名と現在地を1件ずつ記録します。", 14f))
         markPanel.addView(locationLabel)
-        markPanel.addView(action("A点を現在地に記録") {
-            markA = currentPosition()
-            if (markA == null) Toast.makeText(this, "新しいGPS位置を受信してから記録してください", Toast.LENGTH_LONG).show()
-            markALabel.text = "A点: " + coordinate(markA)
-        })
-        markPanel.addView(markALabel)
-        markPanel.addView(action("B点を現在地に記録") {
-            markB = currentPosition()
-            if (markB == null) Toast.makeText(this, "新しいGPS位置を受信してから記録してください", Toast.LENGTH_LONG).show()
-            markBLabel.text = "B点: " + coordinate(markB)
-        })
-        markPanel.addView(markBLabel)
-        markPanel.addView(action("このA・B位置を記録") {
-            val a = markA; val bPoint = markB
-            if (a == null || bPoint == null) Toast.makeText(this, "A点とB点を先に記録してください", Toast.LENGTH_LONG).show()
+        markPanel.addView(markTagInput)
+        markPanel.addView(action("現在地のマークを記録") {
+            val point = currentPosition()
+            val tag = markTagInput.text.toString().trim()
+            if (point == null) Toast.makeText(this, "新しいGPS位置を受信してから記録してください", Toast.LENGTH_LONG).show()
+            else if (tag.isEmpty()) Toast.makeText(this, "マーク名を入力してください", Toast.LENGTH_LONG).show()
             else {
-                store.add(MarkLogRow(WindMarkLogStore.timestamp(), a.first, a.second, bPoint.first, bPoint.second))
-                markCount.text = "記録済み: " + store.marks().size + "組"
+                val (date, time) = WindMarkLogStore.markDateTime()
+                store.add(MarkLogRow(date, time, tag, point.first, point.second))
+                markTagInput.text.clear()
+                markCount.text = "記録済み: " + store.marks().size + "件"
                 Toast.makeText(this, "マーク位置を記録しました", Toast.LENGTH_SHORT).show()
             }
         })
@@ -2362,7 +2356,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             else if (direction == null || direction !in 0.0..360.0 || speed == null || speed < 0.0)
                 Toast.makeText(this, "風向は0〜359°、風速は0以上で入力してください", Toast.LENGTH_LONG).show()
             else {
-                store.add(WindLogRow(WindMarkLogStore.timestamp(), point.first, point.second,
+                store.add(WindLogRow(WindMarkLogStore.windTime(), point.first, point.second,
                     if (direction == 360.0) 0.0 else direction, speed))
                 windCount.text = "記録済み: " + store.winds().size + "件"
                 renderLocation()
@@ -2372,7 +2366,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         windPanel.addView(windCount)
         windPanel.addView(action("風CSVを保存") {
             pendingWindCsvText = store.windCsv()
-            exportWindCsvDocument.launch("wind-log.csv")
+            exportWindCsvDocument.launch("race-wind-log.csv")
         })
 
         root.addView(tabs)

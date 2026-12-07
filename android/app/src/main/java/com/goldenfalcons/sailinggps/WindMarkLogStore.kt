@@ -8,11 +8,11 @@ import java.time.Instant
 import java.util.Locale
 
 data class MarkLogRow(
+    val date: String,
     val time: String,
-    val markALatitude: Double,
-    val markALongitude: Double,
-    val markBLatitude: Double,
-    val markBLongitude: Double
+    val markTag: String,
+    val latitude: Double,
+    val longitude: Double
 )
 
 data class WindLogRow(
@@ -26,27 +26,37 @@ data class WindLogRow(
 class WindMarkLogStore(context: Context) {
     private val directory = File(context.filesDir, "wind-mark-logs").apply { mkdirs() }
 
-    fun marks(): List<MarkLogRow> = read("mark-log.json") { o ->
-        MarkLogRow(o.getString("time"), o.getDouble("markALatitude"), o.getDouble("markALongitude"),
-            o.getDouble("markBLatitude"), o.getDouble("markBLongitude"))
+    fun marks(): List<MarkLogRow> = readObjects("mark-log.json").flatMap { o ->
+        if (o.has("markTag")) {
+            val date = o.optString("date")
+            val time = o.optString("time")
+            listOf(MarkLogRow(date, time, o.optString("markTag"), o.getDouble("latitude"), o.getDouble("longitude")))
+        } else if (o.has("markALatitude") && o.has("markBLatitude")) {
+            val (date, time) = dateAndTime(o.optString("time"))
+            listOf(
+                MarkLogRow(date, time, "A", o.getDouble("markALatitude"), o.getDouble("markALongitude")),
+                MarkLogRow(date, time, "B", o.getDouble("markBLatitude"), o.getDouble("markBLongitude"))
+            )
+        } else emptyList()
     }
 
-    fun winds(): List<WindLogRow> = read("wind-log.json") { o ->
-        WindLogRow(o.getString("time"), o.getDouble("latitude"), o.getDouble("longitude"),
-            o.getDouble("windFromDegrees"), o.getDouble("windSpeedKnots"))
+    fun winds(): List<WindLogRow> = readObjects("wind-log.json").mapNotNull { o ->
+        runCatching {
+            WindLogRow(localTime(o.optString("time")), o.getDouble("latitude"), o.getDouble("longitude"),
+                o.getDouble("windFromDegrees"), o.getDouble("windSpeedKnots"))
+        }.getOrNull()
     }
 
-    fun add(row: MarkLogRow) = append("mark-log.json", JSONObject().put("time", row.time)
-        .put("markALatitude", row.markALatitude).put("markALongitude", row.markALongitude)
-        .put("markBLatitude", row.markBLatitude).put("markBLongitude", row.markBLongitude))
+    fun add(row: MarkLogRow) = append("mark-log.json", JSONObject().put("date", row.date).put("time", row.time)
+        .put("markTag", row.markTag).put("latitude", row.latitude).put("longitude", row.longitude))
 
     fun add(row: WindLogRow) = append("wind-log.json", JSONObject().put("time", row.time)
         .put("latitude", row.latitude).put("longitude", row.longitude)
         .put("windFromDegrees", row.windFromDegrees).put("windSpeedKnots", row.windSpeedKnots))
 
     fun markCsv(): String = buildString {
-        appendLine("time,mark_a_latitude,mark_a_longitude,mark_b_latitude,mark_b_longitude")
-        marks().forEach { appendLine("${it.time},${decimal(it.markALatitude)},${decimal(it.markALongitude)},${decimal(it.markBLatitude)},${decimal(it.markBLongitude)}") }
+        appendLine("date,time,mark_tag,latitude,longitude")
+        marks().forEach { appendLine("${it.date},${it.time},${csv(it.markTag)},${decimal(it.latitude)},${decimal(it.longitude)}") }
     }
 
     fun windCsv(): String = buildString {
@@ -55,9 +65,17 @@ class WindMarkLogStore(context: Context) {
     }
 
     private fun decimal(value: Double) = String.format(Locale.US, "%.6f", value)
-    private fun <T> read(name: String, decode: (JSONObject) -> T): List<T> {
+    private fun csv(value: String): String = if (value.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"${value.replace("\"", "\"\"")}\"" else value
+    private fun localTime(value: String): String = runCatching {
+        java.time.Instant.parse(value).atZone(java.time.ZoneId.systemDefault()).toLocalTime().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss", Locale.US))
+    }.getOrElse { value }
+    private fun dateAndTime(value: String): Pair<String, String> = runCatching {
+        val local = java.time.Instant.parse(value).atZone(java.time.ZoneId.systemDefault())
+        local.toLocalDate().toString() to local.toLocalTime().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss", Locale.US))
+    }.getOrElse { "" to value }
+    private fun readObjects(name: String): List<JSONObject> {
         val array = runCatching { JSONArray(File(directory, name).readText()) }.getOrNull() ?: return emptyList()
-        return (0 until array.length()).mapNotNull { i -> runCatching { decode(array.getJSONObject(i)) }.getOrNull() }
+        return (0 until array.length()).mapNotNull { i -> runCatching { array.getJSONObject(i) }.getOrNull() }
     }
     private fun append(name: String, value: JSONObject) {
         val file = File(directory, name)
@@ -66,6 +84,12 @@ class WindMarkLogStore(context: Context) {
         file.writeText(array.toString())
     }
     companion object {
+        private val localDateTimeFormatter = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd,HH:mm:ss", Locale.US)
+        fun markDateTime(): Pair<String, String> {
+            val values = java.time.LocalDateTime.now().format(localDateTimeFormatter).split(',')
+            return values[0] to values[1]
+        }
+        fun windTime(): String = java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss", Locale.US))
         fun timestamp(): String = Instant.now().toString()
     }
 }

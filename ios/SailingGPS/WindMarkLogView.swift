@@ -3,6 +3,14 @@ import CoreLocation
 import UIKit
 
 private struct WindMarkPoint: Codable {
+    var date: String
+    var time: String
+    var mark_tag: String
+    var latitude: Double
+    var longitude: Double
+}
+
+private struct LegacyWindMarkPoint: Decodable {
     var time: String
     var mark_a_latitude: Double
     var mark_a_longitude: Double
@@ -19,14 +27,13 @@ private struct WindObservation: Codable {
 }
 
 /// Wind readings are entered by the sailor; GPS supplies the observation position.
-/// Marks A and B are captured independently from the current GPS fix.
+/// Each mark tag and the current GPS fix are stored as one row.
 struct WindMarkLogView: View {
     @ObservedObject var gps: GPSRecorder
     var onClose: () -> Void
 
     @State private var selectedLog = 0
-    @State private var markA: CLLocationCoordinate2D?
-    @State private var markB: CLLocationCoordinate2D?
+    @State private var markTag = ""
     @State private var windDirection = ""
     @State private var windSpeed = ""
     @State private var markRows: [WindMarkPoint] = []
@@ -44,25 +51,13 @@ struct WindMarkLogView: View {
                 if selectedLog == 0 {
                     Section("マーク位置") {
                         Text("現在地: " + coordinateText(freshLocation?.coordinate))
-                            .font(.footnote).foregroundColor(gps.location == nil ? Color.orange : Color.secondary)
-                        HStack {
-                            Text("A").font(.headline).frame(width: 28)
-                            Text(coordinateText(markA)).font(.footnote.monospacedDigit())
-                            Spacer()
-                            Button("A点を記録") { captureMark(isA: true) }
-                                .buttonStyle(.borderedProminent).tint(.orange)
-                        }
-                        HStack {
-                            Text("B").font(.headline).frame(width: 28)
-                            Text(coordinateText(markB)).font(.footnote.monospacedDigit())
-                            Spacer()
-                            Button("B点を記録") { captureMark(isA: false) }
-                                .buttonStyle(.borderedProminent).tint(.orange)
-                        }
-                        Button("このA・B位置を記録", systemImage: "mappin.and.ellipse") { saveMarks() }
-                            .disabled(markA == nil || markB == nil)
+                            .font(.footnote).foregroundColor(freshLocation == nil ? Color.orange : Color.secondary)
+                        TextField("マーク名（例: 1, 2S, 2P）", text: $markTag)
+                            .textInputAutocapitalization(.characters)
+                        Button("現在地のマークを記録", systemImage: "mappin.and.ellipse") { saveMark() }
+                            .disabled(freshLocation == nil || markTag.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
-                    Section("記録済み: \(markRows.count)組") {
+                    Section("記録済み: \(markRows.count)件") {
                         ShareLinkButton(title: "マークCSVを共有", export: exportMarks)
                     }
                 } else {
@@ -106,17 +101,15 @@ struct WindMarkLogView: View {
         .preferredColorScheme(.dark)
     }
 
-    private func captureMark(isA: Bool) {
-        guard let coordinate = freshLocation?.coordinate else { notice = "GPS位置を取得できません"; return }
-        if isA { markA = coordinate } else { markB = coordinate }
-        notice = isA ? "A点を記録しました" : "B点を記録しました"
-    }
-
-    private func saveMarks() {
-        guard let a = markA, let b = markB else { notice = "A点とB点を記録してください"; return }
-        markRows.append(WindMarkPoint(time: timestamp(), mark_a_latitude: a.latitude, mark_a_longitude: a.longitude,
-                                      mark_b_latitude: b.latitude, mark_b_longitude: b.longitude))
+    private func saveMark() {
+        guard let location = freshLocation else { notice = "GPS位置を取得できません"; return }
+        let tag = markTag.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !tag.isEmpty else { notice = "マーク名を入力してください"; return }
+        let (date, time) = markDateTime()
+        markRows.append(WindMarkPoint(date: date, time: time, mark_tag: tag,
+                                      latitude: location.coordinate.latitude, longitude: location.coordinate.longitude))
         save(markRows, name: "mark-log.json")
+        markTag = ""
         notice = "マーク位置を保存しました"
     }
 
@@ -127,7 +120,7 @@ struct WindMarkLogView: View {
             notice = "風向は0〜360°、風速は0以上の数値を入力してください"
             return
         }
-        windRows.append(WindObservation(time: timestamp(), latitude: location.coordinate.latitude,
+        windRows.append(WindObservation(time: windTime(), latitude: location.coordinate.latitude,
                                         longitude: location.coordinate.longitude, wind_from_deg: direction == 360 ? 0 : direction,
                                         wind_speed_kn: speed))
         save(windRows, name: "wind-log.json")
@@ -135,8 +128,24 @@ struct WindMarkLogView: View {
     }
 
     private func loadRows() {
-        markRows = load("mark-log.json", as: [WindMarkPoint].self, empty: [WindMarkPoint]())
+        let marksURL = dataDirectory()?.appendingPathComponent("mark-log.json")
+        if let data = marksURL.flatMap({ try? Data(contentsOf: $0) }),
+           let current = try? JSONDecoder().decode([WindMarkPoint].self, from: data) {
+            markRows = current
+        } else if let data = marksURL.flatMap({ try? Data(contentsOf: $0) }),
+                  let legacy = try? JSONDecoder().decode([LegacyWindMarkPoint].self, from: data) {
+            markRows = legacy.flatMap { old in
+                let (date, time) = localDateTime(from: old.time)
+                return [
+                    WindMarkPoint(date: date, time: time, mark_tag: "A", latitude: old.mark_a_latitude, longitude: old.mark_a_longitude),
+                    WindMarkPoint(date: date, time: time, mark_tag: "B", latitude: old.mark_b_latitude, longitude: old.mark_b_longitude)
+                ]
+            }
+        } else { markRows = [] }
+
         windRows = load("wind-log.json", as: [WindObservation].self, empty: [WindObservation]())
+            .map { WindObservation(time: localTime(from: $0.time), latitude: $0.latitude, longitude: $0.longitude,
+                                   wind_from_deg: $0.wind_from_deg, wind_speed_kn: $0.wind_speed_kn) }
     }
 
     private var freshLocation: CLLocation? {
@@ -166,19 +175,17 @@ struct WindMarkLogView: View {
     }
 
     private func exportMarks() -> URL {
-        let rows = load("mark-log.json", as: [WindMarkPoint].self, empty: [WindMarkPoint]())
-        let body = (["time,mark_a_latitude,mark_a_longitude,mark_b_latitude,mark_b_longitude"] + rows.map {
-            "\($0.time),\(number($0.mark_a_latitude)),\(number($0.mark_a_longitude)),\(number($0.mark_b_latitude)),\(number($0.mark_b_longitude))"
+        let body = (["date,time,mark_tag,latitude,longitude"] + markRows.map {
+            "\($0.date),\($0.time),\(csv($0.mark_tag)),\(number($0.latitude)),\(number($0.longitude))"
         }).joined(separator: "\n") + "\n"
         return export(body, filename: "mark-log.csv")
     }
 
     private func exportWind() -> URL {
-        let rows = load("wind-log.json", as: [WindObservation].self, empty: [WindObservation]())
-        let body = (["time,latitude,longitude,wind_from_deg,wind_speed_kn"] + rows.map {
+        let body = (["time,latitude,longitude,wind_from_deg,wind_speed_kn"] + windRows.map {
             "\($0.time),\(number($0.latitude)),\(number($0.longitude)),\(number($0.wind_from_deg)),\(number($0.wind_speed_kn))"
         }).joined(separator: "\n") + "\n"
-        return export(body, filename: "wind-log.csv")
+        return export(body, filename: "race-wind-log.csv")
     }
 
     private func export(_ text: String, filename: String) -> URL {
@@ -187,10 +194,52 @@ struct WindMarkLogView: View {
         return url
     }
 
-    private func timestamp() -> String {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    private func markDateTime() -> (String, String) {
+        let date = Date()
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyy-MM-dd"
+        let day = formatter.string(from: date)
+        formatter.dateFormat = "HH:mm:ss"
+        return (day, formatter.string(from: date))
+    }
+
+    private func windTime() -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .current
+        formatter.dateFormat = "HH:mm:ss"
         return formatter.string(from: Date())
+    }
+
+    private func localDateTime(from value: String) -> (String, String) {
+        let parser = ISO8601DateFormatter()
+        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let date = parser.date(from: value) ?? {
+            parser.formatOptions = [.withInternetDateTime]
+            return parser.date(from: value)
+        }()
+        guard let date else { return ("", value) }
+        let dayFormatter = DateFormatter()
+        dayFormatter.locale = Locale(identifier: "en_US_POSIX")
+        dayFormatter.timeZone = .current
+        dayFormatter.dateFormat = "yyyy-MM-dd"
+        let timeFormatter = DateFormatter()
+        timeFormatter.locale = Locale(identifier: "en_US_POSIX")
+        timeFormatter.timeZone = .current
+        timeFormatter.dateFormat = "HH:mm:ss"
+        return (dayFormatter.string(from: date), timeFormatter.string(from: date))
+    }
+
+    private func localTime(from value: String) -> String {
+        if value.range(of: #"^\d{2}:\d{2}:\d{2}$"#, options: .regularExpression) != nil { return value }
+        return localDateTime(from: value).1
+    }
+
+    private func csv(_ value: String) -> String {
+        guard value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r") else { return value }
+        return "\"\(value.replacingOccurrences(of: "\"", with: "\"\""))\""
     }
 
     private func number(_ value: Double) -> String { String(format: "%.6f", locale: Locale(identifier: "en_US_POSIX"), value) }

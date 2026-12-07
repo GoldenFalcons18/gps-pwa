@@ -1,3 +1,9 @@
+# 1.9.10
+
+- 風・マーク記録をCSVテンプレートに合わせ、マークはdate/time/tag/座標、レース風はtime/位置/風向/風速の列で保存します。
+- 以前に保存したA点・B点の記録も読み込み、A・Bのマークとして新しいCSVへ変換します。
+- Android versionCode 135; iPhone / Watch build 147.
+
 # 1.9.9
 
 - Android and iPhone navigation panels now match in responsive sizing and in ETA, pace, target bearing, SOG, and time presentation.
