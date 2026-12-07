@@ -25,18 +25,16 @@ class DetailedSettings(private val activity:Activity,private val library:MapLibr
         val density=activity.resources.displayMetrics.density
         val root=android.widget.LinearLayout(activity).apply {
             orientation=android.widget.LinearLayout.VERTICAL
-            setBackgroundColor(android.graphics.Color.rgb(0,0,0))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xff101012.toInt()); cornerRadius = 16 * density
+            }
         }
         val header=android.widget.LinearLayout(activity).apply {
             orientation=android.widget.LinearLayout.HORIZONTAL
             gravity=android.view.Gravity.CENTER_VERTICAL
             setPadding((20*density).toInt(),(10*density).toInt(),(20*density).toInt(),(10*density).toInt())
         }
-        header.addView(android.widget.TextView(activity).apply {
-            text=title;textSize=22f;setTextColor(android.graphics.Color.WHITE)
-            setTypeface(null,android.graphics.Typeface.BOLD)
-            layoutParams=android.widget.LinearLayout.LayoutParams(0,-2,1f)
-        })
+        header.addView(android.view.View(activity),android.widget.LinearLayout.LayoutParams(0,1,1f))
         header.addView(android.widget.TextView(activity).apply {
             text="完了";textSize=17f;setTextColor(android.graphics.Color.rgb(255,159,10))
             gravity=android.view.Gravity.CENTER
@@ -44,6 +42,11 @@ class DetailedSettings(private val activity:Activity,private val library:MapLibr
             setOnClickListener { sheet.dismiss() }
         })
         root.addView(header)
+        root.addView(android.widget.TextView(activity).apply {
+            text=title; textSize=29f; setTextColor(android.graphics.Color.WHITE)
+            setTypeface(null,android.graphics.Typeface.BOLD)
+            setPadding((20*density).toInt(),0,(20*density).toInt(),(6*density).toInt())
+        })
         val scroll=android.widget.ScrollView(activity)
         val content=android.widget.LinearLayout(activity).apply {
             orientation=android.widget.LinearLayout.VERTICAL
@@ -75,17 +78,28 @@ class DetailedSettings(private val activity:Activity,private val library:MapLibr
                             refresh()
                         }
                     }
-                } else android.widget.TextView(activity).apply {
-                    text=item.first;textSize=17f;setTextColor(android.graphics.Color.WHITE)
-                    gravity=android.view.Gravity.CENTER_VERTICAL;minHeight=(54*density).toInt()
-                    setPadding((16*density).toInt(),(10*density).toInt(),(16*density).toInt(),(10*density).toInt())
-                    if (item.first !in readOnly) {
-                        isClickable=true;isFocusable=true;setOnClickListener { sheet.dismiss();item.second() }
-                    } else if (item.first == "OFFではGPS進行方位で追従します") {
-                        textSize = 13f
-                        setTextColor(android.graphics.Color.LTGRAY)
-                        minHeight = 0
+                } else if (item.first !in readOnly) {
+                    val labelAndValue = item.first.trim().split("：", limit=2)
+                    android.widget.LinearLayout(activity).apply {
+                        gravity=android.view.Gravity.CENTER_VERTICAL
+                        minHeight=(48*density).toInt()
+                        setPadding((16*density).toInt(),(8*density).toInt(),(16*density).toInt(),(8*density).toInt())
+                        addView(android.widget.TextView(activity).apply {
+                            text=labelAndValue[0]; textSize=16f; setTextColor(android.graphics.Color.WHITE)
+                        },android.widget.LinearLayout.LayoutParams(0,-2,1f))
+                        addView(android.widget.TextView(activity).apply {
+                            text=if(labelAndValue.size==2) labelAndValue[1]+"  ⌄" else "›"
+                            textSize=if(labelAndValue.size==2) 14f else 20f
+                            setTextColor(if(labelAndValue.size==2) 0xffff9f0a.toInt() else 0xff8e8e93.toInt())
+                            maxWidth=(155*density).toInt()
+                            gravity=android.view.Gravity.END
+                        },android.widget.LinearLayout.LayoutParams(-2,-2))
+                        contentDescription=item.first.trim()
+                        isFocusable=true;setOnClickListener { sheet.dismiss();item.second() }
                     }
+                } else android.widget.TextView(activity).apply {
+                    text=item.first;textSize=13f;setTextColor(android.graphics.Color.LTGRAY)
+                    setPadding((16*density).toInt(),(8*density).toInt(),(16*density).toInt(),(10*density).toInt())
                 }
                 group.addView(row,android.widget.LinearLayout.LayoutParams(-1,-2))
                 if(index<items.lastIndex) group.addView(android.view.View(activity).apply { setBackgroundColor(android.graphics.Color.rgb(58,58,60)) },
@@ -100,6 +114,11 @@ class DetailedSettings(private val activity:Activity,private val library:MapLibr
         sheet.behavior.state=com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
         sheet.behavior.skipCollapsed=true
         sheet.window?.setLayout(-1,-1)
+        sheet.window?.statusBarColor=android.graphics.Color.BLACK
+        sheet.window?.navigationBarColor=android.graphics.Color.BLACK
+        sheet.window?.decorView?.let { decor ->
+            androidx.core.view.WindowInsetsControllerCompat(sheet.window!!,decor).isAppearanceLightStatusBars=false
+        }
     }
     private fun message(title:String,text:String) {
         val sheet=com.google.android.material.bottomsheet.BottomSheetDialog(activity)
@@ -301,8 +320,8 @@ class DetailedSettings(private val activity:Activity,private val library:MapLibr
         "方位について" to {message("方位について","地図の追従方位と計器の北基準は別々に設定できます。計器は航行中にGPS進路を使い、磁北を選ぶと偏角を補正します。停止中やGPS進路が不安定なときは磁気コンパスに切り替えます。")},
         "予想時間について" to {message("予想時間について","目標までの直線距離を、選択した速度で割って計算します。未取得・低速時は予想を表示しません。")}))
     private fun map():Unit=menu("地図",listOf(
-        "地図の配色：${when(prefs.getString("mapStyle","liberty")) {"bright"->"明るい";"positron"->"薄い";"dark"->"暗い";else->"標準"}} " to {
-            choice("OpenFreeMapの地図配色","mapStyle",listOf("標準","明るい","薄い","暗い"),listOf("liberty","bright","positron","dark"),"liberty")
+        "地図の配色：${when(prefs.getString("mapStyle",OpenFreeMapConfig.DEFAULT_STYLE)) {"bright"->"明るい";"positron"->"薄い";"dark"->"暗い";else->"標準"}} " to {
+            choice("OpenFreeMapの地図配色","mapStyle",listOf("標準","明るい","薄い","暗い"),listOf("liberty","bright","positron","dark"),OpenFreeMapConfig.DEFAULT_STYLE)
         },
         "進路ライン・距離目盛り：${if(bool("showCourse")) "ON" else "OFF"}" to {prefs.edit().putBoolean("showCourse",!bool("showCourse")).apply();refresh();map()},
         "進路ラインの長さ：${prefs.getInt("courseLineLengthMeters",500)}m" to {numberInput("進路ラインの長さ","courseLineLengthMeters",500,100,5000,"m")},

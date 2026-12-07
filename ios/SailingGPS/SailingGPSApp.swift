@@ -1218,6 +1218,13 @@ struct ContentView: View {
             if ProcessInfo.processInfo.arguments.contains("--preview-focus") { mode=2 }
             if ProcessInfo.processInfo.arguments.contains("--preview-settings") { settings=true }
             if ProcessInfo.processInfo.arguments.contains("--preview-menu") { menuPresented = true }
+            if ProcessInfo.processInfo.arguments.contains("--preview-mode-picker") {
+                modeSelectorPresented = true
+                menuPresented = true
+            }
+            if ProcessInfo.processInfo.arguments.contains("--preview-wind-mark-log") { mode = 5 }
+            if ProcessInfo.processInfo.arguments.contains("--preview-waypoint-list") { waypointListPresented = true }
+            if ProcessInfo.processInfo.arguments.contains("--preview-track-list") { trackListPresented = true }
             if ProcessInfo.processInfo.arguments.contains("--preview-waypoint") {
                 gps.library.groups=Array(Set(gps.library.groups+["港一覧","デモ海域"])).sorted()
                 savedMainWaypointFolder="港一覧"

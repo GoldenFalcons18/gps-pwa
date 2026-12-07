@@ -246,7 +246,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             draftMark="港";saveCurrentLocationWaypoint(35.318,139.467)
             b.root.post { editWaypoint(waypoints.last()) }
         }
-        if (BuildConfig.DEBUG && intent.getBooleanExtra("previewLibrary", false)) b.root.post { showMapLibrary() }
+        if (BuildConfig.DEBUG && intent.getBooleanExtra("previewLibrary", false)) b.root.postDelayed({ showMapLibrary() }, 350)
         if (BuildConfig.DEBUG && intent.getBooleanExtra("previewWaypointEdit", false)) b.root.post {
             waypoints.firstOrNull { it.name == "MAP_TEST" }?.let(::editWaypoint)
         }
@@ -258,6 +258,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 intent.getBooleanExtra("previewModePicker", false) -> b.root.postDelayed({ showDisplayModePicker() }, 350)
                 intent.getBooleanExtra("previewStartTimer", false) -> b.root.postDelayed({ setDisplayMode(3) }, 350)
                 intent.getBooleanExtra("previewSettings", false) -> b.root.postDelayed({ showSettings() }, 350)
+                intent.getBooleanExtra("previewWaypointList", false) -> b.root.postDelayed({ showWaypointManager() }, 350)
+                intent.getBooleanExtra("previewTrackList", false) -> b.root.postDelayed({ showTrackList() }, 350)
             }
         }
         if (BuildConfig.DEBUG && intent.getBooleanExtra("previewWindMarkLog", false)) b.root.postDelayed({ setDisplayMode(5) }, 350)
@@ -372,7 +374,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     private fun setupDisplayModes() {
         setupFocusPanel()
-        b.root.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_ -> if(currentDisplayMode==2) resizeFocusPanelToViewport() }
+        b.root.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_ -> resizeImmersiveDashboard() }
         b.btnFocusMode.text="セーリング"
         b.tvModeTitle.setOnClickListener { setDisplayMode(if(currentDisplayMode in 0..2) currentDisplayMode + 1 else 0) }
         b.tvModeTitle.isClickable = true
@@ -396,13 +398,13 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             }
         }
         listOf(1, 3, 5, 10).forEachIndexed { index, minutes ->
-            b.startTimerPresetButtons.addView(Button(this).apply {
+            b.startTimerPresetButtons.addView(androidx.appcompat.widget.AppCompatButton(this).apply {
                 text = "${minutes}分"
                 isAllCaps = false
                 minWidth = 0
                 minimumWidth = 0
                 setTextColor(Color.WHITE)
-                setPadding(0, 0, 0, 0)
+                configurePhoneButton(this, 0xff2c2c2e.toInt(), Color.WHITE)
                 setOnClickListener {
                     val prefs = displayPrefs.edit().putInt("startTimerPreset", index)
                     if (displayPrefs.getLong("startTimerEndAt", 0L) <= System.currentTimeMillis()) {
@@ -412,7 +414,14 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                     b.startTimerPreset.setSelection(index)
                     updateStartTimerUi()
                 }
-            }, LinearLayout.LayoutParams(0, -2, 1f))
+            }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(4); marginEnd = dp(4) })
+        }
+        configurePhoneButton(b.btnStartTimer, 0xff34c759.toInt(), Color.WHITE)
+        listOf(b.btnCaptureOuterMark, b.btnCaptureSignalBoat, b.btnAlignStartTimer, b.btnResetTimer).forEach {
+            configurePhoneButton(it, 0xff47300d.toInt(), 0xffffb442.toInt())
+        }
+        listOf(b.btnSignalOrange, b.btnSignalIndividualRecall, b.btnSignalGeneralRecall, b.btnSignalPostponement, b.btnSignalNFlag).forEach {
+            configurePhoneButton(it, 0xffe9e9eb.toInt(), 0xff171717.toInt(), 12f)
         }
         b.btnCaptureOuterMark.setOnClickListener { captureStartLineEndpoint("outer") }
         b.btnCaptureSignalBoat.setOnClickListener { captureStartLineEndpoint("signal") }
@@ -486,6 +495,30 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         setDisplayMode(if(BuildConfig.DEBUG && intent.getBooleanExtra("previewFocus",false)) 2 else displayPrefs.getInt("displayMode",if(displayPrefs.getBoolean("navigator",false)) 1 else 0))
     }
 
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).roundToInt()
+
+    private fun configurePhoneButton(button: Button, fill: Int, foreground: Int, size: Float = 16f) {
+        val states = arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf())
+        val disabled = if (fill == 0xffe9e9eb.toInt()) 0xffededed.toInt() else 0xff29292b.toInt()
+        val colors = android.content.res.ColorStateList(states, intArrayOf(disabled, fill))
+        val shape = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = dp(7).toFloat()
+            setColor(colors)
+        }
+        button.background = android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x33aaaaaa), shape, null
+        )
+        button.backgroundTintList = null
+        button.setTextColor(android.content.res.ColorStateList(states, intArrayOf(0xff8e8e93.toInt(), foreground)))
+        button.textSize = size
+        button.minimumWidth = 0
+        button.minimumHeight = dp(44)
+        button.minWidth = 0
+        button.minHeight = dp(44)
+        button.isAllCaps = false
+        button.setPadding(dp(10), 0, dp(10), 0)
+    }
+
     private fun setupFocusPanel() {
         val largeReadingSp=(resources.configuration.screenWidthDp * 0.48f).toInt().coerceIn(84, 190)
         fun card(label:String,color:Int,valueMaxSp:Int=84):Pair<LinearLayout,TextView> {
@@ -503,7 +536,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             val value=TextView(this).apply {
                 text="—"; setTextColor(color); textSize=valueMaxSp.toFloat()
                 typeface=android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD); gravity=android.view.Gravity.CENTER
-                setSingleLine(); ellipsize=android.text.TextUtils.TruncateAt.END
+                maxLines = 1
+                setHorizontallyScrolling(false)
+                ellipsize = null
                 includeFontPadding=false
                 layoutParams=LinearLayout.LayoutParams(-1,0,1f)
                 androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
@@ -1100,7 +1135,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         b.btnSignalInterrupt.isEnabled=started || waitingForRestart
         b.btnSignalInterrupt.visibility=if(b.btnSignalInterrupt.isEnabled) View.VISIBLE else View.GONE
         b.btnSignalStop.visibility=if(started || waitingForRestart) View.VISIBLE else View.GONE
-        b.btnSignalIndividualRecall.text=if(xUp) "X旗 降下" else "個別リコール X旗（$prepFlag）"
+        b.btnSignalIndividualRecall.text=if(xUp) "X旗 降下" else "個別リコール X旗"
         b.btnSignalIndividualRecall.isEnabled=xUp || canRaiseX
         b.btnSignalIndividualRecall.visibility=if(b.btnSignalIndividualRecall.isEnabled) View.VISIBLE else View.GONE
         b.btnSignalGeneralRecall.text=if(generalUp) "第一代表旗 降下" else "ゼネラルリコール"
@@ -1111,7 +1146,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         } else "AP 掲揚"
         b.btnSignalPostponement.isEnabled=apUp || canRaiseAp
         b.btnSignalPostponement.visibility=if(b.btnSignalPostponement.isEnabled) View.VISIBLE else View.GONE
-        b.btnSignalNFlag.text=if(nUp) "N旗 降下" else "N旗（中止）"
+        b.btnSignalNFlag.text=if(nUp) "N旗 降下" else "すべて中止 N旗"
         b.btnSignalNFlag.isEnabled=nUp || canRaiseN
         b.btnSignalNFlag.visibility=if(b.btnSignalNFlag.isEnabled) View.VISIBLE else View.GONE
 
@@ -1140,6 +1175,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private fun placeModeHeader(mode: Int) {
         val content = b.focusPanel.parent as LinearLayout
         val title = b.modeTitleRow
+        b.tvModeTitle.gravity = if (mode <= 1) android.view.Gravity.CENTER else android.view.Gravity.END or android.view.Gravity.CENTER_VERTICAL
         val actionRow = b.topActionControls
         val topActions = if (mode <= 1) actionRow else title
         listOf(b.headerRecordingControls, b.btnCurrentWp).forEach { view ->
@@ -1169,16 +1205,17 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         content.addView(title, insertAt.coerceIn(0, content.childCount))
     }
     private fun setDisplayMode(navigator:Boolean)=setDisplayMode(if(navigator) 1 else 0)
-    private fun resizeFocusPanelToViewport() {
+    private fun resizeImmersiveDashboard() {
         b.root.post {
             val viewportHeight=b.root.height
-            if(viewportHeight<=0 || currentDisplayMode!=2) return@post
+            if(viewportHeight<=0 || currentDisplayMode !in 2..3) return@post
             val density=resources.displayMetrics.density
-            val available=(viewportHeight-b.modeTitleRow.height-(12*density).toInt()).coerceAtLeast((240*density).toInt())
-            val params=b.focusPanel.layoutParams
+            val panel = if (currentDisplayMode == 2) b.focusPanel else b.timerPanel
+            val available=(viewportHeight-b.root.paddingTop-b.root.paddingBottom-b.modeTitleRow.height-(12*density).toInt()).coerceAtLeast(dp(if (currentDisplayMode == 2) 240 else 520))
+            val params=panel.layoutParams
             if(params.height!=available) {
                 params.height=available
-                b.focusPanel.layoutParams=params
+                panel.layoutParams=params
             }
         }
     }
@@ -1252,7 +1289,17 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         b.focusPanel.visibility=if(mode==2) android.view.View.VISIBLE else android.view.View.GONE
         b.timerPanel.visibility=if(mode==3) android.view.View.VISIBLE else android.view.View.GONE
         b.signalPanel.visibility=if(mode==4) android.view.View.VISIBLE else android.view.View.GONE
-        if(mode==2) resizeFocusPanelToViewport()
+        if(mode in 2..3) resizeImmersiveDashboard()
+        if (mode == 2 && BuildConfig.DEBUG && intent.getBooleanExtra("previewFocus", false)) {
+            b.focusPanel.postDelayed({
+                val reading = focusSog.layout
+                if (reading != null && reading.lineCount == 1 && reading.getEllipsisCount(0) == 0 &&
+                    reading.getLineEnd(0) >= focusSog.text.length &&
+                    focusSog.paint.measureText(focusSog.text.toString()) <= focusSog.width - focusSog.totalPaddingLeft - focusSog.totalPaddingRight + 1f) {
+                    debug("Focus preview reading fits: ${focusSog.text}")
+                }
+            }, 750)
+        }
         if(mode<=1) resizeNavigationDashboardToViewport()
         b.btnSpeedMode.isEnabled = mode!=0
         b.btnNavigatorMode.isEnabled = mode!=1
@@ -1356,9 +1403,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             val button = b.startTimerPresetButtons.getChildAt(index) as Button
             val selected = index == selectedPreset
             button.isSelected = selected
-            val tint = if (selected) Color.rgb(35, 124, 69) else Color.rgb(44, 44, 46)
-            if (button.backgroundTintList?.defaultColor != tint) {
-                button.backgroundTintList = android.content.res.ColorStateList.valueOf(tint)
+            val tint = if (selected) 0xff123a23.toInt() else 0xff29292b.toInt()
+            if (button.tag != selected) {
+                configurePhoneButton(button, tint, if (selected) 0xff64db89.toInt() else 0xffd1d1d6.toInt())
+                button.tag = selected
             }
         }
         b.btnStartTimer.text=if(running) "一時停止" else if(paused>0) "再開" else "開始"
@@ -2019,7 +2067,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             if(displayPrefs.getBoolean("keepScreenAwake",false)) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             mapPanel?.setDisplayOptions(displayPrefs.getBoolean("showWaypoints",true),displayPrefs.getBoolean("showCourse",true))
-            mapPanel?.setMapStyle(displayPrefs.getString("mapStyle","liberty") ?: "liberty")
+            mapPanel?.setMapStyle(displayPrefs.getString("mapStyle", OpenFreeMapConfig.DEFAULT_STYLE) ?: OpenFreeMapConfig.DEFAULT_STYLE)
             updateDefaultFolderSetting();renderWaypointList();updateNavigationUi()
         }.show()
     }

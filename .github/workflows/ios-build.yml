@@ -149,6 +149,12 @@ jobs:
           xcrun simctl launch "$DEVICE" com.goldenfalcons.sailinggps --preview-circle-editor
           sleep 4
           xcrun simctl io "$DEVICE" screenshot screenshots/iPhone-circle-editor.png
+          for SCREEN in mode-picker wind-mark-log waypoint-list track-list; do
+            xcrun simctl terminate "$DEVICE" com.goldenfalcons.sailinggps || true
+            xcrun simctl launch "$DEVICE" com.goldenfalcons.sailinggps -displayMode 0 "--preview-$SCREEN"
+            sleep 3
+            xcrun simctl io "$DEVICE" screenshot "screenshots/iPhone-$SCREEN.png"
+          done
         working-directory: ios
       - uses: actions/upload-artifact@v4
         if: always()

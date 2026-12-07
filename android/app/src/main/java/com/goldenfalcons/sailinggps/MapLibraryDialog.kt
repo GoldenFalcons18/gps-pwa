@@ -16,108 +16,202 @@ class MapLibraryDialog(private val context: Context, private val points: () -> L
             return
         }
         fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
-        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(context)
+        val dialog = android.app.Dialog(context)
+        val orange = 0xffff9f0a.toInt()
+        val white = android.graphics.Color.WHITE
+        val muted = 0xffaeaeb2.toInt()
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(android.graphics.Color.BLACK)
+            setBackgroundColor(0xff101012.toInt())
+        }
+        fun label(value: String, color: Int, size: Float) = TextView(context).apply {
+            text = value; textSize = size; setTextColor(color)
+        }
+        fun button(value: String, block: () -> Unit) = androidx.appcompat.widget.AppCompatButton(context).apply {
+            text = value; textSize = 15f; isAllCaps = false
+            background = null; backgroundTintList = null
+            setTextColor(orange); minWidth = 0; minHeight = dp(44)
+            setPadding(dp(8), 0, dp(8), 0)
+            setOnClickListener { block() }
         }
         val header = LinearLayout(context).apply {
-            gravity = android.view.Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(4), dp(8), 0)
+            gravity = android.view.Gravity.END
+            setPadding(dp(12), dp(8), dp(12), 0)
+            addView(button("閉じる") { dialog.dismiss() })
         }
-        header.addView(TextView(context).apply {
-            text = "地点・グループ・エリア"
-            textSize = 19f
-            setTextColor(android.graphics.Color.WHITE)
-            setTypeface(null, android.graphics.Typeface.BOLD)
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(Button(context).apply {
-            text = "完了"
-            isAllCaps = false
-            background = null
-            setTextColor(android.graphics.Color.rgb(255, 159, 10))
-            setOnClickListener { dialog.dismiss() }
-        })
         root.addView(header)
+        root.addView(label("地点・グループ・エリア", white, 29f).apply {
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setPadding(dp(18), 0, dp(18), dp(8))
+        })
         val content = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), 0, dp(16), dp(20))
         }
-        fun section(title: String, actions: List<Pair<String, () -> Unit>>, note: String? = null) {
-            content.addView(TextView(context).apply {
-                text = title
-                textSize = 13f
-                setTextColor(android.graphics.Color.LTGRAY)
-                setPadding(dp(8), dp(16), 0, dp(6))
-            })
-            val group = LinearLayout(context).apply {
+        fun section(title: String, build: LinearLayout.() -> Unit) {
+            content.addView(label(title, muted, 13f).apply { setPadding(dp(8), dp(14), 0, dp(6)) })
+            content.addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                clipToOutline = true
                 background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(android.graphics.Color.rgb(28, 28, 30))
-                    cornerRadius = dp(12).toFloat()
+                    setColor(0xff1c1c1e.toInt()); cornerRadius = dp(12).toFloat()
+                }
+                setPadding(dp(6), dp(2), dp(6), dp(2))
+                build()
+            }, LinearLayout.LayoutParams(-1, -2))
+        }
+        fun LinearLayout.textButton(title: String, action: () -> Unit) {
+            addView(button(title, action).apply { gravity = android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.START },
+                LinearLayout.LayoutParams(-1, -2))
+        }
+        fun LinearLayout.actions(vararg items: Pair<String, () -> Unit>) {
+            addView(LinearLayout(context).apply {
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                for ((title, action) in items) addView(button(title, action), LinearLayout.LayoutParams(0, -2, 1f))
+            }, LinearLayout.LayoutParams(-1, -2))
+        }
+        var scope = "全件"
+        var exportGroup = ""
+        var destination = groups().firstOrNull().orEmpty()
+        val selectedIds = mutableSetOf<String>()
+        fun output(format: String) {
+            val all = points()
+            val picked = when (scope) {
+                "グループ" -> all.filter { it.group == exportGroup }
+                "選択した地点" -> all.filter { it.id in selectedIds }
+                else -> all
+            }
+            val features = state().features.filter { feature ->
+                when (scope) {
+                    "グループ" -> feature.group == exportGroup
+                    "選択した地点" -> feature.waypointIds.isNotEmpty() && selectedIds.containsAll(feature.waypointIds)
+                    else -> true
                 }
             }
-            actions.forEachIndexed { index, (title, action) ->
-                group.addView(Button(context).apply {
-                    text = title
-                    textSize = 16f
-                    isAllCaps = false
-                    gravity = android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.START
-                    setTextColor(android.graphics.Color.rgb(255, 159, 10))
-                    backgroundTintList = null
-                    background = null
-                    minimumHeight = dp(48)
-                    setPadding(dp(14), dp(6), dp(14), dp(6))
-                    setOnClickListener { dialog.dismiss(); action() }
-                }, LinearLayout.LayoutParams(-1, -2))
-                if (index < actions.lastIndex) group.addView(android.view.View(context).apply {
-                    setBackgroundColor(android.graphics.Color.rgb(58, 58, 60))
-                }, LinearLayout.LayoutParams(-1, dp(1).coerceAtLeast(1)).apply {
-                    marginStart = dp(14)
+            val included = if (format == "json") picked else {
+                val vertices = features.flatMap { it.waypointIds }.toSet()
+                (picked + all.filter { it.id in vertices }).distinctBy { it.id }
+            }
+            export(included, if (format == "json") emptyList() else features, format)
+        }
+        section("インポート") {
+            textButton("KMZ / KML / JSONを取り込む") { dialog.dismiss(); importFile() }
+            addView(label("コンパス55のKMZを選べます。既存の地点は残して追加します。", muted, 13f).apply {
+                setPadding(dp(8), 0, dp(8), dp(10))
+            })
+        }
+        section("エクスポート") {
+            val scopeButton = button("対象：全件  ⌄") {}
+            scopeButton.gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
+            scopeButton.setOnClickListener {
+                val options = listOf("全件", "グループ", "選択した地点")
+                menu("対象", options.map { option ->
+                    option to {
+                        val names = (listOf("") + groups()).distinct()
+                        if (option != "グループ") { scope = option; scopeButton.text = "対象：$scope  ⌄" }
+                        else menu("グループ", names.map { g ->
+                            g.ifEmpty { "メインフォルダ" } to {
+                                scope = option; exportGroup = g
+                                scopeButton.text = "対象：${g.ifEmpty { "メインフォルダ" }}  ⌄"
+                            }
+                        })
+                    }
                 })
             }
-            if (note != null) group.addView(TextView(context).apply {
-                text = note
-                textSize = 13f
-                setTextColor(android.graphics.Color.LTGRAY)
-                setPadding(dp(14), dp(6), dp(14), dp(12))
-            })
-            content.addView(group)
+            addView(scopeButton)
+            actions("KMZ" to { output("kmz") }, "KML" to { output("kml") }, "JSON・地点のみ" to { output("json") })
         }
-        section("インポート", listOf("KMZ / KML / JSON インポート" to importFile),
-            "コンパス55のKMZを選べます。既存の地点は残して追加します。")
-        section("エクスポート", listOf("エクスポート" to { exportScope() }))
-        section("グループ", listOf("グループ" to { groupList() }))
-        section("エリア・直線", listOf(
-            "円エリアを作成" to { editFeature(null, "circle") },
-            "囲みエリアを作成" to { editFeature(null, "area") },
-            "地点間の直線を作成" to { editFeature(null, "line") },
-            "エリア・直線の一覧" to { featureList() }
-        ))
-        val scroll = ScrollView(context).apply { addView(content) }
-        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        section("グループ") {
+            val groupName = EditText(context).apply {
+                hint = "新しいグループ名"; textSize = 16f; setSingleLine(); setTextColor(white); setHintTextColor(muted)
+            }
+            addView(LinearLayout(context).apply {
+                addView(groupName, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(button("追加") {
+                    val name = groupName.text.toString().trim()
+                    if (name.isNotEmpty()) {
+                        save(points(), state().copy(groups = (state().groups + name).distinct()))
+                        dialog.dismiss(); show()
+                    }
+                })
+            })
+            for (g in groups()) addView(LinearLayout(context).apply {
+                addView(androidx.appcompat.widget.SwitchCompat(context).apply {
+                    text = "$g (${points().count { it.group == g }})"; setTextColor(white)
+                    minHeight = dp(44)
+                    isChecked = g !in state().hiddenGroups
+                    setOnCheckedChangeListener { _, shown ->
+                        val hidden = state().hiddenGroups
+                        save(points(), state().copy(hiddenGroups = if (shown) hidden - g else hidden + g))
+                    }
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(button("⋯") { dialog.dismiss(); groupActions(g) }.apply { contentDescription = "$g の操作" })
+            })
+            val destinationButton = button("選択した地点の移動先：${destination.ifEmpty { "—" }}") {}
+            destinationButton.setOnClickListener {
+                menu("選択した地点の移動先", groups().map { g -> g to {
+                    destination = g; destinationButton.text = "選択した地点の移動先：$g"
+                } })
+            }
+            addView(destinationButton)
+            textButton("選択した地点を移動") {
+                if (destination.isNotEmpty() && selectedIds.isNotEmpty()) {
+                    save(points().map { if (it.id in selectedIds) it.copy(group = destination) else it }, state())
+                    dialog.dismiss(); show()
+                }
+            }
+        }
+        section("エリア・直線") {
+            actions("円" to { dialog.dismiss(); editFeature(null, "circle") },
+                "囲み" to { dialog.dismiss(); editFeature(null, "area") },
+                "直線" to { dialog.dismiss(); editFeature(null, "line") })
+            for (feature in state().features) addView(LinearLayout(context).apply {
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                addView(button(feature.name) { dialog.dismiss(); editFeature(feature, feature.kind) },
+                    LinearLayout.LayoutParams(0, -2, 1f))
+                addView(androidx.appcompat.widget.SwitchCompat(context).apply {
+                    contentDescription = "${feature.name}を表示"; isChecked = feature.visible
+                    setOnCheckedChangeListener { _, visible ->
+                        save(points(), state().copy(features = state().features.map { if (it.id == feature.id) it.copy(visible = visible) else it }))
+                    }
+                })
+                addView(button("削除") {
+                    AlertDialog.Builder(context).setTitle("${feature.name}を削除しますか？")
+                        .setPositiveButton("削除") { _, _ ->
+                            save(points(), state().copy(features = state().features.filterNot { it.id == feature.id }))
+                            dialog.dismiss(); show()
+                        }.setNegativeButton("キャンセル", null).show()
+                })
+            })
+        }
+        section("地点を選択（出力・所属変更用）") {
+            for (waypoint in points()) addView(androidx.appcompat.widget.AppCompatCheckBox(context).apply {
+                text = "${waypoint.name}   ${waypoint.group}"; setTextColor(white); minHeight = dp(44)
+                setOnCheckedChangeListener { _, checked ->
+                    if (checked) selectedIds.add(waypoint.id) else selectedIds.remove(waypoint.id)
+                }
+            })
+        }
+        root.addView(ScrollView(context).apply { addView(content) }, LinearLayout.LayoutParams(-1, 0, 1f))
         dialog.setContentView(root)
         dialog.show()
-        dialog.behavior.skipCollapsed = true
-        dialog.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
-        dialog.window?.setLayout(-1, -1)
+        if (BuildConfig.DEBUG) root.post {
+            if (root.isShown && root.width > 0 && content.width > 0) {
+                android.util.Log.d("SailingUiBounds", "MAP_LIBRARY rendered")
+            }
+        }
+        dialog.window?.apply {
+            setBackgroundDrawableResource(android.R.color.transparent)
+            setLayout(-1, -1)
+            statusBarColor = android.graphics.Color.BLACK
+            navigationBarColor = android.graphics.Color.BLACK
+            androidx.core.view.WindowInsetsControllerCompat(this, decorView).isAppearanceLightStatusBars = false
+        }
     }
     private fun selected(title: String, source: List<Waypoint> = points(), done: (List<Waypoint>)->Unit) {
         val all=source;val order=mutableListOf<Int>()
         AlertDialog.Builder(context).setTitle(title + "（選択順に結ぶ）")
             .setMultiChoiceItems(all.map{"${it.name} [${it.group.ifEmpty{"メインフォルダ"}}]"}.toTypedArray(),BooleanArray(all.size)){_,i,checked->if(checked)order.add(i) else order.remove(i)}
             .setPositiveButton("選択完了"){_,_->done(order.map{all[it]})}.setNegativeButton("キャンセル",null).show()
-    }
-    private fun exportScope(): Unit = menu("出力する地点",listOf("全件" to { exportFormat(points()) },"グループ" to {
-        val names=listOf("")+groups();menu("グループ",names.map{g->g.ifEmpty{"メインフォルダ"} to { exportFormat(points().filter{it.group==g},g) }})
-    },"地点を選択" to { selected("出力する地点を選択"){ exportFormat(it) } }))
-    private fun exportFormat(selected: List<Waypoint>, group: String?=null) {
-        val ids=selected.map{it.id}.toSet()
-        val features=state().features.filter{f-> if(group!=null) f.group==group else if(selected.size==points().size)true else f.waypointIds.isNotEmpty() && ids.containsAll(f.waypointIds) }
-        // Include every referenced vertex so group exports remain independently editable.
-        val needed=features.flatMap{it.waypointIds}.toSet();val included=(selected+points().filter{it.id in needed}).distinctBy{it.id}
-        menu("ファイル形式",listOf("KMZ（地点・エリア・線）" to { export(included,features,"kmz") },"KML（地点・エリア・線）" to { export(included,features,"kml") },"JSON（地点のみ）" to { export(selected,emptyList(),"json") }))
     }
     private fun textInput(title: String, initial: String="", done:(String)->Unit) {
         val input=EditText(context).apply{setText(initial);setSingleLine(true)}

@@ -330,6 +330,8 @@ adb shell am force-stop "$APP"
 adb shell am start -n "$APP/.MainActivity" --ez previewLibrary true >/dev/null
 sleep 2
 adb exec-out screencap -p > screenshots/Android-map-library.png
+adb logcat -d -s SailingUiBounds > screenshots/map-library-bounds.log
+grep -Fq "MAP_LIBRARY rendered" screenshots/map-library-bounds.log
 adb shell run-as "$APP" cat shared_prefs/waypoints.xml > screenshots/library-persistence.xml
 python3 - <<'PYLIBRARY'
 import json,pathlib,xml.etree.ElementTree as E
@@ -387,6 +389,8 @@ adb shell am force-stop "$APP"
 adb shell am start -W -n "$APP/.MainActivity" --ez previewFocus true >/dev/null
 sleep 3
 adb exec-out screencap -p > screenshots/Android-focus.png
+adb logcat -d -s SailingGpsLogger > screenshots/focus-reading.log
+grep -Fq "Focus preview reading fits: 12.3" screenshots/focus-reading.log
 adb logcat -d -s AndroidRuntime > screenshots/focus-runtime.log
 if grep -q 'FATAL EXCEPTION' screenshots/focus-runtime.log; then exit 1; fi
 adb shell run-as "$APP" cat shared_prefs/display.xml > screenshots/focus-preferences.xml
@@ -443,7 +447,7 @@ grep -q 'Rendered page=root title=Settings rows=' screenshots/signal-settings.lo
 adb logcat -d -s AndroidRuntime > screenshots/signal-runtime.log
 if grep -q 'FATAL EXCEPTION' screenshots/signal-runtime.log; then exit 1; fi
 # Match the iPhone fixtures for the screens that previously lacked Android captures.
-for ENTRY in MainMenu:menu ModePicker:mode-picker StartTimer:start-timer Settings:settings; do
+for ENTRY in MainMenu:menu ModePicker:mode-picker StartTimer:start-timer Settings:settings WaypointList:waypoint-list TrackList:track-list; do
   EXTRA="preview${ENTRY%%:*}"
   SCREEN="${ENTRY#*:}"
   adb shell am force-stop "$APP"
