@@ -2078,58 +2078,13 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             "旗の順序と合図音を表示",
             "風向・風速とA/Bマーク位置をCSVに記録"
         )
-        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
-        val column = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(16, 14, 16, 14)
-            setBackgroundColor(Color.rgb(15, 15, 15))
-        }
-        column.addView(TextView(this).apply {
-            text = "モード選択"
-            textSize = 22f
-            setTextColor(Color.WHITE)
-            setTypeface(null, android.graphics.Typeface.BOLD)
-            setPadding(6, 4, 6, 14)
-        })
-        names.forEachIndexed { index, name ->
-            val selected = index == currentDisplayMode
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(14, 11, 14, 11)
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(Color.rgb(22, 22, 22))
-                    setStroke((2 * resources.displayMetrics.density).toInt(), if (selected) Color.GREEN else Color.rgb(255, 170, 0))
-                    cornerRadius = 12 * resources.displayMetrics.density
-                }
-                isClickable = true
-                isFocusable = true
-                setOnClickListener { dialog.dismiss(); setDisplayMode(index) }
-            }
-            card.addView(TextView(this).apply {
-                text = if (selected) "✓  $name" else name
-                textSize = 18f
-                setTextColor(Color.WHITE)
-                setTypeface(null, android.graphics.Typeface.BOLD)
-            })
-            card.addView(TextView(this).apply {
-                text = descriptions[index]
-                textSize = 14f
-                setTextColor(Color.LTGRAY)
-                setPadding(0, 5, 0, 0)
-            })
-            val lp = LinearLayout.LayoutParams(-1, -2).apply {
-                bottomMargin = (8 * resources.displayMetrics.density).toInt()
-            }
-            column.addView(card, lp)
-        }
-        column.addView(Button(this).apply {
-            text = "キャンセル"
-            isAllCaps = false
-            setOnClickListener { dialog.dismiss() }
-        })
-        dialog.setContentView(android.widget.ScrollView(this).apply { addView(column) })
-        dialog.show()
-        dialog.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+        showPhoneMenu(
+            left = names.mapIndexed { index, name ->
+                PhoneMenuItem(name, descriptions[index], index == currentDisplayMode) { setDisplayMode(index) }
+            } + PhoneMenuItem("戻る", highlighted = true, action = ::showNavigationMenu),
+            title = "モード選択",
+            onCancel = ::showNavigationMenu
+        )
     }
 
     private fun showNewWaypointDialog(makeTarget:Boolean=false) {
@@ -2272,8 +2227,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     private fun createWindMarkLogDialog() {
         val store = WindMarkLogStore(this)
+        fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
         val markTagInput = android.widget.EditText(this).apply {
-            hint = "マーク名 (例: 1, 2S, 2P)"
+            hint = "マーク名（例: 1, 2S, 2P）"
             inputType = android.text.InputType.TYPE_CLASS_TEXT
             setTextColor(Color.WHITE); setHintTextColor(Color.LTGRAY)
         }
@@ -2292,7 +2248,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
 
         val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(14, 8, 14, 8); setBackgroundColor(Color.rgb(12, 12, 12))
+            orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(16)); setBackgroundColor(Color.BLACK)
         }
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val markPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -2302,27 +2258,54 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         val markCount = label("記録済み: " + store.marks().size + "件")
         val windCount = label("記録済み: " + store.winds().size + "件")
         val directionInput = android.widget.EditText(this).apply {
-            hint = "風向（風上の方位） 0〜359°"
+            hint = "0–359"
             inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
             setTextColor(Color.WHITE); setHintTextColor(Color.LTGRAY)
         }
         val speedInput = android.widget.EditText(this).apply {
-            hint = "風速 knot"
+            hint = "例 8.5"
             inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
             setTextColor(Color.WHITE); setHintTextColor(Color.LTGRAY)
         }
+        fun fieldRow(title: String, field: android.widget.EditText, unit: String) =
+            LinearLayout(this).apply {
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                addView(label(title), LinearLayout.LayoutParams(0, -2, 1f))
+                field.gravity = android.view.Gravity.END or android.view.Gravity.CENTER_VERTICAL
+                field.contentDescription = title
+                addView(field, LinearLayout.LayoutParams(dp(84), -2))
+                addView(label(unit))
+            }
         fun renderLocation() {
-            val text = "GPS位置: " + coordinate(currentPosition())
-            locationLabel.text = text
-            windLocationLabel.text = text
+            val point = currentPosition()
+            val value = coordinate(point)
+            locationLabel.text = "現在地: $value"
+            windLocationLabel.text = "記録位置: $value"
+            val color = if (point == null) Color.rgb(255, 159, 10) else Color.LTGRAY
+            locationLabel.setTextColor(color)
+            windLocationLabel.setTextColor(color)
         }
+        val markTab = action("マーク") {}
+        val windTab = action("風") {}
+        fun selectTab(showWind: Boolean) {
+            markPanel.visibility = if (showWind) View.GONE else View.VISIBLE
+            windPanel.visibility = if (showWind) View.VISIBLE else View.GONE
+            listOf(markTab, windTab).forEachIndexed { index, button ->
+                val selected = (index == 1) == showWind
+                button.isSelected = selected
+                button.backgroundTintList = android.content.res.ColorStateList.valueOf(
+                    if (selected) Color.rgb(78, 78, 82) else Color.rgb(28, 28, 30)
+                )
+                button.setTextColor(Color.WHITE)
+            }
+            renderLocation()
+        }
+        markTab.setOnClickListener { selectTab(false) }
+        windTab.setOnClickListener { selectTab(true) }
+        tabs.addView(markTab, LinearLayout.LayoutParams(0, -2, 1f))
+        tabs.addView(windTab, LinearLayout.LayoutParams(0, -2, 1f))
 
-        tabs.addView(action("マーク記録") { markPanel.visibility = View.VISIBLE; windPanel.visibility = View.GONE },
-            LinearLayout.LayoutParams(0, -2, 1f))
-        tabs.addView(action("風記録") { markPanel.visibility = View.GONE; windPanel.visibility = View.VISIBLE; renderLocation() },
-            LinearLayout.LayoutParams(0, -2, 1f))
-
-        markPanel.addView(label("マーク名と現在地を1件ずつ記録します。", 14f))
+        markPanel.addView(label("マーク位置", 14f))
         markPanel.addView(locationLabel)
         markPanel.addView(markTagInput)
         markPanel.addView(action("現在地のマークを記録") {
@@ -2344,10 +2327,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             exportMarkCsvDocument.launch("mark-log.csv")
         })
 
-        windPanel.addView(label("風向は風が吹いてくる方位、風速はknで入力します。", 14f))
+        windPanel.addView(label("風の記録", 14f))
         windPanel.addView(windLocationLabel)
-        windPanel.addView(directionInput)
-        windPanel.addView(speedInput)
+        windPanel.addView(fieldRow("風向（風上の方位）", directionInput, "°"))
+        windPanel.addView(fieldRow("風速", speedInput, "kn"))
         windPanel.addView(action("現在地で風を記録") {
             val point = currentPosition()
             val direction = directionInput.text.toString().toDoubleOrNull()
@@ -2373,10 +2356,22 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         root.addView(markPanel)
         root.addView(windPanel.apply { visibility = View.GONE })
         val scroll = android.widget.ScrollView(this).apply { addView(root) }
-        lateinit var dialog: androidx.appcompat.app.AlertDialog
-        val close = action("閉じる") { dialog.dismiss() }
-        root.addView(close)
-        dialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("風・マーク記録").setView(scroll).create()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.BLACK)
+        }
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setView(container).create()
+        val toolbar = LinearLayout(this).apply {
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(dp(14), 0, dp(10), 0)
+        }
+        toolbar.addView(label("風・マーク記録", 18f).apply {
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            gravity = android.view.Gravity.CENTER
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        toolbar.addView(action("完了") { dialog.dismiss() })
+        container.addView(toolbar)
+        container.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         dialog.setOnDismissListener {
             if(windMarkDialog === dialog) windMarkDialog=null
             if (currentDisplayMode == 5) setDisplayMode(0)
@@ -2384,42 +2379,57 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         windMarkDialog=dialog
         dialog.show()
         dialog.window?.setLayout(-1, -1)
-        renderLocation()
+        selectTab(false)
     }
 
     private fun showNavigationMenu() {
         if (isFinishing || isDestroyed) return
-        data class MenuItem(val title: String, val detail: String = "", val action: () -> Unit)
-
-        val dialog = android.app.Dialog(this)
-        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
-        fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
-
         val left = listOf(
-            MenuItem("新規追跡", "新しいカウンターで記録") {
+            PhoneMenuItem("新規追跡", "新しいカウンターで記録") {
                 if (running || recordingPaused) stopGpsLogging()
                 startGpsLogging()
             },
-            MenuItem(if (running) "カウンターを一時停止" else "カウンターを再開") {
+            PhoneMenuItem(if (running) "カウンターを一時停止" else "カウンターを再開") {
                 if (running) pauseGpsLogging() else startGpsLogging()
             },
-            MenuItem("カウンターをリセット", "保存した航跡は保持") { resetTripCounter() },
-            MenuItem("地点・グループ・エリア", "入出力・円・囲み・直線") { showMapLibrary() },
-            MenuItem("WPインポート", "既存の地点を残して追加") { importWaypointsDocument.launch(arrayOf("*/*")) },
-            MenuItem("追跡・GPX出力") { exportGpx() },
-            MenuItem("航跡一覧", "保存済み記録を確認") { showTrackList() },
-            MenuItem("設定") { showSettings() },
-            MenuItem("モード", "現在のモード・一覧から選択") { showDisplayModePicker() }
+            PhoneMenuItem("カウンターをリセット", "保存した航跡は保持") { resetTripCounter() },
+            PhoneMenuItem("地点・グループ・エリア", "入出力・円・囲み・直線") { showMapLibrary() },
+            PhoneMenuItem("WPインポート", "既存の地点を残して追加") { importWaypointsDocument.launch(arrayOf("*/*")) },
+            PhoneMenuItem("追跡・GPX出力") { exportGpx() },
+            PhoneMenuItem("航跡一覧", "保存済み記録を確認") { showTrackList() },
+            PhoneMenuItem("設定") { showSettings() },
+            PhoneMenuItem("モード", "現在のモード・一覧から選択") { showDisplayModePicker() }
         )
         val right = listOf(
-            MenuItem("新規ウェイポイント") { showNewWaypointDialog() },
-            MenuItem("目標", activeWaypoint?.name ?: "未設定") { showNavigationOptions() },
-            MenuItem("📍 ウェイポイント", "一覧・編集・削除") { showWaypointManager() },
-            MenuItem("現在地に打つ", "保存先：${mainWaypointFolder}") { addCurrentLocationWaypoint() },
-            MenuItem("完了") {}
+            PhoneMenuItem("新規ウェイポイント") { showNewWaypointDialog() },
+            PhoneMenuItem("目標", activeWaypoint?.name ?: "未設定") { showNavigationOptions() },
+            PhoneMenuItem("📍 ウェイポイント", "一覧・編集・削除") { showWaypointManager() },
+            PhoneMenuItem("現在地に打つ", "保存先：${mainWaypointFolder}") { addCurrentLocationWaypoint() },
+            PhoneMenuItem("完了", highlighted = true) {}
         )
+        showPhoneMenu(left, right)
+    }
 
-        fun menuColumn(items: List<MenuItem>): android.widget.ScrollView {
+    private data class PhoneMenuItem(
+        val title: String,
+        val detail: String = "",
+        val highlighted: Boolean = false,
+        val action: () -> Unit
+    )
+
+    private fun showPhoneMenu(
+        left: List<PhoneMenuItem>,
+        right: List<PhoneMenuItem> = emptyList(),
+        title: String? = null,
+        onCancel: (() -> Unit)? = null
+    ) {
+        if (isFinishing || isDestroyed) return
+        val dialog = android.app.Dialog(this)
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        if (onCancel != null) dialog.setOnCancelListener { onCancel() }
+        fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+        fun menuColumn(items: List<PhoneMenuItem>): android.widget.ScrollView {
             val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             items.forEachIndexed { index, item ->
                 val label = android.text.SpannableString(
@@ -2433,9 +2443,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                         setSpan(android.text.style.ForegroundColorSpan(Color.LTGRAY), start, length, flags)
                     }
                 }
-                val border = if (item.title == "完了") Color.rgb(77, 210, 105) else Color.rgb(255, 165, 0)
+                val border = if (item.highlighted) Color.rgb(77, 210, 105) else Color.rgb(255, 165, 0)
                 val tile = Button(this).apply {
                     text = label
+                    isSelected = item.highlighted
                     textSize = 16f
                     setTextColor(Color.WHITE)
                     isAllCaps = false
@@ -2459,6 +2470,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                         item.action()
                     }
                 }
+                if (BuildConfig.DEBUG) tile.viewTreeObserver.addOnGlobalLayoutListener {
+                    val xy = IntArray(2)
+                    tile.getLocationOnScreen(xy)
+                    Log.d("SailingUiBounds", "ACTION label=${item.title} bounds=${xy[0]},${xy[1]},${xy[0] + tile.width},${xy[1] + tile.height}")
+                }
                 column.addView(tile, LinearLayout.LayoutParams(-1, -2, 1f).apply {
                     if (index > 0) topMargin = dp(5)
                 })
@@ -2470,13 +2486,36 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
 
         val menu = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+            orientation = LinearLayout.VERTICAL
             setPadding(dp(4), dp(4), dp(4), dp(4))
             setBackgroundColor(0x73000000)
-            addView(menuColumn(left), LinearLayout.LayoutParams(0, -1, 1f))
-            addView(View(this@MainActivity).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO },
-                LinearLayout.LayoutParams(0, -1, 0.27f))
-            addView(menuColumn(right), LinearLayout.LayoutParams(0, -1, 1f))
+            if (title != null) addView(LinearLayout(this@MainActivity).apply {
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                addView(TextView(this@MainActivity).apply {
+                    text = title
+                    textSize = 22f
+                    setTextColor(Color.WHITE)
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                    setPadding(dp(8), 0, 0, 0)
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(Button(this@MainActivity).apply {
+                    text = "キャンセル"
+                    isAllCaps = false
+                    setTextColor(Color.rgb(255, 165, 0))
+                    background = null
+                    minimumHeight = dp(48)
+                    setOnClickListener { dialog.cancel() }
+                }, LinearLayout.LayoutParams(-2, -2))
+            }, LinearLayout.LayoutParams(-1, -2))
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(menuColumn(left), LinearLayout.LayoutParams(0, -1, 1f))
+                if (right.isNotEmpty()) {
+                    addView(View(this@MainActivity).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO },
+                        LinearLayout.LayoutParams(0, -1, 0.27f))
+                    addView(menuColumn(right), LinearLayout.LayoutParams(0, -1, 1f))
+                }
+            }, LinearLayout.LayoutParams(-1, 0, 1f))
         }
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(menu) { view, insets ->
             val safe = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or
