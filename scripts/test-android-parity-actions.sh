@@ -374,7 +374,8 @@ try:
     labels=['1分','3分','5分','10分','開始','0秒合わせ','リセット']
     bounds={}
     for label in labels:
-        button=next(n for n in nodes if n.get('text')==label and n.get('class','').endswith('Button'))
+        button=next((n for n in nodes if n.get('text')==label and n.get('class','').endswith('Button')), None)
+        assert button is not None, ('not visible', label)
         x1,y1,x2,y2=map(int,re.findall(r'\d+',button.attrib['bounds']))
         assert 0<=x1<x2<=640 and 0<y1<y2<1280 and y2-y1>=80, (label,button.attrib['bounds'])
         bounds[label]=(x1,y1,x2,y2)
@@ -384,7 +385,8 @@ try:
     for label in ('1分','開始','リセット'):
         x1,y1,x2,y2=bounds[label]
         print((x1+x2)//2,(y1+y2)//2)
-except (AssertionError, ET.ParseError, KeyError, StopIteration, ValueError):
+except (AssertionError, ET.ParseError, KeyError, ValueError) as error:
+    print(f'Compact timer layout: {error}', file=sys.stderr)
     sys.exit(1)
 PYCOMPACT
   }
@@ -394,6 +396,7 @@ PYCOMPACT
     adb shell input swipe 320 1020 320 670 320
   done
   adb exec-out screencap -p > screenshots/Android-timer-compact-large-text.png
+  cp /tmp/android-timer-compact-ui.xml screenshots/android-timer-compact-hierarchy.xml
   [[ -n $coordinates ]] || { echo 'Compact timer controls overlap, are clipped or are not reachable' >&2; exit 1; }
   mapfile -t controls <<< "$coordinates"
   [[ ${#controls[@]} -eq 3 ]]

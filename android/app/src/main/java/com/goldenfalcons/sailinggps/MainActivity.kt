@@ -547,7 +547,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         button.minWidth = 0
         button.minHeight = dp(44)
         button.isAllCaps = false
-        button.setPadding(dp(10), 0, dp(10), 0)
+        val verticalPadding = if (timerPill) dp(6) else 0
+        button.setPadding(dp(10), verticalPadding, dp(10), verticalPadding)
     }
 
     private fun setupFocusPanel() {
@@ -1315,12 +1316,20 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             val viewportHeight=b.root.height
             if(viewportHeight<=0 || currentDisplayMode !in 2..3) return@post
             val density=resources.displayMetrics.density
-            val panel = if (currentDisplayMode == 2) b.focusPanel else b.timerPanel
-            val available=(viewportHeight-b.root.paddingTop-b.root.paddingBottom-b.modeTitleRow.height-(12*density).toInt()).coerceAtLeast(dp(if (currentDisplayMode == 2) 240 else 520))
-            val params=panel.layoutParams
-            if(params.height!=available) {
-                params.height=available
-                panel.layoutParams=params
+            val available = viewportHeight - b.root.paddingTop - b.root.paddingBottom -
+                b.modeTitleRow.height - (12 * density).toInt()
+            if (currentDisplayMode == 3) {
+                // Center the timer when it fits, but let wrapped text enlarge the
+                // panel so its bottom controls remain reachable in the ScrollView.
+                val minimum = available.coerceAtLeast(0)
+                if (b.timerPanel.minimumHeight != minimum) b.timerPanel.minimumHeight = minimum
+            } else {
+                val height = available.coerceAtLeast(dp(240))
+                val params = b.focusPanel.layoutParams
+                if (params.height != height) {
+                    params.height = height
+                    b.focusPanel.layoutParams = params
+                }
             }
         }
     }
