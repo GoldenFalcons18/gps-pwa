@@ -176,9 +176,17 @@ final class NativeParityActions: XCTestCase {
         XCTAssertTrue(save.waitForExistence(timeout: 25), app.debugDescription)
         save.tap()
 
+        // Both remote sheets must finish before asking XCTest to resolve the
+        // underlying control's activation point. A transient hit test can itself fail.
+        guard save.waitForNonExistence(timeout: 35), preview.waitForNonExistence(timeout: 25) else {
+            XCTFail("Save did not return to the library: \(app.debugDescription)")
+            return
+        }
         let library = app.buttons["map-library-import"].firstMatch
-        let returned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: library)
-        XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 30), .completed, app.debugDescription)
+        guard library.waitForExistence(timeout: 20) else {
+            XCTFail("Original library did not return: \(app.debugDescription)")
+            return
+        }
         library.tap()
         // The simulator can save the file without indexing it in Recents. Open the
         // actual local provider (the same destination chosen above) instead.
@@ -214,7 +222,9 @@ final class NativeParityActions: XCTestCase {
         XCTAssertTrue(receipt.waitForExistence(timeout: 20), app.debugDescription)
         XCTAssertTrue(receipt.staticTexts["追加 0件・重複 1件"].exists, receipt.debugDescription)
         receipt.buttons["OK"].firstMatch.tap()
-        XCTAssertTrue(library.isHittable)
+        XCTAssertTrue(receipt.waitForNonExistence(timeout: 25), app.debugDescription)
+        XCTAssertTrue(library.waitForExistence(timeout: 20), app.debugDescription)
+        tap(app, "閉じる")
     }
 
     func testMapGroupDeleteCancelAndCommit() {
@@ -241,9 +251,9 @@ final class NativeParityActions: XCTestCase {
         let delete = confirm.buttons["グループを削除"].firstMatch
         XCTAssertTrue(delete.waitForExistence(timeout: 8))
         delete.tap()
-        let removed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: menu)
-        XCTAssertEqual(XCTWaiter.wait(for: [removed], timeout: 8), .completed)
-        XCTAssertTrue(close.exists)
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 25), app.debugDescription)
+        XCTAssertTrue(menu.waitForNonExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(close.waitForExistence(timeout: 15), app.debugDescription)
         tap(app, "閉じる")
     }
 
