@@ -572,15 +572,10 @@ struct ContentView: View {
     @State private var exported: URL?
     @State private var sharing = false
     @State private var importingWaypoints = false
-    @State private var pendingWaypointImport = KmlArchive.Import()
     @State private var libraryPresented = false
-    @State private var importConfirmation = false
     @State private var updateNoticeMessage = ""
     @State private var showUpdateNotice = false
     @State private var updateNoticeCheckedVersion = ""
-    @State private var transferNotice = ""
-    @State private var showTransferNotice = false
-    @State private var importSummary = ""
     @State private var settings = false
     @State private var menuPresented = false
     @State private var modeSelectorPresented = false
@@ -1174,24 +1169,6 @@ struct ContentView: View {
             }.scrollIndicators(.hidden) }
         }.background(.black).foregroundStyle(.white).preferredColorScheme(.dark)
     }
-    private func reportTransfer(_ text: String) {
-        transferNotice = text; showTransferNotice = true
-    }
-    private func readWaypointImport(_ result: Result<[URL], Error>) {
-        do {
-            guard let url = try result.get().first else { return }
-            let access = url.startAccessingSecurityScopedResource()
-            defer { if access { url.stopAccessingSecurityScopedResource() } }
-            let handle = try FileHandle(forReadingFrom: url); defer { try? handle.close() }
-            let data = try handle.read(upToCount: KmlArchive.maxBytes + 1) ?? Data()
-            let archive = try KmlArchive.decodeTransfer(data)
-            let entries = archive.waypoints
-            let preview = try WaypointArchive.merge(existing: gps.waypoints.map(\.archiveEntry), incoming: entries)
-            pendingWaypointImport = archive
-            importSummary = "追加 \(preview.added)件・重複 \(preview.skipped)件・図形 \(archive.features.count)件\n\(archive.warnings.joined(separator:"\n"))\n既存の地点と選択中の目標は保持します。"
-            importConfirmation = true
-        } catch { gps.log("Waypoint import rejected: " + error.localizedDescription); reportTransfer("取り込みできませんでした。\n" + error.localizedDescription) }
-    }
     private var navigationDashboard: some View {
         ZStack {
             dashboard
@@ -1207,21 +1184,12 @@ struct ContentView: View {
     }
     private var transferDashboard: some View {
         navigationDashboard
-        .fileImporter(isPresented: $importingWaypoints, allowedContentTypes: [.json, .xml, .zip, .data, UTType(filenameExtension:"kmz") ?? .data, UTType(filenameExtension:"kml") ?? .xml], allowsMultipleSelection: false, onCompletion: readWaypointImport)
-        .confirmationDialog("ウェイポイントを取り込みますか？", isPresented: $importConfirmation, titleVisibility: .visible) {
-            Button("追加する") {
-                do { let counts = try gps.importWaypoints(pendingWaypointImport); reportTransfer("追加 \(counts.0)件・重複 \(counts.1)件") }
-                catch { gps.log("Waypoint import save failed: " + error.localizedDescription); reportTransfer("保存できませんでした。\n" + error.localizedDescription) }
-                pendingWaypointImport = KmlArchive.Import()
-            }
-            Button("キャンセル", role: .cancel) { pendingWaypointImport = KmlArchive.Import() }
-        } message: { Text(importSummary) }
-        .alert("ウェイポイントの入出力", isPresented: $showTransferNotice) { Button("OK", role: .cancel) {} } message: { Text(transferNotice) }
+        .modifier(MapImportPresentation(gps: gps, importingWaypoints: $importingWaypoints))
     }
     private var presentedDashboard: some View {
         transferDashboard
         .sheet(isPresented: $sharing) { if let exported { ShareView(url: exported) } }
-        .sheet(isPresented: $libraryPresented) { MapLibraryView(gps:gps,export:exportLibrary,importFile:beginLibraryImport) }
+        .sheet(isPresented: $libraryPresented) { MapLibraryView(gps: gps) }
         .sheet(isPresented: $settings) { waypointEditor }
         .sheet(isPresented: $waypointListPresented) { waypointList.onAppear { waypointFolder=mainWaypointFolder } }
         .sheet(isPresented: $trackListPresented) {
@@ -1234,12 +1202,6 @@ struct ContentView: View {
             }
         }
     }
-    private func exportLibrary(_ items:[Waypoint], _ features:[MapFeature], _ format:String) {
-        do { exported=try gps.exportWaypoints(items,features:features,format:format);libraryPresented=false
-            DispatchQueue.main.asyncAfter(deadline:.now()+0.5){sharing=true}
-        } catch { reportTransfer(error.localizedDescription) }
-    }
-    private func beginLibraryImport() { libraryPresented=false;DispatchQueue.main.asyncAfter(deadline:.now()+0.5){importingWaypoints=true} }
     private var previewDashboard: some View {
         presentedDashboard.onChange(of: scenePhase) { _, phase in gps.preview(phase == ScenePhase.active) }
         .onAppear {

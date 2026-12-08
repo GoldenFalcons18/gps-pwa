@@ -99,6 +99,23 @@ final class NativeParityActions: XCTestCase {
         tap(app, "閉じる")
     }
 
+    func testMapImportPickerCancelReturnsToLibrary() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-displayMode", "1", "--preview-library"]
+        app.launch()
+        let importButton = app.buttons["map-library-import"].firstMatch
+        XCTAssertTrue(importButton.waitForExistence(timeout: 12))
+        importButton.tap()
+        let cancel = app.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "キャンセル"])).firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 12), app.debugDescription)
+        cancel.tap()
+        let returned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: importButton)
+        XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 8), .completed,
+                       "Cancelling the system file picker must return to the same library.")
+        XCTAssertFalse(app.alerts["ウェイポイントを取り込みますか？"].exists)
+        tap(app, "閉じる")
+    }
+
     func testRecordingControls() {
         let app = XCUIApplication()
         app.launchArguments = ["-displayMode", "0"]

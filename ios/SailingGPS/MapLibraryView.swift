@@ -1,10 +1,11 @@
 import SwiftUI
 import MapKit
+import UniformTypeIdentifiers
 
 struct MapLibraryView: View {
     @ObservedObject var gps: GPSRecorder
-    let export: ([Waypoint],[MapFeature],String)->Void
-    let importFile: ()->Void
+    @State private var importing = false
+    @State private var sharedFile: MapShareFile?
     @Environment(\.dismiss) private var dismiss
     @State private var selected: [UUID] = []
     @State private var groupName = ""
@@ -33,7 +34,8 @@ struct MapLibraryView: View {
         NavigationStack {
             List {
                 Section("インポート") {
-                    Button("KMZ / KML / JSONを取り込む",action:importFile)
+                    Button("KMZ / KML / JSONを取り込む") { importing = true }
+                        .accessibilityIdentifier("map-library-import")
                     Text("コンパス55のKMZを選べます。既存の地点は残して追加し、同じ内容の地点は重複を省きます。").font(.caption)
                 }
                 Section("エクスポート") {
@@ -117,7 +119,10 @@ struct MapLibraryView: View {
                     Text("地点と図形はメインフォルダへ移します。")
                 }
                 .confirmationDialog("図形を削除しますか？",isPresented:$featureDeletePresented,titleVisibility:.visible){Button("削除",role:.destructive){var l=gps.library;l.features.removeAll{$0.id==confirmFeature?.id};commit(gps.waypoints,l);confirmFeature=nil}}
-        }.preferredColorScheme(.dark).tint(.orange)
+        }
+        .modifier(MapImportPresentation(gps: gps, importingWaypoints: $importing))
+        .sheet(item: $sharedFile) { ShareView(url: $0.url) }
+        .preferredColorScheme(.dark).tint(.orange)
     }
     private func output(_ format:String) {
         let exportScope: MapExportSelection.Scope = scope == "group" ? .group : (scope == "selected" ? .selected : .all)
@@ -125,7 +130,61 @@ struct MapLibraryView: View {
             scope: exportScope, folder: exportGroup, selected: Set(selected), pointsOnly: format == "json")
         let chosen = Set(selection.entries.map(\.id))
         guard !chosen.isEmpty || !selection.features.isEmpty else { error="出力する地点・図形を選んでください";showingError=true;return }
-        export(gps.waypoints.filter { chosen.contains($0.id) }, selection.features, format)
+        do {
+            let url = try gps.exportWaypoints(gps.waypoints.filter { chosen.contains($0.id) }, features: selection.features, format: format)
+            sharedFile = MapShareFile(url: url)
+        } catch {
+            self.error = error.localizedDescription
+            showingError = true
+        }
+    }
+}
+
+private struct MapShareFile: Identifiable {
+    let url: URL
+    var id: URL { url }
+}
+
+/// Keep the picker and confirmation on the view that initiated the import.
+struct MapImportPresentation: ViewModifier {
+    let gps: GPSRecorder
+    @Binding var importingWaypoints: Bool
+    @State private var pendingWaypointImport = KmlArchive.Import()
+    @State private var importConfirmation = false
+    @State private var transferNotice = ""
+    @State private var showTransferNotice = false
+    @State private var importSummary = ""
+
+    private func reportTransfer(_ text: String) {
+        transferNotice = text; showTransferNotice = true
+    }
+    private func readWaypointImport(_ result: Result<[URL], Error>) {
+        do {
+            guard let url = try result.get().first else { return }
+            let access = url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            let handle = try FileHandle(forReadingFrom: url); defer { try? handle.close() }
+            let data = try handle.read(upToCount: KmlArchive.maxBytes + 1) ?? Data()
+            let archive = try KmlArchive.decodeTransfer(data)
+            let entries = archive.waypoints
+            let preview = try WaypointArchive.merge(existing: gps.waypoints.map(\.archiveEntry), incoming: entries)
+            pendingWaypointImport = archive
+            importSummary = "追加 \(preview.added)件・重複 \(preview.skipped)件・図形 \(archive.features.count)件\n\(archive.warnings.joined(separator:"\n"))\n既存の地点と選択中の目標は保持します。"
+            importConfirmation = true
+        } catch { gps.log("Waypoint import rejected: " + error.localizedDescription); reportTransfer("取り込みできませんでした。\n" + error.localizedDescription) }
+    }
+    func body(content: Content) -> some View {
+        content
+            .fileImporter(isPresented: $importingWaypoints, allowedContentTypes: [.json, .xml, .zip, .data, UTType(filenameExtension:"kmz") ?? .data, UTType(filenameExtension:"kml") ?? .xml], allowsMultipleSelection: false, onCompletion: readWaypointImport)
+            .alert("ウェイポイントを取り込みますか？", isPresented: $importConfirmation) {
+                Button("追加する") {
+                    do { let counts = try gps.importWaypoints(pendingWaypointImport); reportTransfer("追加 \(counts.0)件・重複 \(counts.1)件") }
+                    catch { gps.log("Waypoint import save failed: " + error.localizedDescription); reportTransfer("保存できませんでした。\n" + error.localizedDescription) }
+                    pendingWaypointImport = KmlArchive.Import()
+                }
+                Button("キャンセル", role: .cancel) { pendingWaypointImport = KmlArchive.Import() }
+            } message: { Text(importSummary) }
+            .alert("ウェイポイントの入出力", isPresented: $showTransferNotice) { Button("OK", role: .cancel) {} } message: { Text(transferNotice) }
     }
 }
 
