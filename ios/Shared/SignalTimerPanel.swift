@@ -455,6 +455,7 @@ struct SignalTimerPanel: View {
                     Text(nextSignalTitle).font(.caption).lineLimit(1)
                     Spacer()
                     Text(nextSignalCountdown ?? "--:--")
+                        .accessibilityIdentifier("signal-next-countdown")
                         .font(.system(size: compact ? 28 : 38, weight: .medium, design: .monospaced))
                         .monospacedDigit()
                     Circle().fill(Color.gray.opacity(0.65)).frame(width: compact ? 28 : 42, height: compact ? 28 : 42)
@@ -585,6 +586,13 @@ struct SignalTimerPanel: View {
                 processPostponementSchedule(at: current.timeIntervalSince1970 + clockOffset)
             }
             .onAppear {
+                #if DEBUG && os(iOS)
+                if ProcessInfo.processInfo.arguments.contains("--preview-signal-after-race-start") {
+                    reset()
+                    pausedAt = Date().timeIntervalSince1970 - 3600
+                    hasStarted = true
+                }
+                #endif
                 processPostponementSchedule(at: Date().timeIntervalSince1970 + clockOffset)
                 if !hornTimingPresetMigrated {
                     if abs(hornSeconds - 0.7) < 0.001 { hornSeconds = 5.1 }

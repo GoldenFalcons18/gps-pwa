@@ -72,6 +72,38 @@ final class NativeParityActions: XCTestCase {
         }
     }
 
+    func testSignalAbandonRaiseLowerAndStop() {
+        let app = XCUIApplication()
+        // The fixture places a simulated start in the past. All flag changes
+        // and the restart cancellation must come from live screen controls.
+        app.launchArguments = ["-displayMode", "4", "--preview-signal-after-race-start",
+                               "-signalHornEnabled", "NO", "-signalClockOffset", "0"]
+        app.launch()
+        let raise = app.buttons["すべて中止 N旗"].firstMatch
+        let lower = app.buttons["N旗 降下"].firstMatch
+        let stop = app.buttons["停止"].firstMatch
+        let countdown = app.staticTexts["signal-next-countdown"].firstMatch
+        XCTAssertTrue(raise.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(countdown.waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertEqual(countdown.label, "--:--")
+        raise.tap()
+        XCTAssertTrue(lower.waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertFalse(app.buttons["再開"].firstMatch.exists)
+        lower.tap()
+        XCTAssertTrue(lower.waitForNonExistence(timeout: 12), app.debugDescription)
+        let pending = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label MATCHES %@", "(00|01):[0-5][0-9]|02:00"), object: countdown)
+        XCTAssertEqual(XCTWaiter.wait(for: [pending], timeout: 15), .completed, app.debugDescription)
+        XCTAssertFalse(app.buttons["開始"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["再開"].firstMatch.exists)
+        XCTAssertTrue(stop.isHittable, app.debugDescription)
+        stop.tap()
+        XCTAssertTrue(app.buttons["開始"].firstMatch.waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertEqual(countdown.label, "--:--")
+        XCTAssertFalse(stop.exists)
+        XCTAssertFalse(lower.exists)
+    }
+
     func testSignalScheduleCancelAndCommit() {
         let app = XCUIApplication()
         app.launchArguments = ["-displayMode", "4"]
