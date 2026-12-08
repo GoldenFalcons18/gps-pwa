@@ -9,6 +9,13 @@ object SignalTiming {
         return if (remainder == 0L) earliest else earliest + minute - remainder
     }
 
+    fun sequenceStartForSelection(selectedMillis: Long, clockOffsetMillis: Long, leadSeconds: Int): Long {
+        val minute = 60_000L
+        val selectedMinute = selectedMillis - Math.floorMod(selectedMillis, minute)
+        val correctedMinute = selectedMinute + Math.floorDiv(clockOffsetMillis + minute / 2, minute) * minute
+        return correctedMinute - leadSeconds.coerceAtLeast(0) * 1000L
+    }
+
     fun startAfterOrangeRaise(nowMillis: Long, orangeRaisedAtMillis: Long, intervalMinutes: Int, minimumLeadSeconds: Int): Long {
         // A manual orange raise is the timing anchor. The first class signal
         // must not occur before its configured interval; then start on the

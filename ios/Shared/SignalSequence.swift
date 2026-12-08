@@ -170,12 +170,13 @@ struct SignalSequence {
         scheduleAtRaceStart: Bool,
         profileID: String,
         orangeEnabled: Bool? = nil,
-        orangeDisplayedMinutes: Int? = nil
+        orangeDisplayedMinutes: Int? = nil,
+        actualStartOffsetSeconds: Int? = nil
     ) -> Date {
         let selectedMinute = floor(selectedDate.timeIntervalSince1970 / 60) * 60
         let correctedMinute = ((selectedMinute + clockOffset) / 60).rounded() * 60
         let lead = scheduleAtRaceStart
-            ? scheduledStartLeadSeconds(profileID: profileID, orangeEnabled: orangeEnabled, orangeDisplayedMinutes: orangeDisplayedMinutes)
+            ? (actualStartOffsetSeconds ?? scheduledStartLeadSeconds(profileID: profileID, orangeEnabled: orangeEnabled, orangeDisplayedMinutes: orangeDisplayedMinutes))
             : 0
         return Date(timeIntervalSince1970: correctedMinute - Double(lead))
     }

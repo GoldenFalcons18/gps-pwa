@@ -478,6 +478,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         b.btnSignalPostponement.setOnClickListener { togglePostponement() }
         b.btnSignalStart.setOnClickListener { toggleSignalSequence() }
         b.btnSignalReset.setOnClickListener { showSignalScheduleDialog() }
+        if (BuildConfig.DEBUG) b.btnSignalReset.doOnLayoutForPreview("signal-clock")
         b.btnSignalZero.visibility = View.GONE
         fun bindSignalSeek(seek:android.widget.SeekBar,label:android.widget.TextView,key:String,defaultValue:Int,step:Int,maxProgress:Int,suffix:String) {
             seek.max=maxProgress
@@ -648,7 +649,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         return events
     }
 
-    private fun configuredSignalEvents():List<SignalEvent> {
+    private fun configuredSignalEvents(
+        restartMode: Boolean = displayPrefs.getBoolean("signalRestartMode", false),
+        skipFinalEvent: Boolean = displayPrefs.getBoolean("signalSkipFinalEvent", false)
+    ): List<SignalEvent> {
         val prep=SignalSequence.preparationFlagForStartRule(
             displayPrefs.getString("signalStartRule", displayPrefs.getString("signalPrepFlag","P")) ?: "P"
         )
@@ -658,7 +662,6 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         val orangeRemoved=displayPrefs.getInt("signalOrangeRemovedAfterMinutes",4)
         val orangeDisplayed=displayPrefs.getInt("signalOrangeDisplayedMinutes",5)
         val className=displayPrefs.getString("signalSelectedClassName","クラス旗") ?: "クラス旗"
-        val restartMode=displayPrefs.getBoolean("signalRestartMode",false)
         val base=if(restartMode) SignalSequence.restartEvents(prep,orange,orangeRemoved,className) else {
             SignalSequence.events(currentSignalDurationMinutes(),profile,prep,orange,orangeRemoved,className,orangeDisplayed)
         }
@@ -678,7 +681,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 raceDelayMinutes=displayPrefs.getInt("signalRaceDelayMinutes",0)
             ) ?: base
         } else base
-        return if(displayPrefs.getBoolean("signalSkipFinalEvent",false) && all.size>1) all.dropLast(1) else all
+        return if(skipFinalEvent && all.size>1) all.dropLast(1) else all
     }
 
     private fun freezeConfiguredSignalEvents():List<SignalEvent> = configuredSignalEvents().also { events ->
@@ -745,35 +748,107 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 0 -> resetSignalSequence()
                 1 -> togglePostponement()
                 2,3 -> toggleAbandonFlag()
-                4 -> { if(displayPrefs.getLong("signalPausedElapsedMs",-1L)>=0L || displayPrefs.getLong("signalRestartPausedElapsedMs",-1L)>=0L) toggleSignalSequence() }
+                4 -> {
+                    val pending = displayPrefs.getLong("signalElapsedStartAt", 0L) > signalNow()
+                    val paused = displayPrefs.getLong("signalPausedElapsedMs", -1L) >= 0 ||
+                        displayPrefs.getLong("signalRestartPausedElapsedMs", -1L) >= 0
+                    if (!pending && paused) toggleSignalSequence()
+                }
             }
         }.show()
     }
 
     private fun showSignalScheduleDialog() {
-        val modes=arrayOf("シーケンス開始時刻","スタート信号時刻")
-        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("開始時刻を予約").setItems(modes) { _,mode ->
-            val now=java.util.Calendar.getInstance()
-            android.app.TimePickerDialog(this,{ _,hour,minute ->
-                val target=java.util.Calendar.getInstance().apply { set(java.util.Calendar.HOUR_OF_DAY,hour);set(java.util.Calendar.MINUTE,minute);set(java.util.Calendar.SECOND,0);set(java.util.Calendar.MILLISECOND,0) }
-                val firstSignalLead=300
-                val signalOffset=if(mode==1) firstSignalLead*1000L else 0L
-                target.add(java.util.Calendar.MILLISECOND,signalClockOffsetMs.toInt())
-                if(target.timeInMillis-signalOffset<=signalNow()) {
-                    Toast.makeText(this,"選択時刻が近すぎます。シーケンス開始時刻を先にしてください",Toast.LENGTH_LONG).show();return@TimePickerDialog
-                }
-                scheduleSignalStart(target.timeInMillis-signalOffset)
-            },now.get(java.util.Calendar.HOUR_OF_DAY),now.get(java.util.Calendar.MINUTE),true).show()
-        }.setNegativeButton("キャンセル",null).show()
+        val dialog = androidx.appcompat.app.AppCompatDialog(this)
+        val selected = java.util.Calendar.getInstance().apply {
+            timeInMillis = SignalTiming.scheduledStartAt(System.currentTimeMillis(), 120)
+        }
+        var atRaceStart = false
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(6), dp(16), dp(20))
+        }
+        val group = listGroup()
+        val modes = LinearLayout(this)
+        val choices = listOf("シーケンス開始", "スタート信号").map { label ->
+            listButton(label) {}.also { modes.addView(it, LinearLayout.LayoutParams(0, -2, 1f)) }
+        }
+        val error = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Color.rgb(255, 105, 97))
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+        }
+        fun markSelected() = choices.forEachIndexed { index, control ->
+            control.isSelected = (index == 1) == atRaceStart
+            control.background = if (control.isSelected) listBackground(0xff48484a.toInt(), 7) else null
+        }
+        choices.forEachIndexed { index, control -> control.setOnClickListener {
+            atRaceStart = index == 1
+            error.text = ""
+            markSelected()
+        } }
+        markSelected()
+        group.addView(modes)
+        fun showTime(pattern: String) = java.text.SimpleDateFormat(pattern, java.util.Locale.getDefault()).format(selected.time)
+        val date = listButton("") {}
+        val time = listButton("") {}
+        fun refreshValues() {
+            date.text = "日付　${showTime("yyyy/MM/dd")}"
+            time.text = "時刻　${showTime("HH:mm")}"
+            error.text = ""
+        }
+        date.setOnClickListener {
+            android.app.DatePickerDialog(this, { _, year, month, day ->
+                selected.set(java.util.Calendar.YEAR, year)
+                selected.set(java.util.Calendar.DAY_OF_MONTH, 1)
+                selected.set(java.util.Calendar.MONTH, month)
+                selected.set(java.util.Calendar.DAY_OF_MONTH, day)
+                refreshValues()
+            }, selected.get(java.util.Calendar.YEAR), selected.get(java.util.Calendar.MONTH),
+                selected.get(java.util.Calendar.DAY_OF_MONTH)).show()
+        }
+        time.setOnClickListener {
+            android.app.TimePickerDialog(this, { _, hour, minute ->
+                selected.set(java.util.Calendar.HOUR_OF_DAY, hour)
+                selected.set(java.util.Calendar.MINUTE, minute)
+                refreshValues()
+            }, selected.get(java.util.Calendar.HOUR_OF_DAY), selected.get(java.util.Calendar.MINUTE), true).show()
+        }
+        refreshValues()
+        group.addView(date)
+        group.addView(time)
+        content.addView(group)
+        content.addView(TextView(this).apply {
+            text = "時刻は分単位で予約し、秒は00秒に揃えます。スタート時刻を選ぶと、選択中のシーケンスに必要な先行時間を差し引きます。"
+            textSize = 13f
+            setTextColor(Color.LTGRAY)
+            setPadding(dp(12), dp(10), dp(12), 0)
+        })
+        content.addView(error)
+        val book = listButton("予約") {
+            val events = configuredSignalEvents(restartMode = false, skipFinalEvent = false)
+            val lead = events.getOrNull(SignalSequence.raceStartEventIndex(events) ?: -1)?.secondsAfterStart ?: 300
+            val startAt = SignalTiming.sequenceStartForSelection(selected.timeInMillis, signalClockOffsetMs, if (atRaceStart) lead else 0)
+            if (startAt <= signalNow()) {
+                error.text = "選択した時刻は過ぎているか、シーケンス開始に必要な先行時間がありません。未来の時刻を選んでください。"
+            } else {
+                scheduleSignalStart(startAt, events)
+                dialog.dismiss()
+            }
+        }
+        if (BuildConfig.DEBUG) listOf(
+            choices[0] to "schedule-sequence", choices[1] to "schedule-race", book to "schedule-book"
+        ).forEach { (view, label) -> view.doOnLayoutForPreview(label) }
+        showPhoneListSheet(dialog, "開始時刻を予約", "キャンセル", content, rightAction = book)
     }
 
-    private fun scheduleSignalStart(startAt:Long) {
-        displayPrefs.edit().putBoolean("signalRestartMode",false).putBoolean("signalSkipFinalEvent",false).apply()
-        val frozen=freezeConfiguredSignalEvents()
-        displayPrefs.edit().putString("signalRunEventsJSON",SignalSequence.encodeEvents(frozen)).putBoolean("signalRestartMode",false).putBoolean("signalIndividualRecallFlagUp",false)
+    private fun scheduleSignalStart(startAt: Long, frozen: List<SignalEvent>) {
+        displayPrefs.edit().putBoolean("signalSkipFinalEvent", false)
+            .putString("signalRunEventsJSON",SignalSequence.encodeEvents(frozen)).putBoolean("signalRestartMode",false).putBoolean("signalIndividualRecallFlagUp",false)
             .putBoolean("signalGeneralRecallFlagUp",false).putBoolean("signalPostponementFlagUp",false).putBoolean("signalAbandonFlagUp",false)
             .putLong("signalElapsedStartAt",startAt).remove("signalPausedElapsedMs").remove("signalPausedAtMs")
             .remove("signalRestartAt").remove("signalRestartPausedElapsedMs").remove("signalRestartPausedAtMs").putInt("signalLastFiredIndex",-1)
+            .remove("signalPostponementLowerAtMs").remove("signalPostponementWarningAtMs")
             .remove("signalOrangeManualOverride").remove("signalOrangeManualUp").remove("signalOrangeRaisedAtMs").apply()
         signalActiveIndex=-1;buildSignalRows();updateSignalUi()
     }
@@ -1135,7 +1210,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         b.btnSignalOrange.text=if(raised.any { it.id=="橙" }) "橙旗 降下" else "橙旗 掲揚"
         b.btnSignalOrange.visibility=View.VISIBLE
         b.signalMast.show(raised,true)
-        b.btnSignalStart.text=when {waitingForRestart->"再予告待ち";waitingForFirstSignal->"クラス旗待ち（取消）";running->"一時停止";started && !completed->"再開";completed->"再スタート";else->"開始"}
+        b.btnSignalStart.text=when {waitingForRestart->"再予告待ち";waitingForFirstSignal->"クラス旗待ち（取消）";running->"一時停止";started && !completed->"再開";completed->"開始";else->"開始"}
         val xUp=displayPrefs.getBoolean("signalIndividualRecallFlagUp",false)
         val generalUp=displayPrefs.getBoolean("signalGeneralRecallFlagUp",false)
         val apUp=displayPrefs.getBoolean("signalPostponementFlagUp",false)

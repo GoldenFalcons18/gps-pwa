@@ -124,3 +124,47 @@ assert abs(float(mark[-1]["latitude"]) - .020) < .002, mark
 assert float(wind[-1]["wind_from_deg"]) == 0 and float(wind[-1]["wind_speed_kn"]) == 8.5, wind
 Path("screenshots/android-csv-actions.txt").write_text("PASS Android UI: record synthetic mark and 360° wind, share each, verify CSV headers and values. No recipient selected.\n")
 PY
+
+# Verify a real child-settings switch is usable without another sheet and persists.
+adb shell am force-stop "$APP"
+printf '%s' '<map><int name="displayMode" value="0"/></map>' | adb shell run-as "$APP" sh -c "'cat > shared_prefs/display.xml'"
+adb logcat -c
+adb shell am start -W -n "$APP/.MainActivity" --ez previewSettings true >/dev/null
+tap '速度・座標・時刻'
+sleep 1
+adb exec-out screencap -p > screenshots/Android-detailed-settings.png
+tap '12時間表示'
+sleep 1
+adb shell am force-stop "$APP"
+adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/native-settings.xml
+python3 - <<'PY'
+import xml.etree.ElementTree as ET
+prefs = ET.parse('/tmp/native-settings.xml').getroot()
+assert any(n.get('name') == 'twelveHourClock' and n.get('value') == 'true' for n in prefs)
+PY
+
+# In signal mode the same date/time form can be cancelled, or schedule a future exact minute.
+printf '%s' '<map><int name="displayMode" value="4"/><boolean name="signalHornEnabled" value="false"/></map>' | adb shell run-as "$APP" sh -c "'cat > shared_prefs/display.xml'"
+adb logcat -c
+adb shell am start -W -n "$APP/.MainActivity" >/dev/null
+tap signal-clock
+sleep 1
+adb exec-out screencap -p > screenshots/Android-signal-schedule.png
+adb shell input keyevent 4
+sleep 1
+adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/before-native-schedule.xml
+tap signal-clock
+tap schedule-book
+sleep 2
+adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/after-native-schedule.xml
+python3 - <<'PY'
+import time
+import xml.etree.ElementTree as ET
+def start(file):
+    nodes = ET.parse(file).getroot()
+    return next((int(n.get('value')) for n in nodes if n.get('name') == 'signalElapsedStartAt'), None)
+assert start('/tmp/before-native-schedule.xml') is None
+value = start('/tmp/after-native-schedule.xml')
+assert value is not None and value % 60000 == 0 and value > time.time()*1000
+PY
+printf '%s\n' 'PASS Android UI: inline detailed-settings switch persisted, cancelling did not schedule, confirming scheduled an exact future minute.' > screenshots/android-settings-signal-actions.txt

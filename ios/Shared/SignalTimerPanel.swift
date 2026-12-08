@@ -54,7 +54,8 @@ struct SignalTimerPanel: View {
     @State private var scheduleValidationMessage = ""
 
     private let durationMinutes = 20
-    private var configuredEvents: [SignalSequence.Event] {
+    private var configuredEvents: [SignalSequence.Event] { configurationEvents(skipFinal: skipFinalEvent) }
+    private func configurationEvents(skipFinal: Bool) -> [SignalSequence.Event] {
         let base = SignalSequence.events(durationMinutes: durationMinutes, profileID: flagProfile, classFlagID: classFlagID, prepFlagID: prepFlagID)
         let all = SignalSequence.configuredStartEvents(
             json: activeStartActionsJSON,
@@ -67,7 +68,7 @@ struct SignalTimerPanel: View {
             raceDelayEnabled: raceDelayEnabled,
             raceDelayMinutes: raceDelayMinutes
         ) ?? base
-        return skipFinalEvent && all.count > 1 ? Array(all.dropLast()) : all
+        return skipFinal && all.count > 1 ? Array(all.dropLast()) : all
     }
     private var events: [SignalSequence.Event] {
         if hasStarted, let data = runEventsJSON.data(using: .utf8),
@@ -494,7 +495,7 @@ struct SignalTimerPanel: View {
                             .foregroundStyle(.blue).fontWeight(.semibold)
                     }
                     #if os(iOS)
-                    Button { scheduledDate = SignalSequence.defaultScheduledDate(); scheduleValidationMessage = ""; showSchedule = true } label: { Image(systemName: "clock").foregroundStyle(.blue) }
+                    Button { scheduledDate = SignalSequence.defaultScheduledDate(); scheduleValidationMessage = ""; showSchedule = true } label: { Image(systemName: "clock").foregroundStyle(.blue) }.accessibilityLabel("開始時刻を予約")
                     #else
                     Button { reset() } label: { Image(systemName: "stopwatch").foregroundStyle(.blue) }
                     #endif
@@ -630,11 +631,16 @@ struct SignalTimerPanel: View {
     }
 
     private func scheduleSignalStart() {
+        let timeline = configurationEvents(skipFinal: false)
+        let startOffset = SignalSequence.raceStartEventIndex(in: timeline).map { timeline[$0].secondsAfterStart }
         let scheduledStart = SignalSequence.scheduledSequenceStart(
             selectedDate: scheduledDate,
             clockOffset: clockOffset,
             scheduleAtRaceStart: scheduleMode == 1,
-            profileID: flagProfile
+            profileID: flagProfile,
+            orangeEnabled: orangeEnabled,
+            orangeDisplayedMinutes: orangeDisplayedMinutes,
+            actualStartOffsetSeconds: startOffset
         )
         guard scheduledStart.timeIntervalSince1970 > Date().timeIntervalSince1970 + clockOffset else {
             scheduleValidationMessage = "選択した時刻は過ぎているか、シーケンス開始に必要な先行時間がありません。未来の時刻を選んでください。"
@@ -653,6 +659,10 @@ struct SignalTimerPanel: View {
         abandonFlagUp = false
         orangeManualOverride = false
         orangeManualUp = false
+        orangeRaisedAt = 0
+        postponementLowerAt = 0
+        postponementWarningAt = 0
+        lastAnnouncedEventID = nil
         showSchedule = false
     }
 

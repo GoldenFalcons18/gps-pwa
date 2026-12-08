@@ -14,3 +14,9 @@ iPhone is the reference for app-owned screens and actions. Permission prompts, t
 | Settings and lists | Compare displayed values, multi-level settings, and selected items after restart. Verify portrait, supported landscape and text scaling; distinguish iPhone-only Apple Watch and Android system behavior. |
 
 The repository's CI runs production model tests and captures emulator/simulator screens; the matrix above also names manual or not-yet-automated cases. Confirm each case on both platforms before treating full parity as complete.
+
+## Detailed settings and scheduled signals
+- Both settings flows expose speed/coordinate/time switches, sailing speed coloring, ETA/ETE, course-line options, and notification/area controls in the corresponding sections. Turning on speed coloring must enable the target-speed row immediately; settings changes must persist after an app restart.
+- Android exposes OpenFreeMap and its map style; Apple Maps is only available on iPhone. OpenFreeMap is the common provider to use for visual comparisons and offline operation.
+- Signal reservation must offer a date as well as a time, both schedule modes, a non-mutating cancel operation, and a visible rejection for past or too-close times. Both platforms must round to a corrected clock minute and subtract the actual class-flag-lowering offset when a race-start time is requested. This offset includes the configured orange-flag lead/delays.
+- The emulator/simulator tests cover changing and reloading a settings switch, opening and cancelling the reservation form, and committing a future reservation. Unit tests cover minute rounding and the configured lead. Physical device background operation, actual notifications/audio, and handoff to a share recipient are separate acceptance checks.

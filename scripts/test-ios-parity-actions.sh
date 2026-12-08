@@ -13,12 +13,26 @@ mkdir -p parity-action-evidence
 # Only remove the simulator's test data. Do not run this against a physical device.
 case "$DATA" in */CoreSimulator/Devices/*/data/Containers/Data/Application/*) ;; *) exit 1 ;; esac
 rm -rf "$DATA/Documents/tracks" "$DATA/Documents/active-track.txt" "$DATA/Documents/wind-mark-logs" "$DATA/tmp/shared-csv"
+# Feed recent positions to CoreLocation across all tests, including after relaunch.
+(
+  while :; do
+    xcrun simctl location "$DEVICE" set "0.020000,0.069000"
+    sleep 5
+    xcrun simctl location "$DEVICE" set "0.020005,0.069000"
+    sleep 5
+  done
+) &
+FIX_FEED=$!
+trap 'kill "$FIX_FEED" 2>/dev/null || true' EXIT
+test_status=0
 xcodebuild -project SailingGPS.xcodeproj -scheme SailingGPS -destination "id=$DEVICE" \
   -configuration Debug -derivedDataPath build -parallel-testing-enabled NO -resultBundlePath parity-actions.xcresult \
-  -only-testing:SailingGPSUITests/NativeParityActions CODE_SIGNING_ALLOWED=NO test
+  -only-testing:SailingGPSUITests/NativeParityActions CODE_SIGNING_ALLOWED=NO test || test_status=$?
+kill -0 "$FIX_FEED"
 DATA=$(xcrun simctl get_app_container "$DEVICE" "$APP" data)
 export DATA
-python3 - <<'PY'
+content_status=0
+python3 - <<'PY' || content_status=$?
 import csv,os
 from pathlib import Path
 container=Path(os.environ["DATA"])
@@ -44,3 +58,6 @@ assert abs(float(mark[-1]["latitude"])-.020)<.002,mark
 assert float(wind[-1]["wind_from_deg"])==0 and float(wind[-1]["wind_speed_kn"])==8.5,wind
 (out/"csv.txt").write_text("PASS iPhone UI: synthetic mark and wind were recorded; sharing generated valid CSVs. No recipient selected.\n")
 PY
+
+if (( test_status != 0 )); then exit "$test_status"; fi
+exit "$content_status"

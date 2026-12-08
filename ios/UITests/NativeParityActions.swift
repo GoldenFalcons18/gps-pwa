@@ -11,6 +11,41 @@ final class NativeParityActions: XCTestCase {
         target.tap()
     }
 
+    func testDetailedSettingsAndSignalSchedule() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-displayMode", "0", "--preview-settings"]
+        app.launch()
+        let speedSettings = app.buttons["速度・座標・時刻"].firstMatch
+        if !speedSettings.isHittable { app.swipeUp() }
+        XCTAssertTrue(speedSettings.waitForExistence(timeout: 12))
+        speedSettings.tap()
+        let toggle = app.switches["settings-twelve-hour"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 12))
+        let initial = toggle.value as? String
+        XCTAssertNotNil(initial)
+        toggle.tap()
+        XCTAssertNotEqual(toggle.value as? String, initial)
+        app.terminate()
+        app.launch()
+        let reopened = app.buttons["速度・座標・時刻"].firstMatch
+        if !reopened.isHittable { app.swipeUp() }
+        reopened.tap()
+        XCTAssertTrue(toggle.waitForExistence(timeout: 12))
+        XCTAssertNotEqual(toggle.value as? String, initial)
+
+        app.terminate()
+        app.launchArguments = ["-displayMode", "4"]
+        app.launch()
+        tap(app, "開始時刻を予約")
+        XCTAssertTrue(app.navigationBars["開始時刻を予約"].waitForExistence(timeout: 8))
+        tap(app, "キャンセル")
+        XCTAssertFalse(app.navigationBars["開始時刻を予約"].exists)
+        tap(app, "開始時刻を予約")
+        tap(app, "予約")
+        XCTAssertTrue(app.buttons["クラス旗待ち（取消）"].firstMatch.waitForExistence(timeout: 8))
+        tap(app, "停止")
+    }
+
     func testRecordingControls() {
         let app = XCUIApplication()
         app.launchArguments = ["-displayMode", "0"]

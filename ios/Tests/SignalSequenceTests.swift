@@ -2,6 +2,13 @@ import XCTest
 @testable import WatchNavigation
 
 final class SignalSequenceTests: XCTestCase {
+    func testScheduleUsesTheActualConfiguredRaceStartOffset() {
+        let date = Date(timeIntervalSince1970: 640)
+        let start = SignalSequence.scheduledSequenceStart(selectedDate: date, clockOffset: -0.75,
+            scheduleAtRaceStart: true, profileID: "standard-start", actualStartOffsetSeconds: 540)
+        XCTAssertEqual(start.timeIntervalSince1970, 60)
+    }
+
     func testOrangeFlagAlwaysUsesOrangeMastAndOtherFlagsStayOffIt() {
         XCTAssertEqual(SignalSequence.mastPoleIndex(flagID: "orange", otherFlagOrdinal: 0), 1)
         XCTAssertEqual(SignalSequence.mastPoleIndex(flagID: "orange", otherFlagOrdinal: 4), 1)
