@@ -201,6 +201,7 @@ import re, sys, xml.etree.ElementTree as ET
 target, height = sys.argv[1], int(sys.argv[2])
 try:
     all_nodes = list(ET.parse('/tmp/horn-parity-ui.xml').iter('node'))
+    assert any(n.get('package') == 'com.goldenfalcons.sailinggps' for n in all_nodes), 'app not in foreground'
     nodes = {n.get('resource-id','').split('/')[-1]: n for n in all_nodes}
     def bounds(name):
         x1, y1, x2, y2 = map(int, re.findall(r'\d+', nodes[name].get('bounds','')))
@@ -220,14 +221,17 @@ try:
         if target == 'legacy':
             assert [nodes[name].get('text') for name in labels] == ['83%','3.15秒','5.15秒','1.15秒']
         for x1,y1,x2,y2 in boxes:
-            print(x1+(x2-x1)*2//5,(y1+y2)//2)
+            print(x1+(x2-x1)//4,(y1+y2)//2,x1+(x2-x1)*3//4)
 except (AssertionError,ET.ParseError,KeyError,ValueError) as error:
     print(f'Horn screen not ready ({target}): {error}', file=sys.stderr)
     sys.exit(1)
 PYHORNUI
     then return; fi
-    adb shell input swipe "$((horn_width/2))" "$((horn_height*4/5))" "$((horn_width/2))" "$((horn_height/2))" 300
+    if grep -Fq "package=\"$APP\"" /tmp/horn-parity-ui.xml; then
+      adb shell input swipe "$((horn_width/2))" "$((horn_height*3/4))" "$((horn_width/2))" "$((horn_height/2))" 300 </dev/null
+    fi
   done
+  adb logcat -d -b crash > screenshots/android-horn-crash.log || true
   cp /tmp/horn-parity-ui.xml screenshots/android-horn-ui-failure.xml
   adb exec-out screencap -p > screenshots/Android-horn-settings-failure.png
   return 1
@@ -236,20 +240,35 @@ adb shell am start -W -n "$APP/.MainActivity" >/dev/null
 horn_toggle=$(horn_screen toggle)
 read -r horn_x horn_y <<< "$horn_toggle"
 adb shell input tap "$horn_x" "$horn_y"
-horn_coords=$(horn_screen legacy)
+horn_screen legacy >/dev/null
 adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/horn-legacy.xml
-# Keep adb from consuming any of the remaining coordinate lines on stdin.
-mapfile -t horn_points <<< "$horn_coords"
-[[ ${#horn_points[@]} -eq 4 ]]
-for horn_point in "${horn_points[@]}"; do
-  read -r horn_x horn_y <<< "$horn_point"
-  adb shell input tap "$horn_x" "$horn_y" </dev/null
+# Resolve against the foreground after each edit. Never reuse stale screen
+# coordinates or scroll the launcher if an earlier gesture left the app.
+horn_keys=(signalHornVolume signalShortHornMs signalHornMs signalGapMs)
+for horn_index in 0 1 2 3; do
+  horn_coords=$(horn_screen display)
+  mapfile -t horn_points <<< "$horn_coords"
+  [[ ${#horn_points[@]} -eq 4 ]]
+  read -r horn_x horn_y horn_end <<< "${horn_points[horn_index]}"
+  echo "Moving ${horn_keys[horn_index]}: $horn_x,$horn_y to $horn_end,$horn_y"
+  adb shell input swipe "$horn_x" "$horn_y" "$horn_end" "$horn_y" 300 </dev/null
+  horn_screen display >/dev/null
+  adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/horn-current.xml
+  python3 - "${horn_keys[horn_index]}" <<'PYHORNSLIDER'
+import sys, xml.etree.ElementTree as ET
+key=sys.argv[1]
+def value(kind):
+    return next(int(n.get('value')) for n in ET.parse('/tmp/horn-'+kind+'.xml').getroot() if n.get('name')==key)
+old,new=value('legacy'),value('current')
+print(key, old, '->', new)
+assert new!=old, (key,old,new)
+PYHORNSLIDER
 done
-horn_screen display >/dev/null
 adb exec-out screencap -p > screenshots/Android-horn-settings.png
 adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/horn-edited.xml
 adb shell am force-stop "$APP"
 adb shell am start -W -n "$APP/.MainActivity" >/dev/null
+echo 'Checking expanded horn settings after app restart'
 horn_screen display >/dev/null
 cp /tmp/horn-parity-ui.xml screenshots/android-horn-ui.xml
 adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/horn-reopened.xml
