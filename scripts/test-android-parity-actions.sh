@@ -233,7 +233,8 @@ except (AssertionError,ET.ParseError,KeyError,ValueError) as error:
 PYHORNUI
     then return; fi
     if grep -Fq "package=\"$APP\"" /tmp/horn-parity-ui.xml; then
-      adb shell input swipe "$((horn_width/2))" "$((horn_height*3/4))" "$((horn_width/2))" "$((horn_height/2))" 300 </dev/null
+      # Start in the label column so a seek bar cannot capture vertical scrolling.
+      adb shell input swipe "$((horn_width/10))" "$((horn_height*3/4))" "$((horn_width/10))" "$((horn_height/2))" 350 </dev/null
     fi
   done
   adb logcat -d -b crash > screenshots/android-horn-crash.log || true
