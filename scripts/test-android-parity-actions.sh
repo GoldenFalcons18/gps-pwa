@@ -182,6 +182,87 @@ assert value is not None and value % 60000 == 0 and value > int(os.environ["DEVI
 PY
 printf '%s\n' 'PASS Android UI: inline detailed-settings switch persisted, cancelling did not schedule, confirming scheduled an exact future minute.' > screenshots/android-settings-signal-actions.txt
 
+# Match iPhone horn setting order and ticks without making any audible signal.
+adb shell am force-stop "$APP"
+printf '%s' '<map><int name="displayMode" value="4"/><boolean name="signalHornEnabled" value="false"/><int name="signalHornVolume" value="83"/><int name="signalShortHornMs" value="3150"/><int name="signalHornMs" value="5150"/><int name="signalGapMs" value="1150"/></map>' |
+  adb shell run-as "$APP" sh -c "'cat > shared_prefs/display.xml'"
+read -r horn_width horn_height < <(adb shell wm size | tr -d '\r' | tail -1 | grep -Eo '[0-9]+x[0-9]+' | tr x ' ')
+horn_dump() {
+  adb shell rm -f /sdcard/horn-parity-ui.xml
+  adb shell uiautomator dump /sdcard/horn-parity-ui.xml >/dev/null 2>&1 || true
+  adb exec-out cat /sdcard/horn-parity-ui.xml > /tmp/horn-parity-ui.xml 2>/dev/null || true
+}
+horn_screen() {
+  local target=$1
+  for _ in {1..6}; do
+    horn_dump
+    if python3 - "$target" "$horn_height" <<'PYHORNUI'
+import re, sys, xml.etree.ElementTree as ET
+target, height = sys.argv[1], int(sys.argv[2])
+try:
+    all_nodes = list(ET.parse('/tmp/horn-parity-ui.xml').iter('node'))
+    nodes = {n.get('resource-id','').split('/')[-1]: n for n in all_nodes}
+    def bounds(name):
+        x1, y1, x2, y2 = map(int, re.findall(r'\d+', nodes[name].get('bounds','')))
+        assert x2 > x1 and 0 < y1 < y2 < height, (name,y1,y2)
+        return x1,y1,x2,y2
+    if target == 'toggle':
+        x1,y1,x2,y2 = bounds('btnSignalHornSettingsToggle')
+        print((x1+x2)//2,(y1+y2)//2)
+    else:
+        order = ['signalVolume','signalShortHorn','signalHornLength','signalGap']
+        boxes = [bounds(name) for name in order]
+        assert all(a[3] <= b[1] for a,b in zip(boxes,boxes[1:])), boxes
+        assert [nodes[name].get('content-desc') for name in order] == ['音量','短音','長音','連発間隔']
+        assert nodes['signalHornEnabled'].get('checked') == 'false'
+        labels = ['tvSignalVolume','tvSignalShortHorn','tvHornLength','tvSignalGap']
+        assert all(nodes[name].get('text') for name in labels)
+        if target == 'legacy':
+            assert [nodes[name].get('text') for name in labels] == ['83%','3.15秒','5.15秒','1.15秒']
+        for x1,y1,x2,y2 in boxes:
+            print(x1+(x2-x1)*2//5,(y1+y2)//2)
+except (AssertionError,ET.ParseError,KeyError,ValueError) as error:
+    print(f'Horn screen not ready ({target}): {error}', file=sys.stderr)
+    sys.exit(1)
+PYHORNUI
+    then return; fi
+    adb shell input swipe "$((horn_width/2))" "$((horn_height*4/5))" "$((horn_width/2))" "$((horn_height/2))" 300
+  done
+  cp /tmp/horn-parity-ui.xml screenshots/android-horn-ui-failure.xml
+  adb exec-out screencap -p > screenshots/Android-horn-settings-failure.png
+  return 1
+}
+adb shell am start -W -n "$APP/.MainActivity" >/dev/null
+horn_toggle=$(horn_screen toggle)
+read -r horn_x horn_y <<< "$horn_toggle"
+adb shell input tap "$horn_x" "$horn_y"
+horn_coords=$(horn_screen legacy)
+adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/horn-legacy.xml
+while read -r horn_x horn_y; do adb shell input tap "$horn_x" "$horn_y"; done <<< "$horn_coords"
+horn_screen display >/dev/null
+adb exec-out screencap -p > screenshots/Android-horn-settings.png
+adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/horn-edited.xml
+adb shell am force-stop "$APP"
+adb shell am start -W -n "$APP/.MainActivity" >/dev/null
+horn_screen display >/dev/null
+cp /tmp/horn-parity-ui.xml screenshots/android-horn-ui.xml
+adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/horn-reopened.xml
+python3 - <<'PYHORNPREF'
+import xml.etree.ElementTree as ET
+def prefs(kind):
+    return {n.get('name'):n.get('value') for n in ET.parse('/tmp/horn-'+kind+'.xml').getroot()}
+legacy={'signalHornVolume':83,'signalShortHornMs':3150,'signalHornMs':5150,'signalGapMs':1150}
+baseline,edited,reopened=[prefs(kind) for kind in ['legacy','edited','reopened']]
+assert all(int(baseline[key]) == value for key,value in legacy.items()), baseline
+for key,old in legacy.items():
+    value=int(edited[key])
+    low,high,step=(0,100,5) if key=='signalHornVolume' else (100,3000 if key=='signalGapMs' else 10000,100)
+    assert low <= value <= high and (value-low)%step==0 and value!=old, (key,value)
+    assert int(reopened[key]) == value, (key,reopened)
+assert all(p['signalHornEnabled']=='false' for p in (baseline,edited,reopened))
+PYHORNPREF
+printf '%s\n' 'PASS Android UI: horn settings order and four slider steps; legacy values unchanged on open; edits persisted after restart; sound remained disabled.' > screenshots/android-horn-actions.txt
+
 # Timer controls are a separate app mode; exercise the displayed buttons.
 adb shell am force-stop "$APP"
 printf '%s' '<map><int name="displayMode" value="3"/></map>' | adb shell run-as "$APP" sh -c "'cat > shared_prefs/display.xml'"
