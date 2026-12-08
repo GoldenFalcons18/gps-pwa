@@ -29,4 +29,4 @@ The repository's CI runs production model tests and captures emulator/simulator 
 ### Map library navigation
 - Opening group actions or a shape editor must not close the parent library. Cancel returns without changing any points, shapes or selected target. Deleting a group keeps the former members in the main folder.
 - The Android emulator scenario cancels and then confirms removal of a synthetic group; it checks that the library remains visible and that stored waypoint/shape IDs and the selected target survive. This does not cover every group or shape action.
-- Compare visible circles, areas and lines with both iPhone providers. The iPhone OpenFreeMap renderer still needs the same saved-shape overlay as Apple Maps and Android.
+- Compare visible circles, areas and lines with both iPhone providers. Both renderers use the same model filter; OpenFreeMap draws the stored color, fills polygons, and excludes hidden shapes or groups. Check the OpenFreeMap overlay capture as well as the unit geometry checks.

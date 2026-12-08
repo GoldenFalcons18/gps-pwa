@@ -41,6 +41,25 @@ struct MapLibrary: Codable, Equatable {
     var features: [MapFeature] = []
 }
 
+extension MapLibrary {
+    struct Geometry: Equatable {
+        let id: UUID
+        let kind: String
+        let color: String
+        let points: [MapCoordinate]
+    }
+
+    func visibleGeometry(_ entries: [WaypointArchive.Entry]) -> [Geometry] {
+        let hidden = Set(hiddenGroups)
+        return features.compactMap { feature in
+            guard feature.visible, !hidden.contains(feature.group) else { return nil }
+            let points = feature.boundary(entries)
+            guard points.count >= (feature.kind == "line" ? 2 : 3), points.allSatisfy(\.valid) else { return nil }
+            return Geometry(id: feature.id, kind: feature.kind, color: feature.color, points: points)
+        }
+    }
+}
+
 
 enum MapExportSelection {
     static let mainFolder = "メインフォルダ"

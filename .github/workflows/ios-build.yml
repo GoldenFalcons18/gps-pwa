@@ -152,6 +152,10 @@ jobs:
           sleep 3
           xcrun simctl io "$DEVICE" screenshot screenshots/iPhone-library-overlays.png
           xcrun simctl terminate "$DEVICE" com.goldenfalcons.sailinggps || true
+          xcrun simctl launch "$DEVICE" com.goldenfalcons.sailinggps -displayMode 1 -mapProvider openfreemap --preview-library-overlays
+          sleep 5
+          xcrun simctl io "$DEVICE" screenshot screenshots/iPhone-library-overlays-openfreemap.png
+          xcrun simctl terminate "$DEVICE" com.goldenfalcons.sailinggps || true
           xcrun simctl launch "$DEVICE" com.goldenfalcons.sailinggps --preview-library
           sleep 3
           xcrun simctl io "$DEVICE" screenshot screenshots/iPhone-map-library.png
