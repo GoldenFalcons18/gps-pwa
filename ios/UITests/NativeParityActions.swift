@@ -69,6 +69,29 @@ final class NativeParityActions: XCTestCase {
         XCTAssertTrue(app.buttons["開始"].firstMatch.waitForExistence(timeout: 8))
     }
 
+    func testMapGroupDeleteCancelAndCommit() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-displayMode", "1", "--preview-library-overlays", "--preview-library"]
+        app.launch()
+        let close = app.buttons["閉じる"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 12))
+        let menu = app.descendants(matching: .any)["map-group-menu-デモ海域"].firstMatch
+        for _ in 0..<3 where !menu.isHittable { app.swipeUp() }
+        XCTAssertTrue(menu.isHittable)
+        menu.tap()
+        tap(app, "削除・地点はメインフォルダへ")
+        XCTAssertTrue(app.buttons["グループを削除"].firstMatch.waitForExistence(timeout: 12))
+        tap(app, "キャンセル")
+        XCTAssertTrue(menu.isHittable, "Cancelling must preserve the group and return to the library.")
+        menu.tap()
+        tap(app, "削除・地点はメインフォルダへ")
+        tap(app, "グループを削除")
+        let removed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: menu)
+        XCTAssertEqual(XCTWaiter.wait(for: [removed], timeout: 8), .completed)
+        XCTAssertTrue(close.exists)
+        tap(app, "閉じる")
+    }
+
     func testRecordingControls() {
         let app = XCUIApplication()
         app.launchArguments = ["-displayMode", "0"]

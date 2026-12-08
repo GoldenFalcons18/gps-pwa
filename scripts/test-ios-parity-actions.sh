@@ -42,6 +42,14 @@ assert tracks[0].read_text().count("#session\n")==2,tracks[0]
 assert tracks[1].read_text().count("#session\n")==1,tracks[1]
 assert not (container/"Documents/active-track.txt").exists()
 out=Path("parity-action-evidence")
+import json
+saved=json.loads((container/"Documents/map-library-v2.json").read_text())
+lib=saved["library"]
+assert "デモ海域" not in lib["groups"],lib["groups"]
+assert {f["kind"] for f in lib["features"]}=={"area","circle","line"}
+assert all(f["group"]=="" for f in lib["features"])
+assert {"TEST A","TEST B","TEST C"}.issubset(w["name"] for w in saved["waypoints"])
+(out/"map-group.txt").write_text("PASS iPhone UI: group deletion keeps the library screen, waypoints and all three shapes; shapes were moved to the main folder.\n")
 (out/"recording.txt").write_text("PASS iPhone UI: first track has two start segments; next recording is a different track. No active marker after stop.\n")
 def rows(kind,header):
     path=container/"tmp/shared-csv"/f"{kind}-log.csv"

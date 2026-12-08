@@ -33,3 +33,5 @@ The repository's CI runs production model tests and captures emulator/simulator 
 
 - On Android, the native picker cancellation scenario checks the actual foreground picker and compares the stored library and target before/after cancellation. It does not verify choosing and importing a file or the Save picker.
 - An archive entry without a folder goes to the main folder on both OSes. The user-selected default for newly created waypoints is not an import destination.
+
+- The iPhone simulator group scenario exercises the same cancellation and confirmation as Android. The saved library must still contain all three synthetic shapes and the existing points; the group is removed, and its shapes are assigned to the main folder.

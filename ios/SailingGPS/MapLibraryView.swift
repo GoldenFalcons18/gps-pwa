@@ -47,6 +47,8 @@ struct MapLibraryView: View {
                         HStack {
                             Toggle(isOn:Binding(get:{!gps.library.hiddenGroups.contains(g)},set:{shown in var l=gps.library;l.hiddenGroups.removeAll{$0==g};if !shown{l.hiddenGroups.append(g)};commit(gps.waypoints,l)})) { Text("\(g) (\(gps.waypoints.filter{($0.group ?? "")==g}.count))") }
                             Menu { Button("名前を変更"){renameGroup=g;renamedGroup=g;renamePresented=true};Button("削除・地点はメインフォルダへ",role:.destructive){confirmGroup=g;groupDeletePresented=true} } label:{Image(systemName:"ellipsis.circle")}
+                                .accessibilityLabel("\(g) の操作")
+                                .accessibilityIdentifier("map-group-menu-\(g)")
                         }
                     }
                     if !groups.isEmpty {
@@ -88,7 +90,30 @@ struct MapLibraryView: View {
                     Button("保存"){guard let old=renameGroup else{return};let n=renamedGroup.trimmingCharacters(in:.whitespacesAndNewlines);guard !n.isEmpty else{return};var l=gps.library;l.groups=Array(Set(groups.filter{$0 != old}+[n])).sorted();l.hiddenGroups=l.hiddenGroups.map{$0==old ? n : $0};l.features=l.features.map{f in var f=f;if f.group==old{f.group=n};return f};commit(gps.waypoints.map{w in var w=w;if w.group==old{w.group=n};return w},l);renameGroup=nil}
                     Button("キャンセル",role:.cancel){renameGroup=nil}
                 }
-                .confirmationDialog("グループを削除しますか？地点と図形はメインフォルダへ移します。",isPresented:$groupDeletePresented,titleVisibility:.visible){Button("グループを削除",role:.destructive){guard let g=confirmGroup else{return};var l=gps.library;l.groups=groups.filter{$0 != g};l.hiddenGroups.removeAll{$0==g};l.features=l.features.map{f in var f=f;if f.group==g{f.group=""};return f};commit(gps.waypoints.map{w in var w=w;if w.group==g{w.group="メインフォルダ"};return w},l);confirmGroup=nil}}
+                .onChange(of: groups) { _, names in
+                    if !names.contains(destinationGroup) { destinationGroup = names.first ?? "" }
+                    if !exportFolders.contains(exportGroup) { exportGroup = MapExportSelection.mainFolder }
+                }
+                .confirmationDialog("グループを削除しますか？地点と図形はメインフォルダへ移します。",isPresented:$groupDeletePresented,titleVisibility:.visible) {
+                    Button("グループを削除",role:.destructive) {
+                        guard let group = confirmGroup else { return }
+                        var library = gps.library
+                        library.groups = groups.filter { $0 != group }
+                        library.hiddenGroups.removeAll { $0 == group }
+                        library.features = library.features.map { feature in
+                            var feature = feature
+                            if feature.group == group { feature.group = "" }
+                            return feature
+                        }
+                        commit(gps.waypoints.map { waypoint in
+                            var waypoint = waypoint
+                            if waypoint.group == group { waypoint.group = MapExportSelection.mainFolder }
+                            return waypoint
+                        }, library)
+                        confirmGroup = nil
+                    }
+                    Button("キャンセル",role:.cancel) { confirmGroup = nil }
+                }
                 .confirmationDialog("図形を削除しますか？",isPresented:$featureDeletePresented,titleVisibility:.visible){Button("削除",role:.destructive){var l=gps.library;l.features.removeAll{$0.id==confirmFeature?.id};commit(gps.waypoints,l);confirmFeature=nil}}
         }.preferredColorScheme(.dark).tint(.orange)
     }
