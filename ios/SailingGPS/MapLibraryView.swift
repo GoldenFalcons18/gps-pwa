@@ -94,7 +94,7 @@ struct MapLibraryView: View {
                     if !names.contains(destinationGroup) { destinationGroup = names.first ?? "" }
                     if !exportFolders.contains(exportGroup) { exportGroup = MapExportSelection.mainFolder }
                 }
-                .confirmationDialog("グループを削除しますか？地点と図形はメインフォルダへ移します。",isPresented:$groupDeletePresented,titleVisibility:.visible) {
+                .alert("グループを削除しますか？",isPresented:$groupDeletePresented) {
                     Button("グループを削除",role:.destructive) {
                         guard let group = confirmGroup else { return }
                         var library = gps.library
@@ -113,6 +113,8 @@ struct MapLibraryView: View {
                         confirmGroup = nil
                     }
                     Button("キャンセル",role:.cancel) { confirmGroup = nil }
+                } message: {
+                    Text("地点と図形はメインフォルダへ移します。")
                 }
                 .confirmationDialog("図形を削除しますか？",isPresented:$featureDeletePresented,titleVisibility:.visible){Button("削除",role:.destructive){var l=gps.library;l.features.removeAll{$0.id==confirmFeature?.id};commit(gps.waypoints,l);confirmFeature=nil}}
         }.preferredColorScheme(.dark).tint(.orange)

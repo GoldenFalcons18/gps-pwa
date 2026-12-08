@@ -80,12 +80,19 @@ final class NativeParityActions: XCTestCase {
         XCTAssertTrue(menu.isHittable)
         menu.tap()
         tap(app, "削除・地点はメインフォルダへ")
-        XCTAssertTrue(app.buttons["グループを削除"].firstMatch.waitForExistence(timeout: 12))
-        tap(app, "キャンセル")
-        XCTAssertTrue(menu.isHittable, "Cancelling must preserve the group and return to the library.")
+        let confirm = app.alerts["グループを削除しますか？"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 12))
+        let cancel = confirm.buttons["キャンセル"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 8))
+        cancel.tap()
+        let returned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: menu)
+        XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 8), .completed,
+                       "Cancelling must preserve the group and return to the library.")
         menu.tap()
         tap(app, "削除・地点はメインフォルダへ")
-        tap(app, "グループを削除")
+        let delete = confirm.buttons["グループを削除"].firstMatch
+        XCTAssertTrue(delete.waitForExistence(timeout: 8))
+        delete.tap()
         let removed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: menu)
         XCTAssertEqual(XCTWaiter.wait(for: [removed], timeout: 8), .completed)
         XCTAssertTrue(close.exists)
