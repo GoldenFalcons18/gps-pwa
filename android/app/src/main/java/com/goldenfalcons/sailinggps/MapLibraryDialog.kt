@@ -64,10 +64,13 @@ class MapLibraryDialog(private val context: Context, private val points: () -> L
             addView(button(title, action).apply { gravity = android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.START },
                 LinearLayout.LayoutParams(-1, -2))
         }
-        fun LinearLayout.actions(vararg items: Pair<String, () -> Unit>) {
+        fun LinearLayout.actions(vararg items: Pair<String, () -> Unit>, weights: List<Float> = emptyList()) {
             addView(LinearLayout(context).apply {
                 gravity = android.view.Gravity.CENTER_VERTICAL
-                for ((title, action) in items) addView(button(title, action), LinearLayout.LayoutParams(0, -2, 1f))
+                for ((index, item) in items.withIndex()) {
+                    val (title, action) = item
+                    addView(button(title, action), LinearLayout.LayoutParams(0, -2, weights.getOrElse(index) { 1f }))
+                }
             }, LinearLayout.LayoutParams(-1, -2))
         }
         var scope = initialScope
@@ -113,7 +116,8 @@ class MapLibraryDialog(private val context: Context, private val points: () -> L
                 })
             }
             addView(scopeButton)
-            actions("KMZ" to { output("kmz") }, "KML" to { output("kml") }, "JSON・地点のみ" to { output("json") })
+            actions("KMZ" to { output("kmz") }, "KML" to { output("kml") }, "JSON・地点のみ" to { output("json") },
+                weights = listOf(1f, 1f, 1.6f))
         }
         var updateMoveButton: () -> Unit = {}
         section("グループ") {
