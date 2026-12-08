@@ -7,7 +7,7 @@ import androidx.appcompat.app.AlertDialog
 /** Library operations are separate from target selection and GPS recording. */
 class MapLibraryDialog(private val context: Context, private val points: () -> List<Waypoint>,
     private val state: () -> MapLibrary, private val save: (List<Waypoint>, MapLibrary) -> Unit,
-    private val export: (List<Waypoint>, List<MapFeature>, String) -> Unit, private val importFile: () -> Unit) {
+    private val export: (List<Waypoint>, List<MapFeature>, String) -> Unit, private val importFile: (() -> Unit) -> Unit) {
     private fun menu(title: String, actions: List<Pair<String,()->Unit>>) { AlertDialog.Builder(context).setTitle(title).setItems(actions.map{it.first}.toTypedArray()){_,i->actions[i].second()}.setNegativeButton("閉じる",null).show() }
     private fun groups() = (state().groups+points().map{it.group}+state().features.map{it.group}).filter{it.isNotBlank()}.distinct().sorted()
     fun show() = show(emptySet(), "全件", "", "")
@@ -92,7 +92,7 @@ class MapLibraryDialog(private val context: Context, private val points: () -> L
             export(result.waypoints, result.features, format)
         }
         section("インポート") {
-            textButton("KMZ / KML / JSONを取り込む") { dialog.dismiss(); importFile() }
+            textButton("KMZ / KML / JSONを取り込む") { importFile { if (dialog.isShowing) refresh() } }
             addView(label("コンパス55のKMZを選べます。既存の地点は残して追加します。", muted, 13f).apply {
                 setPadding(dp(8), 0, dp(8), dp(10))
             })

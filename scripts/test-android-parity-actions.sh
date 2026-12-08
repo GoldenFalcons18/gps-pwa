@@ -320,6 +320,7 @@ for _ in {1..12}; do
   sleep 1
 done
 (( RETURNED == 1 ))
+tap_map_control 'KMZ / KML / JSONを取り込む' check
 adb exec-out run-as "$APP" cat shared_prefs/waypoints.xml > /tmp/android-map-picker-after.xml
 cmp /tmp/android-map-picker-before.xml /tmp/android-map-picker-after.xml
 printf '%s\n' 'PASS Android UI: native import picker opened, then cancel preserved the stored library and target.' > screenshots/android-map-picker-cancel.txt
@@ -355,37 +356,83 @@ choose_import_fixture() {
 read_map_storage() {
   adb exec-out run-as "$APP" cat shared_prefs/waypoints.xml > "/tmp/map-parity-io-$1.xml"
 }
+transfer_stage=starting
+capture_map_transfer_failure() {
+  local status=$?
+  if (( status != 0 )); then
+    echo "Map file flow failed at: $transfer_stage" >&2
+    adb shell uiautomator dump /sdcard/map-transfer-ui.xml >/dev/null || true
+    adb exec-out cat /sdcard/map-transfer-ui.xml > screenshots/android-map-transfer-last-hierarchy.xml || true
+    adb exec-out screencap -p > screenshots/Android-map-transfer-last-ui.png || true
+    adb logcat -d -s SailingGpsLogger:D > /tmp/android-map-transfer-log.txt || true
+    grep -E 'Waypoint transfer failed|Waypoints exported|Waypoints imported' /tmp/android-map-transfer-log.txt | tail -15 || true
+    adb shell ls -l /sdcard/Download >&2 || true
+  fi
+}
+trap capture_map_transfer_failure EXIT
 read_map_storage before
+transfer_stage=cancel-import-confirmation
 choose_import_fixture
 tap_map_control 'キャンセル'
 tap_map_control 'ウェイポイントを取り込みますか？' absent
 read_map_storage cancelled
 cmp /tmp/map-parity-io-before.xml /tmp/map-parity-io-cancelled.xml
+tap_map_control 'KMZ / KML / JSONを取り込む' check
+transfer_stage=confirm-import
 choose_import_fixture
 tap_map_control '追加する'
 tap_map_control 'ウェイポイントを取り込みますか？' absent
+tap_map_control 'KMZ / KML / JSONを取り込む' check
 read_map_storage imported
+transfer_stage=confirm-duplicate
 choose_import_fixture
 tap_map_control '追加する'
 tap_map_control 'ウェイポイントを取り込みますか？' absent
+tap_map_control 'KMZ / KML / JSONを取り込む' check
 read_map_storage duplicate
 
+transfer_stage=choose-export-scope
 open_map_library
 tap_map_control '対象：全件  ⌄'
 tap_map_control 'グループ'
 tap_map_control 'ParityImport'
+tap_map_control '対象：ParityImport  ⌄' check
+transfer_stage=open-save-picker
 tap_map_control 'JSON・地点のみ'
 tap_map_control 'Show roots'
 tap_map_control 'Downloads'
+transfer_stage=name-and-save-document
+adb shell uiautomator dump /sdcard/map-save-ui.xml >/dev/null
+adb exec-out cat /sdcard/map-save-ui.xml > /tmp/android-map-save-ui.xml
+NAME_BOUNDS=$(python3 - <<'PYMAPNAME'
+import re, xml.etree.ElementTree as ET
+nodes=ET.parse('/tmp/android-map-save-ui.xml').iter('node')
+n=next(n for n in nodes if n.get('class')=='android.widget.EditText' and n.get('text','').startswith('SailingGPS-waypoints-'))
+l,t,r,b=map(int,re.findall(r'\d+',n.attrib['bounds']))
+print((l+r)//2,(t+b)//2,len(n.get('text')))
+PYMAPNAME
+)
+read -r NAME_X NAME_Y NAME_LENGTH <<< "$NAME_BOUNDS"
+adb shell input tap "$NAME_X" "$NAME_Y"
+adb shell input keyevent KEYCODE_MOVE_END
+for (( i=0; i<NAME_LENGTH; i++ )); do adb shell input keyevent KEYCODE_DEL; done
+# The picker may keep the original .json extension when the basename is replaced.
+adb shell input text parity-map-export.json
+adb shell input keyevent KEYCODE_BACK
 tap_map_control 'Save'
+tap_map_control 'KMZ / KML / JSONを取り込む' check
+transfer_stage=read-saved-document
 EXPORTED=
-for _ in {1..12}; do
-  EXPORTED=$(adb shell 'ls -t /sdcard/Download/SailingGPS-waypoints-* 2>/dev/null | head -n 1' | tr -d '\r')
-  if [[ -n $EXPORTED ]] && adb shell test -s "$EXPORTED"; then break; fi
+for _ in {1..20}; do
+  for suffix in .json .json.json; do
+    possible="/sdcard/Download/parity-map-export$suffix"
+    if adb shell test -s "$possible"; then EXPORTED=$possible; break 2; fi
+  done
   sleep 1
 done
-[[ -n $EXPORTED ]]
+[[ -n $EXPORTED ]] || { echo 'Save picker returned but the named document was not found in Downloads.' >&2; exit 1; }
 adb exec-out cat "$EXPORTED" > /tmp/map-parity-io-saved.json
+transfer_stage=verify-saved-content
 
 python3 - <<'PYMAPTRANSFER'
 import json

@@ -129,7 +129,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             Toast.makeText(this, "ウェイポイントを保存しました", Toast.LENGTH_LONG).show()
         }.onFailure { transferError(it) }
     }
+    private var refreshMapLibraryAfterImport: (() -> Unit)? = null
     private val importWaypointsDocument = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        val refresh = refreshMapLibraryAfterImport
+        refreshMapLibraryAfterImport = null
         if (uri != null) Thread {
             val result = runCatching {
                 val data = contentResolver.openInputStream(uri)?.use { input ->
@@ -140,14 +143,14 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 } ?: error("ファイルを開けません")
                 KmlArchive.decodeTransfer(data)
             }
-            runOnUiThread { if (!isFinishing && !isDestroyed) result.onSuccess(::confirmWaypointImport).onFailure(::transferError) }
+            runOnUiThread { if (!isFinishing && !isDestroyed) result.onSuccess { confirmWaypointImport(it, refresh) }.onFailure(::transferError) }
         }.start()
     }
     private fun transferError(error: Throwable) {
         debug("Waypoint transfer failed: ${error.message}")
         androidx.appcompat.app.AlertDialog.Builder(this).setTitle("ウェイポイントの入出力").setMessage("処理できませんでした。既存の地点は削除しません。\n${error.message}").setPositiveButton("OK", null).show()
     }
-    private fun confirmWaypointImport(archive: KmlArchive.Import) {
+    private fun confirmWaypointImport(archive: KmlArchive.Import, refresh: (() -> Unit)?) {
         // The recording/editing default does not change where an unfiled archive entry goes.
         val incoming = archive.waypoints.map {
             if (it.group.isBlank()) it.copy(group = MapExportSelection.MAIN_FOLDER) else it
@@ -167,6 +170,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                         val updated=library.copy(groups=(library.groups+incoming.map{it.group}+imported.map{it.group}).filter{it.isNotBlank()}.distinct(),features=features)
                         waypointStore.saveLibrary(merged.items,updated); library=updated
                         waypoints.clear(); waypoints.addAll(merged.items); renderWaypointList(); updateNavigationUi()
+                        refresh?.invoke()
                         debug("Waypoints imported added=${merged.added} skipped=${merged.skipped}")
                         Toast.makeText(this, "追加 ${merged.added}件・重複 ${merged.skipped}件", Toast.LENGTH_LONG).show()
                     }.onFailure(::transferError)
@@ -2346,7 +2350,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             require(items.isNotEmpty() || features.isNotEmpty()) { "出力する地点・図形を選んでください" }
             pendingExport=if(format=="json")WaypointArchive.encode(items)else KmlArchive.encode(items,features,format=="kmz")
             exportWaypointsDocument.launch("SailingGPS-waypoints-${System.currentTimeMillis()}.$format")
-        }.onFailure(::transferError) },{importWaypointsDocument.launch(arrayOf("*/*"))}).show()
+        }.onFailure(::transferError) },{ refresh ->
+            refreshMapLibraryAfterImport = refresh
+            runCatching { importWaypointsDocument.launch(arrayOf("*/*")) }
+                .onFailure { refreshMapLibraryAfterImport = null; transferError(it) }
+        }).show()
     }
 
     private fun showDisplayModePicker() {
