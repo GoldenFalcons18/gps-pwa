@@ -227,7 +227,7 @@ try:
 except ET.ParseError:
     sys.exit()
 for node in root.iter('node'):
-    if sys.argv[1] not in (node.get('text'), node.get('content-desc')):
+    if ' '.join(sys.argv[1].casefold().split()) not in (' '.join((node.get('text') or '').casefold().split()), ' '.join((node.get('content-desc') or '').casefold().split())):
         continue
     left, top, right, bottom = map(int, re.findall(r'\d+', node.attrib['bounds']))
     if right > left and bottom > top:
@@ -235,8 +235,10 @@ for node in root.iter('node'):
         break
 PYTAPMAP
 )
-    if [[ -n $coords ]]; then
+    if [[ -n $coords && $mode != absent ]]; then
       if [[ $mode == tap ]]; then adb shell input tap $coords; fi
+      return
+    elif [[ -z $coords && $mode == absent ]] && grep -q "<hierarchy" /tmp/android-map-parity-ui.xml; then
       return
     fi
     if [[ $value == 'デモ海域 の操作' ]]; then
@@ -259,6 +261,8 @@ PYMAPSCROLL
     sleep 1
   done
   echo "Map library control not found: $value" >&2
+  cp /tmp/android-map-parity-ui.xml screenshots/android-map-last-hierarchy.xml || true
+  adb exec-out screencap -p > screenshots/Android-map-last-ui.png || true
   return 1
 }
 adb shell am force-stop "$APP"
@@ -319,3 +323,90 @@ done
 adb exec-out run-as "$APP" cat shared_prefs/waypoints.xml > /tmp/android-map-picker-after.xml
 cmp /tmp/android-map-picker-before.xml /tmp/android-map-picker-after.xml
 printf '%s\n' 'PASS Android UI: native import picker opened, then cancel preserved the stored library and target.' > screenshots/android-map-picker-cancel.txt
+
+# Push a temporary synthetic document to the disposable emulator, then use the real picker.
+# One point has a specific folder, the other must use the app's standard main folder.
+fixture_name=parity-map-import.json
+fixture_path=/sdcard/Download/$fixture_name
+cat > "/tmp/$fixture_name" <<'FIXTURE'
+{"format":"sailing-gps-waypoints","version":1,"waypoints":[
+ {"id":"00000000-0000-4000-8000-000000004451","name":"PARITY IMPORT A","latitude":0.012,"longitude":0.026,"mark":"text:A","color":"#FFAA00","group":"ParityImport"},
+ {"id":"00000000-0000-4000-8000-000000004452","name":"PARITY IMPORT B","latitude":0.018,"longitude":0.030,"mark":"text:B","color":"#00AAFF"}
+]}
+FIXTURE
+adb shell mkdir -p /sdcard/Download
+adb push "/tmp/$fixture_name" "$fixture_path" >/dev/null
+adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///storage/emulated/0/Download/$fixture_name" >/dev/null || true
+
+open_map_library() {
+  adb shell am force-stop "$APP"
+  adb shell am start -W -n "$APP/.MainActivity" --ez previewLibrary true >/dev/null
+}
+choose_import_fixture() {
+  open_map_library
+  tap_map_control 'KMZ / KML / JSONを取り込む'
+  if ! tap_map_control "$fixture_name"; then
+    tap_map_control 'Show roots'
+    tap_map_control 'Downloads'
+    tap_map_control "$fixture_name"
+  fi
+  tap_map_control 'ウェイポイントを取り込みますか？' check
+}
+read_map_storage() {
+  adb exec-out run-as "$APP" cat shared_prefs/waypoints.xml > "/tmp/map-parity-io-$1.xml"
+}
+read_map_storage before
+choose_import_fixture
+tap_map_control 'キャンセル'
+tap_map_control 'ウェイポイントを取り込みますか？' absent
+read_map_storage cancelled
+cmp /tmp/map-parity-io-before.xml /tmp/map-parity-io-cancelled.xml
+choose_import_fixture
+tap_map_control '追加する'
+tap_map_control 'ウェイポイントを取り込みますか？' absent
+read_map_storage imported
+choose_import_fixture
+tap_map_control '追加する'
+tap_map_control 'ウェイポイントを取り込みますか？' absent
+read_map_storage duplicate
+
+open_map_library
+tap_map_control '対象：全件  ⌄'
+tap_map_control 'グループ'
+tap_map_control 'ParityImport'
+tap_map_control 'JSON・地点のみ'
+tap_map_control 'Show roots'
+tap_map_control 'Downloads'
+tap_map_control 'Save'
+EXPORTED=
+for _ in {1..12}; do
+  EXPORTED=$(adb shell 'ls -t /sdcard/Download/SailingGPS-waypoints-* 2>/dev/null | head -n 1' | tr -d '\r')
+  if [[ -n $EXPORTED ]] && adb shell test -s "$EXPORTED"; then break; fi
+  sleep 1
+done
+[[ -n $EXPORTED ]]
+adb exec-out cat "$EXPORTED" > /tmp/map-parity-io-saved.json
+
+python3 - <<'PYMAPTRANSFER'
+import json
+import xml.etree.ElementTree as ET
+
+def read(suffix):
+    rows = {node.get('name'): node.text for node in ET.parse('/tmp/map-parity-io-'+suffix+'.xml').getroot()}
+    return rows['activeId'], {p['id']: p for p in json.loads(rows['items'])}, json.loads(rows['library'])
+
+before, imported, duplicate = (read(s) for s in ('before', 'imported', 'duplicate'))
+assert before[0] == imported[0] == duplicate[0]
+assert imported == duplicate, 'Confirming the same file again changed saved data.'
+new = {ident: p for ident, p in imported[1].items() if ident not in before[1]}
+assert {p['name']: p['group'] for p in new.values()} == {
+    'PARITY IMPORT A': 'ParityImport', 'PARITY IMPORT B': 'メインフォルダ',
+}, new
+assert all(imported[1][ident] == p for ident, p in before[1].items())
+assert before[2]['features'] == imported[2]['features']
+with open('/tmp/map-parity-io-saved.json') as f:
+    saved = json.load(f)
+assert saved['format'] == 'sailing-gps-waypoints'
+assert [p['name'] for p in saved['waypoints']] == ['PARITY IMPORT A'], saved
+PYMAPTRANSFER
+printf '%s\n' 'PASS Android UI: real file selection, confirmation cancellation, import, duplicate suppression and group-scoped file save.' > screenshots/android-map-transfer.txt
