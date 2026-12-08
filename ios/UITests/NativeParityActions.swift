@@ -55,6 +55,23 @@ final class NativeParityActions: XCTestCase {
         XCTAssertEqual(toggle.value as? String, expected)
     }
 
+    func testSignalAbandonFlagPreventsDirectResume() {
+        let app = XCUIApplication()
+        // Temporary argument-domain preferences simulate the N flag already up.
+        // Do not sound the horn or schedule a real start.
+        app.launchArguments = ["-displayMode", "4", "-signalVideoStarted", "YES",
+                               "-signalVideoStartAt", "0", "-signalVideoPausedSeconds", "120",
+                               "-signalRestartWarningAt", "0", "-signalAbandonFlagUp", "YES",
+                               "-signalHornEnabled", "NO"]
+        app.launch()
+        let lower = app.buttons["N旗 降下"].firstMatch
+        XCTAssertTrue(lower.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(app.buttons["停止"].firstMatch.exists, app.debugDescription)
+        for unsafe in ["開始", "再開", "一時停止", "クラス旗待ち（取消）"] {
+            XCTAssertFalse(app.buttons[unsafe].firstMatch.exists, app.debugDescription)
+        }
+    }
+
     func testSignalScheduleCancelAndCommit() {
         let app = XCUIApplication()
         app.launchArguments = ["-displayMode", "4"]

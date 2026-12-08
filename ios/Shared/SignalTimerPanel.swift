@@ -241,6 +241,8 @@ struct SignalTimerPanel: View {
         startAt > 0 && elapsed(at: date) < Double(events.last?.secondsAfterStart ?? 1200)
     }
     private func startOrPause(at date: Date) {
+        // N must be lowered before restarting an abandoned sequence.
+        guard !abandonFlagUp else { return }
         let correctedNow = date.timeIntervalSince1970 + clockOffset
         let retryEnd = restartWarningAt + Double(recallRestartEvents.last?.secondsAfterStart ?? 300)
         if restartWarningAt > 0 && correctedNow >= retryEnd {
@@ -489,7 +491,7 @@ struct SignalTimerPanel: View {
                             .foregroundStyle(.gray)
                         Button("停止", role: .destructive) { reset() }
                     }
-                    let canStartSequence = !retryPending && !(useRetrySequence && !retrySequenceComplete) && !generalRecallFlagUp && !postponementFlagUp
+                    let canStartSequence = !retryPending && !(useRetrySequence && !retrySequenceComplete) && !generalRecallFlagUp && !postponementFlagUp && !abandonFlagUp
                     if canStartSequence {
                         Button(waitingForFirstSignal ? "クラス旗待ち（取消）" : (retrySequenceComplete ? "開始" : (isRunning ? "一時停止" : (hasStarted && spent < Double(events.last?.secondsAfterStart ?? 1200) ? "再開" : "開始")))) { startOrPause(at: now) }
                             .foregroundStyle(.blue).fontWeight(.semibold)
