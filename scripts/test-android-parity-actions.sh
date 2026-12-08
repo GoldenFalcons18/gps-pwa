@@ -289,3 +289,33 @@ assert len(old['features']) == len(new['features']) == 3
 assert [{**f, 'group': ''} for f in old['features']] == new['features']
 PYGROUP
 printf '%s\n' 'PASS Android UI: cancelling a group deletion preserves state; confirmation keeps all points, shapes and the selected target.' > screenshots/android-map-group-actions.txt
+
+# Use the real system file picker and cancel without reading or changing files.
+adb shell am force-stop "$APP"
+adb shell am start -W -n "$APP/.MainActivity" --ez previewLibrary true >/dev/null
+adb exec-out run-as "$APP" cat shared_prefs/waypoints.xml > /tmp/android-map-picker-before.xml
+tap_map_control 'KMZ / KML / JSONを取り込む'
+PICKER_READY=0
+for _ in {1..12}; do
+  adb shell dumpsys activity activities > /tmp/android-map-picker-activity.txt
+  if grep -Eq 'ResumedActivity.*[.]documentsui/' /tmp/android-map-picker-activity.txt; then
+    PICKER_READY=1
+    break
+  fi
+  sleep 1
+done
+(( PICKER_READY == 1 )) || { echo 'Android system file picker did not come to the foreground.' >&2; exit 1; }
+adb shell input keyevent KEYCODE_BACK
+RETURNED=0
+for _ in {1..12}; do
+  adb shell dumpsys activity activities > /tmp/android-map-picker-activity.txt
+  if grep -F 'ResumedActivity' /tmp/android-map-picker-activity.txt | grep -F "$APP/" >/dev/null; then
+    RETURNED=1
+    break
+  fi
+  sleep 1
+done
+(( RETURNED == 1 ))
+adb exec-out run-as "$APP" cat shared_prefs/waypoints.xml > /tmp/android-map-picker-after.xml
+cmp /tmp/android-map-picker-before.xml /tmp/android-map-picker-after.xml
+printf '%s\n' 'PASS Android UI: native import picker opened, then cancel preserved the stored library and target.' > screenshots/android-map-picker-cancel.txt

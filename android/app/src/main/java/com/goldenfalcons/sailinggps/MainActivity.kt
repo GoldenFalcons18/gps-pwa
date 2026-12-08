@@ -148,7 +148,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         androidx.appcompat.app.AlertDialog.Builder(this).setTitle("ウェイポイントの入出力").setMessage("処理できませんでした。既存の地点は削除しません。\n${error.message}").setPositiveButton("OK", null).show()
     }
     private fun confirmWaypointImport(archive: KmlArchive.Import) {
-        val incoming = archive.waypoints.map{if(it.group.isBlank())it.copy(group=mainWaypointFolder)else it}
+        // The recording/editing default does not change where an unfiled archive entry goes.
+        val incoming = archive.waypoints.map {
+            if (it.group.isBlank()) it.copy(group = MapExportSelection.MAIN_FOLDER) else it
+        }
         runCatching {
             val preview = WaypointArchive.merge(waypoints, incoming)
             androidx.appcompat.app.AlertDialog.Builder(this).setTitle("ウェイポイントを取り込みますか？")

@@ -356,6 +356,9 @@ for ATTEMPT in $(seq 1 10); do
   fi
   sleep 1
 done
+(( LIBRARY_READY == 1 )) || { echo 'Map library window did not render.' >&2; exit 1; }
+# The layout callback precedes the compositor's frame.
+sleep 1
 adb exec-out screencap -p > screenshots/Android-map-library.png
 adb logcat -d -s AndroidRuntime SailingGpsLogger > screenshots/map-library-runtime.log
 adb shell run-as "$APP" cat shared_prefs/waypoints.xml > screenshots/library-persistence.xml
