@@ -96,7 +96,11 @@ jobs:
         if: always()
         with:
           name: iPhone-native-interaction-results
-          path: |
-            ios/parity-actions.xcresult
-            ios/parity-action-evidence/
+          path: ios/parity-actions.xcresult
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iPhone-native-interaction-evidence
+          path: ios/parity-action-evidence/
           if-no-files-found: ignore
