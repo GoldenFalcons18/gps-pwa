@@ -422,7 +422,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 minWidth = 0
                 minimumWidth = 0
                 setTextColor(Color.WHITE)
-                configurePhoneButton(this, 0xff2c2c2e.toInt(), Color.WHITE)
+                configurePhoneButton(this, 0xff2c2c2e.toInt(), Color.WHITE, timerPill = true)
                 setOnClickListener {
                     val prefs = displayPrefs.edit().putInt("startTimerPreset", index)
                     if (displayPrefs.getLong("startTimerEndAt", 0L) <= System.currentTimeMillis()) {
@@ -440,9 +440,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             b.btnStartTimer to "timer-toggle", b.btnAlignStartTimer to "timer-align", b.btnResetTimer to "timer-reset",
             b.btnCaptureOuterMark to "timer-outer-mark", b.btnCaptureSignalBoat to "timer-signal-boat"
         ).forEach { (view, label) -> view.doOnLayoutForPreview(label) }
-        configurePhoneButton(b.btnStartTimer, 0xff34c759.toInt(), Color.WHITE)
+        configurePhoneButton(b.btnStartTimer, 0xff34c759.toInt(), Color.WHITE, timerPill = true)
         listOf(b.btnCaptureOuterMark, b.btnCaptureSignalBoat, b.btnAlignStartTimer, b.btnResetTimer).forEach {
-            configurePhoneButton(it, 0xff47300d.toInt(), 0xffffb442.toInt())
+            configurePhoneButton(it, 0xff47300d.toInt(), 0xffffb442.toInt(), timerPill = true)
         }
         listOf(b.btnSignalOrange, b.btnSignalIndividualRecall, b.btnSignalGeneralRecall, b.btnSignalPostponement, b.btnSignalNFlag).forEach {
             configurePhoneButton(it, 0xffe9e9eb.toInt(), 0xff171717.toInt(), 12f)
@@ -527,16 +527,17 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).roundToInt()
 
-    private fun configurePhoneButton(button: Button, fill: Int, foreground: Int, size: Float = 16f) {
+    private fun configurePhoneButton(button: Button, fill: Int, foreground: Int, size: Float = 16f, timerPill: Boolean = false) {
         val states = arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf())
         val disabled = if (fill == 0xffe9e9eb.toInt()) 0xffededed.toInt() else 0xff29292b.toInt()
         val colors = android.content.res.ColorStateList(states, intArrayOf(disabled, fill))
         val shape = android.graphics.drawable.GradientDrawable().apply {
-            cornerRadius = dp(7).toFloat()
+            cornerRadius = dp(if (timerPill) 24 else 7).toFloat()
             setColor(colors)
         }
         button.background = android.graphics.drawable.RippleDrawable(
-            android.content.res.ColorStateList.valueOf(0x33aaaaaa), shape, null
+            android.content.res.ColorStateList.valueOf(0x33aaaaaa),
+            if (timerPill) android.graphics.drawable.InsetDrawable(shape, 0, dp(5), 0, dp(5)) else shape, null
         )
         button.backgroundTintList = null
         button.setTextColor(android.content.res.ColorStateList(states, intArrayOf(0xff8e8e93.toInt(), foreground)))
@@ -1517,7 +1518,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             button.isSelected = selected
             val tint = if (selected) 0xff123a23.toInt() else 0xff29292b.toInt()
             if (button.tag != selected) {
-                configurePhoneButton(button, tint, if (selected) 0xff64db89.toInt() else 0xffd1d1d6.toInt())
+                configurePhoneButton(button, tint, if (selected) 0xff64db89.toInt() else 0xffd1d1d6.toInt(), timerPill = true)
                 button.tag = selected
             }
         }
