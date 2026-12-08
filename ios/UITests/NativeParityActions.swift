@@ -23,13 +23,29 @@ final class NativeParityActions: XCTestCase {
         XCTAssertTrue(toggle.waitForExistence(timeout: 12))
         let initial = toggle.value as? String
         XCTAssertNotNil(initial)
-        // SwiftUI can expose the entire form row as the switch. Hit the
-        // trailing thumb, rather than tapping the center of the text row.
-        if !toggle.isHittable { app.swipeUp() }
-        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.90, dy: 0.50)).tap()
+        // Scroll the row well into view before touching the real control.
+        if !toggle.isHittable || toggle.frame.midY > app.frame.maxY - 100 { app.swipeUp() }
+        XCTAssertTrue(toggle.isHittable)
         let expected = initial == "1" ? "0" : "1"
-        let flipped = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: toggle)
-        XCTAssertEqual(XCTWaiter.wait(for: [flipped], timeout: 8), .completed)
+        let nativeSwitch = toggle.switches.firstMatch
+        if nativeSwitch.exists && nativeSwitch.isHittable {
+            nativeSwitch.tap()
+        } else if toggle.frame.width <= 95 {
+            toggle.tap()
+        } else {
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.50)).tap()
+        }
+        func waitForFlip() -> Bool {
+            let flipped = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: toggle)
+            return XCTWaiter.wait(for: [flipped], timeout: 14) == .completed
+        }
+        if !waitForFlip() {
+            // On iOS 27 the wider accessibility element can be the switch's
+            // row. Try the neighboring part of its trailing control once.
+            XCTAssertEqual(toggle.value as? String, initial)
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.50)).tap()
+            XCTAssertTrue(waitForFlip(), toggle.debugDescription)
+        }
         app.terminate()
         app.launch()
         let reopened = app.buttons["速度・座標・時刻"].firstMatch
@@ -101,14 +117,19 @@ final class NativeParityActions: XCTestCase {
 
     func testMapImportPickerCancelReturnsToLibrary() {
         let app = XCUIApplication()
-        app.launchArguments = ["-displayMode", "1", "--preview-library"]
+        app.launchArguments = ["-displayMode", "1", "--preview-library", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         let importButton = app.buttons["map-library-import"].firstMatch
         XCTAssertTrue(importButton.waitForExistence(timeout: 12))
         importButton.tap()
-        let cancel = app.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "キャンセル"])).firstMatch
-        XCTAssertTrue(cancel.waitForExistence(timeout: 12), app.debugDescription)
+        // iOS exposes the picker as a remote view. Its native controls
+        // can arrive well after the library's tap animation has completed.
+        let browse = app.buttons["Browse"].firstMatch
+        XCTAssertTrue(browse.waitForExistence(timeout: 35), app.debugDescription)
+        let cancel = app.buttons["Cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 18), app.debugDescription)
         cancel.tap()
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 18))
         let returned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: importButton)
         XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 8), .completed,
                        "Cancelling the system file picker must return to the same library.")
