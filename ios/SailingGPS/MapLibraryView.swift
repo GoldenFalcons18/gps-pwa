@@ -10,7 +10,7 @@ struct MapLibraryView: View {
     @State private var groupName = ""
     @State private var destinationGroup = ""
     @State private var scope = "all"
-    @State private var exportGroup = ""
+    @State private var exportGroup = MapExportSelection.mainFolder
     @State private var featureDraft: MapFeature?
     @State private var error = ""
     @State private var showingError = false
@@ -18,6 +18,13 @@ struct MapLibraryView: View {
     @State private var renamedGroup = ""
     @State private var confirmGroup: String?
     @State private var confirmFeature: MapFeature?
+    @State private var renamePresented = false
+    @State private var groupDeletePresented = false
+    @State private var featureDeletePresented = false
+    private var exportFolders: [String] {
+        ([MapExportSelection.mainFolder] + groups.map { MapExportSelection.folderName($0) })
+            .reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+    }
     private var groups: [String] { Array(Set(gps.library.groups + gps.waypoints.compactMap(\.group) + gps.library.features.map(\.group))).filter{!$0.isEmpty}.sorted() }
     private func commit(_ items:[Waypoint],_ library:MapLibrary) {
         do { try gps.saveLibrary(items,library) } catch { self.error=error.localizedDescription;showingError=true }
@@ -31,7 +38,7 @@ struct MapLibraryView: View {
                 }
                 Section("エクスポート") {
                     Picker("対象",selection:$scope) { Text("全件").tag("all");Text("グループ").tag("group");Text("選択した地点").tag("selected") }
-                    if scope == "group" { Picker("グループ",selection:$exportGroup) { Text("メインフォルダ").tag("");ForEach(groups,id:\.self){Text($0).tag($0)} } }
+                    if scope == "group" { Picker("グループ",selection:$exportGroup) { ForEach(exportFolders, id: \.self) { Text($0).tag($0) } } }
                     HStack { Button("KMZ"){output("kmz")};Spacer();Button("KML"){output("kml")};Spacer();Button("JSON・地点のみ"){output("json")} }
                 }
                 Section("グループ") {
@@ -39,7 +46,7 @@ struct MapLibraryView: View {
                     ForEach(groups,id:\.self){g in
                         HStack {
                             Toggle(isOn:Binding(get:{!gps.library.hiddenGroups.contains(g)},set:{shown in var l=gps.library;l.hiddenGroups.removeAll{$0==g};if !shown{l.hiddenGroups.append(g)};commit(gps.waypoints,l)})) { Text("\(g) (\(gps.waypoints.filter{($0.group ?? "")==g}.count))") }
-                            Menu { Button("名前を変更"){renameGroup=g;renamedGroup=g};Button("削除・地点はメインフォルダへ",role:.destructive){confirmGroup=g} } label:{Image(systemName:"ellipsis.circle")}
+                            Menu { Button("名前を変更"){renameGroup=g;renamedGroup=g;renamePresented=true};Button("削除・地点はメインフォルダへ",role:.destructive){confirmGroup=g;groupDeletePresented=true} } label:{Image(systemName:"ellipsis.circle")}
                         }
                     }
                     if !groups.isEmpty {
@@ -57,7 +64,7 @@ struct MapLibraryView: View {
                     ForEach(gps.library.features){f in HStack {
                         Button(f.name){featureDraft=f};Spacer()
                         Toggle("表示",isOn:Binding(get:{f.visible},set:{value in var l=gps.library;if let i=l.features.firstIndex(where:{$0.id==f.id}){l.features[i].visible=value};commit(gps.waypoints,l)})).labelsHidden()
-                        Button(role:.destructive){confirmFeature=f} label:{Image(systemName:"trash")}
+                        Button(role:.destructive){confirmFeature=f;featureDeletePresented=true} label:{Image(systemName:"trash")}
                     } }
                 }
                 Section("地点を選択（出力・所属変更用）") {
@@ -76,22 +83,22 @@ struct MapLibraryView: View {
                 .toolbar { ToolbarItem(placement:.confirmationAction){Button("閉じる"){dismiss()}} }
                 .sheet(item:$featureDraft){f in MapFeatureEditor(feature:f,waypoints:gps.waypoints,groups:groups){updated in var l=gps.library;l.features.removeAll{$0.id==updated.id};l.features.append(updated);commit(gps.waypoints,l)} }
                 .alert("処理できませんでした",isPresented:$showingError){Button("OK",role:.cancel){}}message:{Text(error)}
-                .alert("グループ名",isPresented:Binding(get:{renameGroup != nil},set:{if !$0{renameGroup=nil}})) {
+                .alert("グループ名",isPresented:$renamePresented) {
                     TextField("名前",text:$renamedGroup)
                     Button("保存"){guard let old=renameGroup else{return};let n=renamedGroup.trimmingCharacters(in:.whitespacesAndNewlines);guard !n.isEmpty else{return};var l=gps.library;l.groups=Array(Set(groups.filter{$0 != old}+[n])).sorted();l.hiddenGroups=l.hiddenGroups.map{$0==old ? n : $0};l.features=l.features.map{f in var f=f;if f.group==old{f.group=n};return f};commit(gps.waypoints.map{w in var w=w;if w.group==old{w.group=n};return w},l);renameGroup=nil}
                     Button("キャンセル",role:.cancel){renameGroup=nil}
                 }
-                .confirmationDialog("グループを削除しますか？地点と図形はメインフォルダへ移します。",isPresented:Binding(get:{confirmGroup != nil},set:{if !$0{confirmGroup=nil}}),titleVisibility:.visible){Button("グループを削除",role:.destructive){guard let g=confirmGroup else{return};var l=gps.library;l.groups=groups.filter{$0 != g};l.hiddenGroups.removeAll{$0==g};l.features=l.features.map{f in var f=f;if f.group==g{f.group=""};return f};commit(gps.waypoints.map{w in var w=w;if w.group==g{w.group="メインフォルダ"};return w},l);confirmGroup=nil}}
-                .confirmationDialog("図形を削除しますか？",isPresented:Binding(get:{confirmFeature != nil},set:{if !$0{confirmFeature=nil}}),titleVisibility:.visible){Button("削除",role:.destructive){var l=gps.library;l.features.removeAll{$0.id==confirmFeature?.id};commit(gps.waypoints,l);confirmFeature=nil}}
+                .confirmationDialog("グループを削除しますか？地点と図形はメインフォルダへ移します。",isPresented:$groupDeletePresented,titleVisibility:.visible){Button("グループを削除",role:.destructive){guard let g=confirmGroup else{return};var l=gps.library;l.groups=groups.filter{$0 != g};l.hiddenGroups.removeAll{$0==g};l.features=l.features.map{f in var f=f;if f.group==g{f.group=""};return f};commit(gps.waypoints.map{w in var w=w;if w.group==g{w.group="メインフォルダ"};return w},l);confirmGroup=nil}}
+                .confirmationDialog("図形を削除しますか？",isPresented:$featureDeletePresented,titleVisibility:.visible){Button("削除",role:.destructive){var l=gps.library;l.features.removeAll{$0.id==confirmFeature?.id};commit(gps.waypoints,l);confirmFeature=nil}}
         }.preferredColorScheme(.dark).tint(.orange)
     }
     private func output(_ format:String) {
-        var items = gps.waypoints.filter{scope=="all" || (scope=="group" ? ($0.group ?? "")==exportGroup : selected.contains($0.id))}
-        let ids=Set(items.map(\.id))
-        let features = format=="json" ? [] : gps.library.features.filter{f in scope=="all" || (scope=="group" ? f.group==exportGroup : !f.waypointIDs.isEmpty && Set(f.waypointIDs).isSubset(of:ids))}
-        let needed=Set(features.flatMap(\.waypointIDs));items += gps.waypoints.filter{needed.contains($0.id) && !ids.contains($0.id)}
-        guard !items.isEmpty || !features.isEmpty else { error="出力する地点・図形を選んでください";showingError=true;return }
-        export(items,features,format)
+        let exportScope: MapExportSelection.Scope = scope == "group" ? .group : (scope == "selected" ? .selected : .all)
+        let selection = MapExportSelection.select(gps.waypoints.map(\.archiveEntry), features: gps.library.features,
+            scope: exportScope, folder: exportGroup, selected: Set(selected), pointsOnly: format == "json")
+        let chosen = Set(selection.entries.map(\.id))
+        guard !chosen.isEmpty || !selection.features.isEmpty else { error="出力する地点・図形を選んでください";showingError=true;return }
+        export(gps.waypoints.filter { chosen.contains($0.id) }, selection.features, format)
     }
 }
 

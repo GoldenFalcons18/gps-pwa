@@ -74,24 +74,14 @@ class MapLibraryDialog(private val context: Context, private val points: () -> L
         var destination = groups().firstOrNull().orEmpty()
         val selectedIds = mutableSetOf<String>()
         fun output(format: String) {
-            val all = points()
-            val picked = when (scope) {
-                "グループ" -> all.filter { it.group == exportGroup }
-                "選択した地点" -> all.filter { it.id in selectedIds }
-                else -> all
+            val exportScope = when (scope) {
+                "グループ" -> MapExportSelection.Scope.GROUP
+                "選択した地点" -> MapExportSelection.Scope.SELECTED
+                else -> MapExportSelection.Scope.ALL
             }
-            val features = state().features.filter { feature ->
-                when (scope) {
-                    "グループ" -> feature.group == exportGroup
-                    "選択した地点" -> feature.waypointIds.isNotEmpty() && selectedIds.containsAll(feature.waypointIds)
-                    else -> true
-                }
-            }
-            val included = if (format == "json") picked else {
-                val vertices = features.flatMap { it.waypointIds }.toSet()
-                (picked + all.filter { it.id in vertices }).distinctBy { it.id }
-            }
-            export(included, if (format == "json") emptyList() else features, format)
+            val result = MapExportSelection.select(points(), state().features, exportScope, exportGroup,
+                selectedIds, pointsOnly = format == "json")
+            export(result.waypoints, result.features, format)
         }
         section("インポート") {
             textButton("KMZ / KML / JSONを取り込む") { dialog.dismiss(); importFile() }
@@ -106,12 +96,12 @@ class MapLibraryDialog(private val context: Context, private val points: () -> L
                 val options = listOf("全件", "グループ", "選択した地点")
                 menu("対象", options.map { option ->
                     option to {
-                        val names = (listOf("") + groups()).distinct()
+                        val names = (listOf(MapExportSelection.MAIN_FOLDER) + groups().map(MapExportSelection::folderName)).distinct()
                         if (option != "グループ") { scope = option; scopeButton.text = "対象：$scope  ⌄" }
                         else menu("グループ", names.map { g ->
-                            g.ifEmpty { "メインフォルダ" } to {
+                            g to {
                                 scope = option; exportGroup = g
-                                scopeButton.text = "対象：${g.ifEmpty { "メインフォルダ" }}  ⌄"
+                                scopeButton.text = "対象：$g  ⌄"
                             }
                         })
                     }

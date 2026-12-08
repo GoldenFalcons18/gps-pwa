@@ -1184,8 +1184,7 @@ struct ContentView: View {
             defer { if access { url.stopAccessingSecurityScopedResource() } }
             let handle = try FileHandle(forReadingFrom: url); defer { try? handle.close() }
             let data = try handle.read(upToCount: KmlArchive.maxBytes + 1) ?? Data()
-            let archive: KmlArchive.Import
-            if String(decoding:data.prefix(40),as:UTF8.self).trimmingCharacters(in:.whitespacesAndNewlines).hasPrefix("{") { archive = .init(waypoints:try WaypointArchive.decode(data)) } else { archive = try KmlArchive.decode(data) }
+            let archive = try KmlArchive.decodeTransfer(data)
             let entries = archive.waypoints
             let preview = try WaypointArchive.merge(existing: gps.waypoints.map(\.archiveEntry), incoming: entries)
             pendingWaypointImport = archive

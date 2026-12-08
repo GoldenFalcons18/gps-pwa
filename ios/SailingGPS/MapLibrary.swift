@@ -42,6 +42,39 @@ struct MapLibrary: Codable, Equatable {
 }
 
 
+enum MapExportSelection {
+    static let mainFolder = "メインフォルダ"
+    enum Scope { case all, group, selected }
+
+    static func folderName(_ group: String?) -> String {
+        let name = (group ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? mainFolder : name
+    }
+
+    static func select(_ entries: [WaypointArchive.Entry], features: [MapFeature],
+                       scope: Scope, folder: String, selected: Set<UUID>, pointsOnly: Bool)
+        -> (entries: [WaypointArchive.Entry], features: [MapFeature]) {
+        let picked = entries.filter { entry in
+            switch scope {
+            case .all: return true
+            case .group: return folderName(entry.group) == folderName(folder)
+            case .selected: return selected.contains(entry.id)
+            }
+        }
+        let knownSelected = Set(picked.map(\.id))
+        let shapes = pointsOnly ? [] : features.filter { feature in
+            switch scope {
+            case .all: return true
+            case .group: return folderName(feature.group) == folderName(folder)
+            case .selected: return !feature.waypointIDs.isEmpty && Set(feature.waypointIDs).isSubset(of: knownSelected)
+            }
+        }
+        let needed = Set(shapes.flatMap(\.waypointIDs))
+        return (picked + entries.filter { needed.contains($0.id) && !knownSelected.contains($0.id) }, shapes)
+    }
+}
+
+
 /// One rule shared by the displayed default and current-position saves.
 enum DefaultWaypointFolder {
     static func resolve(requested:String?,folders:[String],waypointFolders:[String])->String {

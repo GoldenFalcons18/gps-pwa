@@ -120,8 +120,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private lateinit var updateChecker: GitHubUpdateChecker
 
     private val exportWaypointsDocument = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val prepared = pendingExport
+        pendingExport = null
         if (uri != null) runCatching {
-            val data = pendingExport ?: WaypointArchive.encode(waypoints)
+            val data = requireNotNull(prepared) { "出力対象を選び直してください" }
             contentResolver.openOutputStream(uri, "wt")?.use { it.write(data) } ?: error("保存先を開けません")
             debug("Waypoints exported count=${waypoints.size}")
             Toast.makeText(this, "ウェイポイントを保存しました", Toast.LENGTH_LONG).show()
@@ -136,7 +138,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                         require(bytes.size() + count <= KmlArchive.MAX_BYTES) { "32MBを超えています" }; bytes.write(buffer, 0, count) }
                     bytes.toByteArray()
                 } ?: error("ファイルを開けません")
-                if(data.toString(Charsets.UTF_8).trimStart().startsWith("{")) KmlArchive.Import(WaypointArchive.decode(data),emptyList()) else KmlArchive.decode(data)
+                KmlArchive.decodeTransfer(data)
             }
             runOnUiThread { if (!isFinishing && !isDestroyed) result.onSuccess(::confirmWaypointImport).onFailure(::transferError) }
         }.start()

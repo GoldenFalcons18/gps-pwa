@@ -26,6 +26,30 @@ class KmlArchiveTest {
         }
         val library=MapLibrary(listOf("Group A"),setOf("Group A"),features);assertEquals(library,MapLibrary.from(library.json().toString()))
     }
+    @Test fun scopedExportAndContentBasedImport() {
+        val main = Waypoint(name="main", lat=0.01, lon=0.01, group="メインフォルダ")
+        val legacy = Waypoint(name="legacy", lat=0.02, lon=0.02, group="")
+        val vertex = Waypoint(name="vertex", lat=0.03, lon=0.03, group="Other")
+        val excluded = Waypoint(name="excluded", lat=0.04, lon=0.04, group="Other")
+        val points = listOf(main, legacy, vertex, excluded)
+        val line = MapFeature(name="linked", kind="line", waypointIds=listOf(main.id, vertex.id), group="")
+        val layers = listOf(line, MapFeature(name="unrelated", kind="circle", waypointIds=listOf(excluded.id), group="Other"))
+        val group = MapExportSelection.select(points, layers, MapExportSelection.Scope.GROUP, "メインフォルダ", emptySet(), false)
+        assertEquals(listOf(main.id, legacy.id, vertex.id), group.waypoints.map { it.id })
+        assertEquals(listOf(line.id), group.features.map { it.id })
+        for (zip in listOf(false, true)) {
+            val imported = KmlArchive.decodeTransfer(KmlArchive.encode(group.waypoints, group.features, zip))
+            assertEquals(group.waypoints.map { it.id }.toSet(), imported.waypoints.map { it.id }.toSet())
+            assertEquals(group.features.map { it.id }, imported.features.map { it.id })
+        }
+        val json = MapExportSelection.select(points, layers, MapExportSelection.Scope.GROUP, "", emptySet(), true)
+        val padded = ("\uFEFF" + " ".repeat(96)).toByteArray(Charsets.UTF_8) + WaypointArchive.encode(json.waypoints)
+        val imported = KmlArchive.decodeTransfer(padded)
+        assertEquals(listOf(main.id, legacy.id), imported.waypoints.map { it.id })
+        assertTrue(imported.features.isEmpty())
+        assertTrue(MapExportSelection.select(points, layers, MapExportSelection.Scope.SELECTED, "", setOf(main.id), false).features.isEmpty())
+    }
+
     @Test fun rejectsInvalidXmlAndCoordinates() {
         for(bad in listOf(source.replace("10,20,0","10,200,0"),"<!DOCTYPE kml [<!ENTITY x SYSTEM 'file:///etc/passwd'>]><kml>&x;</kml>")) { assertThrows(IllegalArgumentException::class.java){KmlArchive.decode(bad.toByteArray())} }
     }
