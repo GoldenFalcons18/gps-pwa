@@ -153,18 +153,31 @@ adb exec-out screencap -p > screenshots/Android-signal-schedule.png
 adb shell input keyevent 4
 sleep 1
 adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/before-native-schedule.xml
+BOOK_BEFORE=$(adb logcat -d -s SailingUiBounds | grep -Fc 'ACTION label=schedule-book' || true)
 tap signal-clock
+for _ in {1..12}; do
+  BOOK_NOW=$(adb logcat -d -s SailingUiBounds | grep -Fc 'ACTION label=schedule-book' || true)
+  if (( BOOK_NOW > BOOK_BEFORE )); then break; fi
+  sleep 1
+done
+(( BOOK_NOW > BOOK_BEFORE ))
 tap schedule-book
-sleep 2
-adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/after-native-schedule.xml
+for _ in {1..8}; do
+  adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/after-native-schedule.xml
+  grep -Fq 'signalElapsedStartAt' /tmp/after-native-schedule.xml && break
+  sleep 1
+done
+adb exec-out screencap -p > screenshots/Android-signal-schedule-after.png
+DEVICE_EPOCH=$(adb shell date +%s | tr -d '\r')
+export DEVICE_EPOCH
 python3 - <<'PY'
-import time
+import os
 import xml.etree.ElementTree as ET
 def start(file):
     nodes = ET.parse(file).getroot()
     return next((int(n.get('value')) for n in nodes if n.get('name') == 'signalElapsedStartAt'), None)
 assert start('/tmp/before-native-schedule.xml') is None
 value = start('/tmp/after-native-schedule.xml')
-assert value is not None and value % 60000 == 0 and value > time.time()*1000
+assert value is not None and value % 60000 == 0 and value > int(os.environ["DEVICE_EPOCH"])*1000, value
 PY
 printf '%s\n' 'PASS Android UI: inline detailed-settings switch persisted, cancelling did not schedule, confirming scheduled an exact future minute.' > screenshots/android-settings-signal-actions.txt

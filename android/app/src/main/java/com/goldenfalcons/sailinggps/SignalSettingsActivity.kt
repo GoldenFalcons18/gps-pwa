@@ -45,16 +45,14 @@ class SignalSettingsActivity : AppCompatActivity() {
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), 0, dp(16), dp(24)) }
         scroll = ScrollView(this).apply { addView(list); isFillViewport = true }
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
-        val bars = androidx.core.view.WindowCompat.getInsetsController(window, root)
-        bars.isAppearanceLightStatusBars = false
-        bars.isAppearanceLightNavigationBars = false
+        window.statusBarColor = 0xff101012.toInt()
+        window.navigationBarColor = 0xff101012.toInt()
+        setContentView(root)
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val safe = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.displayCutout())
             view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
             insets
         }
-        setContentView(root)
         androidx.core.view.ViewCompat.requestApplyInsets(root)
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() { goBack() }

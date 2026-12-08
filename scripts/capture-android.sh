@@ -15,6 +15,8 @@ E.ElementTree(root).write('waypoints.xml',encoding='utf-8',xml_declaration=True)
 PY
 adb shell run-as "$APP" sh -c "'cat > shared_prefs/waypoints.xml'" < waypoints.xml
 mkdir -p screenshots
+# Keep crash evidence even when a screen or assertion is missing.
+trap 'rc=$?; adb logcat -d -b crash > screenshots/emulator-crash.log || true; exit "$rc"' EXIT
 adb emu geo fix 0.067 0.018
 adb shell am start -n "$APP/.MainActivity"
 sleep 5
@@ -451,11 +453,18 @@ print((x1+x2)//2,(y1+y2)//2)
 PYSIGNALUI
 )
 adb shell input tap "$SIGNAL_SETTINGS_X" "$SIGNAL_SETTINGS_Y"
-sleep 3
+for _ in {1..10}; do
+  adb logcat -d -s SignalSettingsUi > screenshots/signal-settings.log
+  grep -Fq 'Rendered page=root title=Settings rows=' screenshots/signal-settings.log && break
+  sleep 1
+done
 adb exec-out screencap -p > screenshots/Android-signal-settings.png
-adb logcat -d -s SignalSettingsUi > screenshots/signal-settings.log
-grep -q 'Rendered page=root title=Settings' screenshots/signal-settings.log
-grep -q 'Rendered page=root title=Settings rows=' screenshots/signal-settings.log
+if ! grep -Fq 'Rendered page=root title=Settings rows=' screenshots/signal-settings.log; then
+  adb logcat -d -b crash >&2 || true
+  adb shell dumpsys activity activities | grep -E 'ResumedActivity|topResumedActivity' || true
+  echo 'Signal settings did not reach the root screen.' >&2
+  exit 1
+fi
 adb logcat -d -s AndroidRuntime > screenshots/signal-runtime.log
 if grep -q 'FATAL EXCEPTION' screenshots/signal-runtime.log; then exit 1; fi
 # Match the iPhone fixtures for the screens that previously lacked Android captures.
