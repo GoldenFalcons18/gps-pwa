@@ -83,6 +83,19 @@ final class NativeParityActions: XCTestCase {
         tap(app, "再開")
         tap(app, "リセット")
         XCTAssertTrue(app.buttons["開始"].firstMatch.waitForExistence(timeout: 8))
+
+        // Let the real one-minute timer expire; no injected deadline or clock.
+        tap(app, "開始")
+        XCTAssertTrue(app.buttons["一時停止"].firstMatch.waitForExistence(timeout: 8))
+        let finished = app.staticTexts["スタート"].firstMatch
+        XCTAssertTrue(finished.waitForExistence(timeout: 75), "The timer did not reach START.")
+        XCTAssertFalse(app.buttons["0秒合わせ"].firstMatch.isEnabled)
+        let capture = XCTAttachment(screenshot: app.screenshot())
+        capture.name = "iPhone timer at START"
+        capture.lifetime = .keepAlways
+        add(capture)
+        tap(app, "リセット")
+        XCTAssertTrue(finished.waitForNonExistence(timeout: 8))
     }
 
     func testMapGroupDeleteCancelAndCommit() {

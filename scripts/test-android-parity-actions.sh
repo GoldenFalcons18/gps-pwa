@@ -211,7 +211,41 @@ assert 'startTimerEndAt' not in paused and 1 <= int(paused['startTimerPausedSeco
 assert 'startTimerEndAt' in resumed and 'startTimerPausedSeconds' not in resumed, resumed
 assert 'startTimerEndAt' not in reset and 'startTimerPausedSeconds' not in reset, reset
 PY
-printf '%s\n' 'PASS Android UI: all timer presets, align, pause, resume and reset.' > screenshots/android-timer-actions.txt
+tap timer-toggle
+# Check that the actual deadline was set roughly one minute away, not a synthetic finished state.
+sleep 1
+adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/native-timer-finishing.xml
+export ANDROID_TIMER_NOW=$(adb shell date +%s | tr -d '\r')
+python3 - <<'PYTIMER'
+import os, xml.etree.ElementTree as ET
+root = ET.parse('/tmp/native-timer-finishing.xml').getroot()
+deadline = next(int(n.get('value')) for n in root if n.get('name') == 'startTimerEndAt')
+assert 48000 <= deadline - 1000 * int(os.environ["ANDROID_TIMER_NOW"]) <= 61000, deadline
+PYTIMER
+timer_shows_start() {
+  python3 - <<'PYTIMERUI'
+import sys, xml.etree.ElementTree as ET
+try:
+    nodes = ET.parse('/tmp/android-timer-finished.xml').iter('node')
+    seen = any(n.get('text') == 'START!' and
+               n.get('resource-id') == 'com.goldenfalcons.sailinggps:id/tvStartCountdown' for n in nodes)
+except ET.ParseError:
+    seen = False
+sys.exit(0 if seen else 1)
+PYTIMERUI
+}
+sleep 56
+for _ in {1..8}; do
+  adb shell rm -f /sdcard/timer-finished.xml
+  adb shell uiautomator dump /sdcard/timer-finished.xml >/dev/null || true
+  adb exec-out cat /sdcard/timer-finished.xml > /tmp/android-timer-finished.xml || true
+  if timer_shows_start; then break; fi
+  sleep 2
+done
+timer_shows_start || { echo 'The timer did not reach START!' >&2; exit 1; }
+adb exec-out screencap -p > screenshots/Android-timer-finished.png
+tap timer-reset
+printf '%s\n' 'PASS Android UI: all timer presets, align, pause, resume, actual countdown to START!, and reset.' > screenshots/android-timer-actions.txt
 
 # Confirm the group action returns to the same library screen, preserving shapes on deletion.
 tap_map_control() {
