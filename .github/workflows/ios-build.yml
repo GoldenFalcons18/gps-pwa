@@ -152,7 +152,24 @@ jobs:
           sleep 3
           xcrun simctl io "$DEVICE" screenshot screenshots/iPhone-library-overlays.png
           xcrun simctl terminate "$DEVICE" com.goldenfalcons.sailinggps || true
-          xcrun simctl launch "$DEVICE" com.goldenfalcons.sailinggps -displayMode 1 -mapProvider openfreemap --preview-library-overlays
+          # Give the line a clear stretch below the pins so the visual check can distinguish it.
+          python3 - "$CONTAINER/Documents/map-library-v2.json" <<'PYTHON'
+          import json, sys
+          from pathlib import Path
+          f = Path(sys.argv[1])
+          fixture = json.loads(f.read_text())
+          origin = fixture["waypoints"][0]
+          latitude, longitude = origin["latitude"], origin["longitude"]
+          line = next(shape for shape in fixture["library"]["features"] if shape["kind"] == "line")
+          line["waypointIDs"] = []
+          line["coordinates"] = [
+              {"latitude": latitude - 2.3/1000, "longitude": longitude - 2.5/1000},
+              {"latitude": latitude - 3.0/1000, "longitude": longitude + 0.2/1000},
+              {"latitude": latitude - 2.1/1000, "longitude": longitude + 3.5/1000},
+          ]
+          f.write_text(json.dumps(fixture))
+          PYTHON
+          xcrun simctl launch "$DEVICE" com.goldenfalcons.sailinggps -displayMode 1 -mapProvider openfreemap
           sleep 5
           xcrun simctl io "$DEVICE" screenshot screenshots/iPhone-library-overlays-openfreemap.png
           xcrun simctl terminate "$DEVICE" com.goldenfalcons.sailinggps || true
