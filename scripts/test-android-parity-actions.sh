@@ -212,3 +212,80 @@ assert 'startTimerEndAt' in resumed and 'startTimerPausedSeconds' not in resumed
 assert 'startTimerEndAt' not in reset and 'startTimerPausedSeconds' not in reset, reset
 PY
 printf '%s\n' 'PASS Android UI: all timer presets, align, pause, resume and reset.' > screenshots/android-timer-actions.txt
+
+# Confirm the group action returns to the same library screen, preserving shapes on deletion.
+tap_map_control() {
+  local value=$1 mode=${2:-tap} coords scroll
+  for attempt in {1..6}; do
+    adb shell rm -f /sdcard/map-parity-ui.xml
+    adb shell uiautomator dump /sdcard/map-parity-ui.xml >/dev/null || true
+    adb exec-out cat /sdcard/map-parity-ui.xml > /tmp/android-map-parity-ui.xml || true
+    coords=$(python3 - "$value" <<'PYTAPMAP'
+import re, sys, xml.etree.ElementTree as ET
+try:
+    root = ET.parse('/tmp/android-map-parity-ui.xml')
+except ET.ParseError:
+    sys.exit()
+for node in root.iter('node'):
+    if sys.argv[1] not in (node.get('text'), node.get('content-desc')):
+        continue
+    left, top, right, bottom = map(int, re.findall(r'\d+', node.attrib['bounds']))
+    if right > left and bottom > top:
+        print((left+right)//2, (top+bottom)//2)
+        break
+PYTAPMAP
+)
+    if [[ -n $coords ]]; then
+      if [[ $mode == tap ]]; then adb shell input tap $coords; fi
+      return
+    fi
+    if [[ $value == 'デモ海域 の操作' ]]; then
+      scroll=$(python3 - <<'PYMAPSCROLL'
+import re, xml.etree.ElementTree as ET
+try:
+    root = ET.parse('/tmp/android-map-parity-ui.xml')
+except ET.ParseError:
+    raise SystemExit
+for node in root.iter('node'):
+    if node.get('scrollable') == 'true':
+        l, t, r, b = map(int, re.findall(r'\d+', node.attrib['bounds']))
+        x = (l+r)//2
+        print(x, t + 3*(b-t)//4, x, t + (b-t)//4)
+        break
+PYMAPSCROLL
+)
+      if [[ -n $scroll ]]; then adb shell input swipe $scroll 350; fi
+    fi
+    sleep 1
+  done
+  echo "Map library control not found: $value" >&2
+  return 1
+}
+adb shell am force-stop "$APP"
+adb shell am start -W -n "$APP/.MainActivity" --ez previewLibrary true >/dev/null
+adb exec-out run-as "$APP" cat shared_prefs/waypoints.xml > /tmp/android-map-group-before.xml
+tap_map_control 'デモ海域 の操作'
+tap_map_control '削除・地点はメインフォルダへ'
+tap_map_control 'キャンセル'
+adb exec-out run-as "$APP" cat shared_prefs/waypoints.xml > /tmp/android-map-group-cancel.xml
+tap_map_control 'デモ海域 の操作'
+tap_map_control '削除・地点はメインフォルダへ'
+tap_map_control 'グループを削除'
+# The main library's close button must be visible, rather than the old standalone group list.
+tap_map_control '地点・グループ・エリア' check
+tap_map_control '閉じる'
+adb exec-out run-as "$APP" cat shared_prefs/waypoints.xml > /tmp/android-map-group-deleted.xml
+python3 - <<'PYGROUP'
+import json, xml.etree.ElementTree as ET
+def read(suffix):
+    return {node.get('name'): node.text for node in ET.parse('/tmp/android-map-group-'+suffix+'.xml').getroot()}
+before, cancelled, deleted = (read(x) for x in ('before', 'cancel', 'deleted'))
+assert before == cancelled
+assert before.get('activeId') == deleted.get('activeId')
+assert {p['id'] for p in json.loads(before['items'])} == {p['id'] for p in json.loads(deleted['items'])}
+old, new = (json.loads(x['library']) for x in (before, deleted))
+assert 'デモ海域' in old['groups'] and 'デモ海域' not in new['groups']
+assert len(old['features']) == len(new['features']) == 3
+assert [{**f, 'group': ''} for f in old['features']] == new['features']
+PYGROUP
+printf '%s\n' 'PASS Android UI: cancelling a group deletion preserves state; confirmation keeps all points, shapes and the selected target.' > screenshots/android-map-group-actions.txt

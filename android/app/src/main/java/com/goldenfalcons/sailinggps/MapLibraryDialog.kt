@@ -10,7 +10,8 @@ class MapLibraryDialog(private val context: Context, private val points: () -> L
     private val export: (List<Waypoint>, List<MapFeature>, String) -> Unit, private val importFile: () -> Unit) {
     private fun menu(title: String, actions: List<Pair<String,()->Unit>>) { AlertDialog.Builder(context).setTitle(title).setItems(actions.map{it.first}.toTypedArray()){_,i->actions[i].second()}.setNegativeButton("閉じる",null).show() }
     private fun groups() = (state().groups+points().map{it.group}+state().features.map{it.group}).filter{it.isNotBlank()}.distinct().sorted()
-    fun show() {
+    fun show() = show(emptySet(), "全件", "", "")
+    private fun show(selection: Set<String>, initialScope: String, initialExportGroup: String, initialDestination: String) {
         if (BuildConfig.DEBUG && (context as? android.app.Activity)?.intent?.getBooleanExtra("previewCircleEditor", false) == true) {
             editFeature(points().firstOrNull()?.let { MapFeature(name = it.name, kind = "circle", waypointIds = listOf(it.id)) }, "circle")
             return
@@ -69,10 +70,14 @@ class MapLibraryDialog(private val context: Context, private val points: () -> L
                 for ((title, action) in items) addView(button(title, action), LinearLayout.LayoutParams(0, -2, 1f))
             }, LinearLayout.LayoutParams(-1, -2))
         }
-        var scope = "全件"
-        var exportGroup = ""
-        var destination = groups().firstOrNull().orEmpty()
-        val selectedIds = mutableSetOf<String>()
+        var scope = initialScope
+        var exportGroup = initialExportGroup
+        var destination = initialDestination.takeIf { it in groups() } ?: groups().firstOrNull().orEmpty()
+        val selectedIds = selection.intersect(points().map { it.id }.toSet()).toMutableSet()
+        fun refresh() {
+            dialog.dismiss()
+            show(selectedIds, scope, exportGroup, destination)
+        }
         fun output(format: String) {
             val exportScope = when (scope) {
                 "グループ" -> MapExportSelection.Scope.GROUP
@@ -90,7 +95,7 @@ class MapLibraryDialog(private val context: Context, private val points: () -> L
             })
         }
         section("エクスポート") {
-            val scopeButton = button("対象：全件  ⌄") {}
+            val scopeButton = button("対象：${if (scope == "グループ") exportGroup else scope}  ⌄") {}
             scopeButton.gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
             scopeButton.setOnClickListener {
                 val options = listOf("全件", "グループ", "選択した地点")
@@ -110,6 +115,7 @@ class MapLibraryDialog(private val context: Context, private val points: () -> L
             addView(scopeButton)
             actions("KMZ" to { output("kmz") }, "KML" to { output("kml") }, "JSON・地点のみ" to { output("json") })
         }
+        var updateMoveButton: () -> Unit = {}
         section("グループ") {
             val groupName = EditText(context).apply {
                 hint = "新しいグループ名"; textSize = 16f; setSingleLine(); setTextColor(white); setHintTextColor(muted)
@@ -120,7 +126,7 @@ class MapLibraryDialog(private val context: Context, private val points: () -> L
                     val name = groupName.text.toString().trim()
                     if (name.isNotEmpty()) {
                         save(points(), state().copy(groups = (state().groups + name).distinct()))
-                        dialog.dismiss(); show()
+                        refresh()
                     }
                 })
             })
@@ -134,29 +140,36 @@ class MapLibraryDialog(private val context: Context, private val points: () -> L
                         save(points(), state().copy(hiddenGroups = if (shown) hidden - g else hidden + g))
                     }
                 }, LinearLayout.LayoutParams(0, -2, 1f))
-                addView(button("⋯") { dialog.dismiss(); groupActions(g) }.apply { contentDescription = "$g の操作" })
+                addView(button("⋯") { groupActions(g, ::refresh) }.apply { contentDescription = "$g の操作" })
             })
             val destinationButton = button("選択した地点の移動先：${destination.ifEmpty { "—" }}") {}
             destinationButton.setOnClickListener {
                 menu("選択した地点の移動先", groups().map { g -> g to {
-                    destination = g; destinationButton.text = "選択した地点の移動先：$g"
+                    destination = g; destinationButton.text = "選択した地点の移動先：$g"; updateMoveButton()
                 } })
             }
             addView(destinationButton)
-            textButton("選択した地点を移動") {
-                if (destination.isNotEmpty() && selectedIds.isNotEmpty()) {
+            val moveButton = button("") {
+                if (destination in groups() && selectedIds.isNotEmpty()) {
                     save(points().map { if (it.id in selectedIds) it.copy(group = destination) else it }, state())
-                    dialog.dismiss(); show()
+                    refresh()
                 }
+            }.apply { gravity = android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.START }
+            addView(moveButton, LinearLayout.LayoutParams(-1, -2))
+            updateMoveButton = {
+                moveButton.text = "選択した${selectedIds.size}地点を移動"
+                moveButton.isEnabled = destination in groups() && selectedIds.isNotEmpty()
+                moveButton.alpha = if (moveButton.isEnabled) 1f else 0.5f
             }
+            updateMoveButton()
         }
         section("エリア・直線") {
-            actions("円" to { dialog.dismiss(); editFeature(null, "circle") },
-                "囲み" to { dialog.dismiss(); editFeature(null, "area") },
-                "直線" to { dialog.dismiss(); editFeature(null, "line") })
+            actions("円" to { editFeature(null, "circle", ::refresh) },
+                "囲み" to { editFeature(null, "area", ::refresh) },
+                "直線" to { editFeature(null, "line", ::refresh) })
             for (feature in state().features) addView(LinearLayout(context).apply {
                 gravity = android.view.Gravity.CENTER_VERTICAL
-                addView(button(feature.name) { dialog.dismiss(); editFeature(feature, feature.kind) },
+                addView(button(feature.name) { editFeature(feature, feature.kind, ::refresh) },
                     LinearLayout.LayoutParams(0, -2, 1f))
                 addView(androidx.appcompat.widget.SwitchCompat(context).apply {
                     contentDescription = "${feature.name}を表示"; isChecked = feature.visible
@@ -168,16 +181,18 @@ class MapLibraryDialog(private val context: Context, private val points: () -> L
                     AlertDialog.Builder(context).setTitle("${feature.name}を削除しますか？")
                         .setPositiveButton("削除") { _, _ ->
                             save(points(), state().copy(features = state().features.filterNot { it.id == feature.id }))
-                            dialog.dismiss(); show()
+                            refresh()
                         }.setNegativeButton("キャンセル", null).show()
                 })
             })
         }
         section("地点を選択（出力・所属変更用）") {
             for (waypoint in points()) addView(androidx.appcompat.widget.AppCompatCheckBox(context).apply {
-                text = "${waypoint.name}   ${waypoint.group}"; setTextColor(white); minHeight = dp(44)
+                text = "${waypoint.name}   ${MapExportSelection.folderName(waypoint.group)}"; setTextColor(white); minHeight = dp(44)
+                isChecked = waypoint.id in selectedIds
                 setOnCheckedChangeListener { _, checked ->
                     if (checked) selectedIds.add(waypoint.id) else selectedIds.remove(waypoint.id)
+                    updateMoveButton()
                 }
             })
         }
@@ -201,31 +216,37 @@ class MapLibraryDialog(private val context: Context, private val points: () -> L
             androidx.core.view.WindowInsetsControllerCompat(this, decorView).isAppearanceLightStatusBars = false
         }
     }
-    private fun selected(title: String, source: List<Waypoint> = points(), done: (List<Waypoint>)->Unit) {
-        val all=source;val order=mutableListOf<Int>()
-        AlertDialog.Builder(context).setTitle(title + "（選択順に結ぶ）")
-            .setMultiChoiceItems(all.map{"${it.name} [${it.group.ifEmpty{"メインフォルダ"}}]"}.toTypedArray(),BooleanArray(all.size)){_,i,checked->if(checked)order.add(i) else order.remove(i)}
-            .setPositiveButton("選択完了"){_,_->done(order.map{all[it]})}.setNegativeButton("キャンセル",null).show()
-    }
     private fun textInput(title: String, initial: String="", done:(String)->Unit) {
         val input=EditText(context).apply{setText(initial);setSingleLine(true)}
         val d=AlertDialog.Builder(context).setTitle(title).setView(input).setPositiveButton("保存",null).setNegativeButton("キャンセル",null).create()
         d.setOnShowListener { d.getButton(-1).setOnClickListener { val name=input.text.toString().trim();if(name.isBlank())input.error="入力してください" else {done(name);d.dismiss()} } };d.show()
     }
-    private fun groupList(): Unit = menu("グループ",listOf("＋ 新規グループ" to { textInput("グループ名"){g->save(points(),state().copy(groups=(state().groups+g).distinct()));groupList()} },"地点の所属を変更" to { selected("移動する地点"){selected->
-        val ids=selected.map{it.id}.toSet()
-        val destinations=groups()
-        if(destinations.isEmpty()) Toast.makeText(context,"移動先グループがありません。先にグループを作成してください。",Toast.LENGTH_LONG).show()
-        else menu("移動先",destinations.map{g->g to {save(points().map{if(it.id in ids)it.copy(group=g) else it},state());groupList()}})
-    } })+groups().map{g->"${if(g in state().hiddenGroups)"非表示" else "表示"} · $g (${points().count{it.group==g}})" to { groupActions(g) }})
-    private fun groupActions(g: String): Unit =menu(g,listOf(
-        "表示 / 非表示" to {val hidden=state().hiddenGroups.toMutableSet();if(!hidden.add(g))hidden.remove(g);save(points(),state().copy(hiddenGroups=hidden));groupList()},
-        "名前を変更" to {textInput("グループ名",g){n->save(points().map{if(it.group==g)it.copy(group=n)else it},state().copy(groups=(groups().filter{it!=g}+n).distinct(),hiddenGroups=state().hiddenGroups.map{if(it==g)n else it}.toSet(),features=state().features.map{if(it.group==g)it.copy(group=n)else it}));groupList()}},
-        "グループを削除（地点は未分類へ）" to {AlertDialog.Builder(context).setTitle("グループを削除しますか？").setMessage("地点と図形は残して未分類に移します。").setPositiveButton("削除"){_,_->save(points().map{if(it.group==g)it.copy(group="メインフォルダ")else it},state().copy(groups=groups().filter{it!=g},hiddenGroups=state().hiddenGroups-g,features=state().features.map{if(it.group==g)it.copy(group="メインフォルダ")else it}));groupList()}.setNegativeButton("キャンセル",null).show()}))
-    private fun featureList(): Unit = menu("エリア・直線",state().features.map{f->"${if(f.visible)"表示" else "非表示"} · ${f.name}" to {menu(f.name,listOf(
-        "編集" to {editFeature(f,f.kind)},"表示 / 非表示" to {save(points(),state().copy(features=state().features.map{if(it.id==f.id)it.copy(visible=!it.visible)else it}));featureList()},
-        "削除" to {AlertDialog.Builder(context).setTitle("${f.name}を削除しますか？").setPositiveButton("削除"){_,_->save(points(),state().copy(features=state().features.filter{it.id!=f.id}));featureList()}.setNegativeButton("キャンセル",null).show()}))}})
-    private fun editFeature(original: MapFeature?, kind: String) {
+    private fun groupActions(g: String, refresh: () -> Unit) = menu(g, listOf(
+        "名前を変更" to {
+            textInput("グループ名", g) { name ->
+                val library = state()
+                save(points().map { if (it.group == g) it.copy(group = name) else it }, library.copy(
+                    groups = (groups().filterNot { it == g } + name).distinct(),
+                    hiddenGroups = library.hiddenGroups.map { if (it == g) name else it }.toSet(),
+                    features = library.features.map { if (it.group == g) it.copy(group = name) else it }))
+                refresh()
+            }
+        },
+        "削除・地点はメインフォルダへ" to {
+            AlertDialog.Builder(context).setTitle("グループを削除しますか？")
+                .setMessage("地点と図形はメインフォルダへ移します。")
+                .setNegativeButton("キャンセル", null)
+                .setPositiveButton("グループを削除") { _, _ ->
+                    val library = state()
+                    save(points().map { if (it.group == g) it.copy(group = MapExportSelection.MAIN_FOLDER) else it },
+                        library.copy(groups = groups().filterNot { it == g },
+                            hiddenGroups = library.hiddenGroups - g,
+                            features = library.features.map { if (it.group == g) it.copy(group = "") else it }))
+                    refresh()
+                }.show()
+        }
+    ))
+    private fun editFeature(original: MapFeature?, kind: String, onSaved: () -> Unit = {}) {
         val title = when (kind) { "circle" -> "円エリア"; "area" -> "囲みエリア"; else -> "地点間の直線" }
         val dialog = androidx.appcompat.app.AppCompatDialog(context)
         val orange = 0xffff9f0a.toInt()
@@ -461,6 +482,7 @@ class MapLibraryDialog(private val context: Context, private val points: () -> L
                         else saved + feature
                     save(points(), state().copy(features = next))
                     dialog.dismiss()
+                    onSaved()
                 }.onFailure { error.text = it.message ?: "地点数・半径・名前を確認してください。" }
             })
         }

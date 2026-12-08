@@ -25,3 +25,8 @@ The repository's CI runs production model tests and captures emulator/simulator 
 - Blank legacy folders and the named main folder represent one export choice. A group KML/KMZ export includes its shapes and any referenced vertices. JSON exports only the selected points. An Android Save picker returned after its selection is lost must not fall back to exporting all saved points.
 - Both import entry points accept UTF-8 JSON with a byte-order mark and leading blank space, and choose KML/KMZ from file content. The round-trip tests check IDs, the group selection, and which geometry/vertices are included.
 - Still verify the actual native pickers with a fixture on each platform: cancel leaves the current target and library untouched; confirmed import adds only new points, reimport skips duplicates, and Save/Share receives the chosen scope. The native sheet appearance is an OS difference, not a substitute for testing the outcome.
+
+### Map library navigation
+- Opening group actions or a shape editor must not close the parent library. Cancel returns without changing any points, shapes or selected target. Deleting a group keeps the former members in the main folder.
+- The Android emulator scenario cancels and then confirms removal of a synthetic group; it checks that the library remains visible and that stored waypoint/shape IDs and the selected target survive. This does not cover every group or shape action.
+- Compare visible circles, areas and lines with both iPhone providers. The iPhone OpenFreeMap renderer still needs the same saved-shape overlay as Apple Maps and Android.
