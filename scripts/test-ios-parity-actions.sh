@@ -45,12 +45,24 @@ assert not (container/"Documents/active-track.txt").exists()
 out=Path("parity-action-evidence")
 import json
 archives=sorted((container/"tmp").glob("SailingGPS-waypoints-*.json"))
-assert len(archives)==1,archives
-archive=json.loads(archives[0].read_text())
-assert archive["format"]=="sailing-gps-waypoints"
-assert [(w["name"],w["group"]) for w in archive["waypoints"]]==[("TEST A","デモ海域")],archive
+assert len(archives)==2,archives
+for source in archives:
+    archive=json.loads(source.read_text())
+    assert archive["format"]=="sailing-gps-waypoints"
+    assert [(w["name"],w["group"]) for w in archive["waypoints"]]==[("TEST A","デモ海域")],archive
 (out/"map-group-export.json").write_bytes(archives[0].read_bytes())
-(out/"map-group-export.txt").write_text("PASS iPhone: the generated share file contains only the selected group. No external destination selected.\n")
+(out/"map-group-export.txt").write_text("PASS iPhone: the generated share files contain only the selected group. No external destination selected.\n")
+# Match the system-saved copy by the exact stem generated in this disposable test app.
+sim_data=next(p/"data" for p in container.parents if p.parent.name=="Devices")
+copies=[]
+for source in archives:
+    for root in (sim_data/"Containers",sim_data/"Media"):
+        for f in root.rglob(source.name):
+            folders=f.relative_to(sim_data).parts[:-1]
+            if f!=source and not {"tmp","Caches"}.intersection(folders) and f.is_file() and f.read_bytes()==source.read_bytes():
+                copies.append(f)
+assert len(copies)>=1, "No byte-identical local Files copy of the selected-group archive"
+(out/"map-files-save.txt").write_text("PASS iPhone: the group export was saved to the simulator's local Files, byte-for-byte.\n")
 saved=json.loads((container/"Documents/map-library-v2.json").read_text())
 lib=saved["library"]
 assert "デモ海域" not in lib["groups"],lib["groups"]

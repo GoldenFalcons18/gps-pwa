@@ -122,7 +122,7 @@ final class NativeParityActions: XCTestCase {
         XCTAssertTrue(finished.waitForNonExistence(timeout: 8))
     }
 
-    func testMapExportGroupShowsShareSheet() {
+    private func openGroupJSONShare() -> (XCUIApplication, XCUIElement) {
         let app = XCUIApplication()
         app.launchArguments = ["-displayMode", "1", "--preview-library", "--preview-library-overlays",
                                "--preview-group-export", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
@@ -137,6 +137,11 @@ final class NativeParityActions: XCTestCase {
         let preview = app.descendants(matching: .any)["LP.CaptionBar.TopCaption"].firstMatch
         XCTAssertTrue(preview.waitForExistence(timeout: 35), app.debugDescription)
         XCTAssertTrue(preview.label.hasPrefix("SailingGPS-waypoints-"), preview.label)
+        return (app, preview)
+    }
+
+    func testMapExportGroupShowsShareSheet() {
+        let (app, preview) = openGroupJSONShare()
         let shareAttachment = XCTAttachment(screenshot: app.screenshot())
         shareAttachment.name = "iPhone map group JSON ready to share"
         shareAttachment.lifetime = .keepAlways
@@ -148,6 +153,53 @@ final class NativeParityActions: XCTestCase {
         XCTAssertTrue(preview.waitForNonExistence(timeout: 18))
         let library = app.buttons["map-library-import"].firstMatch
         XCTAssertTrue(library.waitForExistence(timeout: 12))
+        XCTAssertTrue(library.isHittable)
+    }
+
+    func testMapFilesSaveAndReimportDuplicate() {
+        let (app, preview) = openGroupJSONShare()
+        let filename = preview.label
+        print("Map Files fixture: \(filename)")
+        let saveAction = app.cells["Save to Files"].firstMatch
+        XCTAssertTrue(saveAction.waitForExistence(timeout: 25), app.debugDescription)
+        saveAction.tap()
+
+        // Choose an explicitly local destination; never use iCloud or a recipient.
+        let local = app.staticTexts["On My iPhone"].firstMatch
+        if !local.waitForExistence(timeout: 12) {
+            let browse = app.buttons["Browse"].firstMatch
+            if browse.isHittable { browse.tap() }
+        }
+        XCTAssertTrue(local.waitForExistence(timeout: 25), app.debugDescription)
+        local.tap()
+        let save = app.buttons["Save"].firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 25), app.debugDescription)
+        save.tap()
+
+        let library = app.buttons["map-library-import"].firstMatch
+        let returned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: library)
+        XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 30), .completed, app.debugDescription)
+        library.tap()
+        let file = app.descendants(matching: .any).matching(NSPredicate(format:
+            "label == %@ OR label == %@", filename, filename + ".json")).firstMatch
+        if !file.waitForExistence(timeout: 20) {
+            let recents = app.buttons["Recents"].firstMatch
+            if recents.isHittable { recents.tap() }
+        }
+        XCTAssertTrue(file.waitForExistence(timeout: 25), app.debugDescription)
+        file.tap()
+        let confirm = app.alerts["ウェイポイントを取り込みますか？"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 25), app.debugDescription)
+        XCTAssertTrue(confirm.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "追加 0件・重複 1件")).firstMatch.exists,
+                      confirm.debugDescription)
+        let commit = confirm.buttons["追加する"].firstMatch
+        XCTAssertTrue(commit.isHittable)
+        commit.tap()
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 20))
+        let receipt = app.alerts["ウェイポイントの入出力"].firstMatch
+        XCTAssertTrue(receipt.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(receipt.staticTexts["追加 0件・重複 1件"].exists, receipt.debugDescription)
+        receipt.buttons["OK"].firstMatch.tap()
         XCTAssertTrue(library.isHittable)
     }
 
