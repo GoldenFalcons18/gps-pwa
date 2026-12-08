@@ -1213,6 +1213,23 @@ struct ContentView: View {
             }
             #endif
             #if DEBUG
+            // Isolated simulator fixture: the archive has two points, while the
+            // import starts with only the existing point. No release code uses it.
+            let mixedExportFixture = ProcessInfo.processInfo.arguments.contains("--preview-mixed-import-export")
+            let mixedBaselineFixture = ProcessInfo.processInfo.arguments.contains("--preview-mixed-import-baseline")
+            if mixedExportFixture || mixedBaselineFixture,
+               let existing = UUID(uuidString: "00000000-0000-0000-0000-000000000101"),
+               let new = UUID(uuidString: "00000000-0000-0000-0000-000000000102") {
+                let section = "取込検証"
+                var points = gps.waypoints.filter { $0.id != existing && $0.id != new }
+                points.append(Waypoint(id: existing, name: "PARITY EXISTING", latitude: 0.017, longitude: 0.061, group: section))
+                if mixedExportFixture {
+                    points.append(Waypoint(id: new, name: "PARITY NEW", latitude: 0.018, longitude: 0.062, group: section))
+                }
+                var library = gps.library
+                if !library.groups.contains(section) { library.groups.append(section) }
+                try? gps.saveLibrary(points, library)
+            }
             if ProcessInfo.processInfo.arguments.contains("--preview-library-overlays") {
                 var items=gps.waypoints
                 if items.count<3 { items.append(Waypoint(name:"TEST C",latitude:0.016,longitude:0.068)) }

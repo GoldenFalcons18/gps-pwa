@@ -122,15 +122,15 @@ final class NativeParityActions: XCTestCase {
         XCTAssertTrue(finished.waitForNonExistence(timeout: 8))
     }
 
-    private func openGroupJSONShare() -> (XCUIApplication, XCUIElement) {
+    private func openGroupJSONShare(mixed: Bool = false) -> (XCUIApplication, XCUIElement) {
         let app = XCUIApplication()
-        app.launchArguments = ["-displayMode", "1", "--preview-library", "--preview-library-overlays",
-                               "--preview-group-export", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments = ["-displayMode", "1", "--preview-library", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments += mixed ? ["--preview-mixed-import-export"] : ["--preview-library-overlays", "--preview-group-export"]
         app.launch()
         tap(app, "map-export-scope")
         tap(app, "グループ")
         tap(app, "map-export-group")
-        tap(app, "デモ海域")
+        tap(app, mixed ? "取込検証" : "デモ海域")
         tap(app, "JSON・地点のみ")
         // iOS presents the filename without its extension in the native caption.
         // The .json file and its selected contents are checked separately on disk.
@@ -156,8 +156,8 @@ final class NativeParityActions: XCTestCase {
         XCTAssertTrue(library.isHittable)
     }
 
-    func testMapFilesSaveAndReimportDuplicate() {
-        let (app, preview) = openGroupJSONShare()
+    func testMapFilesSaveImportNewAndRejectDuplicatesAfterRestart() {
+        let (app, preview) = openGroupJSONShare(mixed: true)
         let filename = preview.label
         print("Map Files fixture: \(filename)")
         let saveAction = app.cells["Save to Files"].firstMatch
@@ -187,6 +187,22 @@ final class NativeParityActions: XCTestCase {
             XCTFail("Original library did not return: \(app.debugDescription)")
             return
         }
+        app.terminate()
+        let normalLaunch = ["-displayMode", "1", "--preview-library", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments = normalLaunch + ["--preview-mixed-import-baseline"]
+        app.launch()
+        importLocalMapFile(filename, in: app, added: 1, skipped: 1)
+
+        // No fixture flag on restart: both points must come from the saved library.
+        app.terminate()
+        app.launchArguments = normalLaunch
+        app.launch()
+        importLocalMapFile(filename, in: app, added: 0, skipped: 2)
+    }
+
+    private func importLocalMapFile(_ filename: String, in app: XCUIApplication, added: Int, skipped: Int) {
+        let library = app.buttons["map-library-import"].firstMatch
+        XCTAssertTrue(library.waitForExistence(timeout: 20), app.debugDescription)
         library.tap()
         // The simulator can save the file without indexing it in Recents. Open the
         // actual local provider (the same destination chosen above) instead.
@@ -210,9 +226,10 @@ final class NativeParityActions: XCTestCase {
             return
         }
         file.tap()
+        let expected = "追加 \(added)件・重複 \(skipped)件"
         let confirm = app.alerts["ウェイポイントを取り込みますか？"].firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: 25), app.debugDescription)
-        XCTAssertTrue(confirm.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "追加 0件・重複 1件")).firstMatch.exists,
+        XCTAssertTrue(confirm.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", expected)).firstMatch.exists,
                       confirm.debugDescription)
         let commit = confirm.buttons["追加する"].firstMatch
         XCTAssertTrue(commit.isHittable)
@@ -220,7 +237,7 @@ final class NativeParityActions: XCTestCase {
         XCTAssertTrue(confirm.waitForNonExistence(timeout: 20))
         let receipt = app.alerts["ウェイポイントの入出力"].firstMatch
         XCTAssertTrue(receipt.waitForExistence(timeout: 20), app.debugDescription)
-        XCTAssertTrue(receipt.staticTexts["追加 0件・重複 1件"].exists, receipt.debugDescription)
+        XCTAssertTrue(receipt.staticTexts[expected].exists, receipt.debugDescription)
         receipt.buttons["OK"].firstMatch.tap()
         XCTAssertTrue(receipt.waitForNonExistence(timeout: 25), app.debugDescription)
         XCTAssertTrue(library.waitForExistence(timeout: 20), app.debugDescription)

@@ -46,25 +46,44 @@ out=Path("parity-action-evidence")
 import json
 archives=sorted((container/"tmp").glob("SailingGPS-waypoints-*.json"))
 assert len(archives)==2,archives
+expected_mixed = {
+    "PARITY EXISTING": ("00000000-0000-0000-0000-000000000101", 0.017, 0.061),
+    "PARITY NEW": ("00000000-0000-0000-0000-000000000102", 0.018, 0.062),
+}
+archives_by_group={}
 for source in archives:
     archive=json.loads(source.read_text())
-    assert archive["format"]=="sailing-gps-waypoints"
-    assert [(w["name"],w["group"]) for w in archive["waypoints"]]==[("TEST A","デモ海域")],archive
-(out/"map-group-export.json").write_bytes(archives[0].read_bytes())
-(out/"map-group-export.txt").write_text("PASS iPhone: the generated share files contain only the selected group. No external destination selected.\n")
-# Match the system-saved copy by the exact stem generated in this disposable test app.
+    assert archive["format"]=="sailing-gps-waypoints",archive
+    rows=archive["waypoints"]
+    groups={w["group"] for w in rows}
+    assert len(groups)==1,archive
+    group=groups.pop()
+    assert group not in archives_by_group,archive
+    archives_by_group[group]=(source,rows)
+group_archive,group_rows=archives_by_group["デモ海域"]
+assert [w["name"] for w in group_rows]==["TEST A"],group_rows
+(out/"map-group-export.json").write_bytes(group_archive.read_bytes())
+(out/"map-group-export.txt").write_text("PASS iPhone: the generated share file contains only the selected group. No external destination selected.\n")
+source,mixed_rows=archives_by_group["取込検証"]
+def mixed_details(rows):
+    assert len(rows)==2,rows
+    return {w["name"]:(w["id"].lower(),w["latitude"],w["longitude"]) for w in rows}
+assert mixed_details(mixed_rows)==expected_mixed,mixed_rows
 sim_data=next(p/"data" for p in container.parents if p.parent.name=="Devices")
 copies=[]
-for source in archives:
-    for root in (sim_data/"Containers",sim_data/"Media"):
-        for f in root.rglob(source.name):
-            folders=f.relative_to(sim_data).parts[:-1]
-            if f!=source and not {"tmp","Caches"}.intersection(folders) and f.is_file() and f.read_bytes()==source.read_bytes():
-                copies.append(f)
-assert len(copies)>=1, "No byte-identical local Files copy of the selected-group archive"
+for root in (sim_data/"Containers",sim_data/"Media"):
+    for f in root.rglob(source.name):
+        folders=f.relative_to(sim_data).parts[:-1]
+        if f!=source and not {"tmp","Caches"}.intersection(folders) and f.is_file() and f.read_bytes()==source.read_bytes():
+            copies.append(f)
+assert copies, "No byte-identical local Files copy of the mixed archive"
 (out/"map-files-save.txt").write_text("PASS iPhone: the group export was saved to the simulator's local Files, byte-for-byte.\n")
 saved=json.loads((container/"Documents/map-library-v2.json").read_text())
 lib=saved["library"]
+kept=[w for w in saved["waypoints"] if w.get("group")=="取込検証"]
+assert mixed_details(kept)==expected_mixed,kept
+assert "取込検証" in lib["groups"],lib["groups"]
+(out/"map-files-mixed-library.json").write_text(json.dumps(kept, ensure_ascii=False))
 assert "デモ海域" not in lib["groups"],lib["groups"]
 assert {f["kind"] for f in lib["features"]}=={"area","circle","line"}
 assert all(f["group"]=="" for f in lib["features"])
