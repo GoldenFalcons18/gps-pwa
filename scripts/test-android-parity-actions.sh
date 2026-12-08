@@ -339,6 +339,88 @@ adb emu geo fix 0.032 0.018 >/dev/null
 wait_timer_capture true
 printf '%s\n' 'PASS Android UI: both endpoint controls disabled after the emulator lost location; taps left waypoints unchanged; controls restored when fixes resumed.' > screenshots/android-timer-gps-outage.txt
 
+# Verify a compact portrait viewport and enlarged system text with the actual
+# timer controls, then restore the original emulator configuration for map tests.
+(
+  case "$(adb get-serialno)" in emulator-*) ;; *) exit 1 ;; esac
+  OLD_SIZE=$(adb shell wm size | tr -d '\r' | awk '/Override size:/ {print $3}')
+  OLD_DENSITY=$(adb shell wm density | tr -d '\r' | awk '/Override density:/ {print $3}')
+  OLD_FONT=$(adb shell settings get system font_scale | tr -d '\r\n')
+  restore_timer_display() {
+    adb shell wm size "${OLD_SIZE:-reset}" >/dev/null || true
+    adb shell wm density "${OLD_DENSITY:-reset}" >/dev/null || true
+    if [[ $OLD_FONT == null || -z $OLD_FONT ]]; then
+      adb shell settings delete system font_scale >/dev/null || true
+    else
+      adb shell settings put system font_scale "$OLD_FONT" >/dev/null || true
+    fi
+    adb shell am force-stop "$APP" >/dev/null || true
+  }
+  trap restore_timer_display EXIT
+  adb shell wm size 640x1280 >/dev/null
+  adb shell wm density 320 >/dev/null
+  adb shell settings put system font_scale 1.3 >/dev/null
+  adb shell am force-stop "$APP" >/dev/null
+  adb shell am start -W -n "$APP/.MainActivity" >/dev/null
+
+  compact_timer_layout() {
+    adb shell rm -f /sdcard/timer-compact-ui.xml
+    adb shell uiautomator dump /sdcard/timer-compact-ui.xml >/dev/null || true
+    adb exec-out cat /sdcard/timer-compact-ui.xml > /tmp/android-timer-compact-ui.xml 2>/dev/null || true
+    python3 - <<'PYCOMPACT'
+import re, sys, xml.etree.ElementTree as ET
+try:
+    nodes=list(ET.parse('/tmp/android-timer-compact-ui.xml').iter('node'))
+    labels=['1分','3分','5分','10分','開始','0秒合わせ','リセット']
+    bounds={}
+    for label in labels:
+        button=next(n for n in nodes if n.get('text')==label and n.get('class','').endswith('Button'))
+        x1,y1,x2,y2=map(int,re.findall(r'\d+',button.attrib['bounds']))
+        assert 0<=x1<x2<=640 and 0<y1<y2<1280 and y2-y1>=80, (label,button.attrib['bounds'])
+        bounds[label]=(x1,y1,x2,y2)
+    for row in (labels[:4],labels[4:]):
+        assert all(bounds[a][2]<=bounds[b][0] for a,b in zip(row,row[1:])), bounds
+    assert max(bounds[label][3] for label in labels[:4])<=min(bounds[label][1] for label in labels[4:]),bounds
+    for label in ('1分','開始','リセット'):
+        x1,y1,x2,y2=bounds[label]
+        print((x1+x2)//2,(y1+y2)//2)
+except (AssertionError, ET.ParseError, KeyError, StopIteration, ValueError):
+    sys.exit(1)
+PYCOMPACT
+  }
+  coordinates=
+  for _ in {1..5}; do
+    if coordinates=$(compact_timer_layout); then break; fi
+    adb shell input swipe 320 1020 320 670 320
+  done
+  adb exec-out screencap -p > screenshots/Android-timer-compact-large-text.png
+  [[ -n $coordinates ]] || { echo 'Compact timer controls overlap, are clipped or are not reachable' >&2; exit 1; }
+  mapfile -t controls <<< "$coordinates"
+  [[ ${#controls[@]} -eq 3 ]]
+  adb shell input tap ${controls[0]}
+  adb shell input tap ${controls[1]}
+  for _ in {1..8}; do
+    adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/compact-timer-running.xml
+    grep -Fq 'startTimerEndAt' /tmp/compact-timer-running.xml && break
+    sleep 1
+  done
+  tap timer-reset
+  for _ in {1..8}; do
+    adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/compact-timer-reset.xml
+    if ! grep -Fq 'startTimerEndAt' /tmp/compact-timer-reset.xml; then break; fi
+    sleep 1
+  done
+  python3 - <<'PYCOMPACTSTATE'
+import xml.etree.ElementTree as ET
+def prefs(state):
+    return {n.get('name'):n.get('value') for n in ET.parse('/tmp/compact-timer-'+state+'.xml').getroot()}
+running,reset=prefs('running'),prefs('reset')
+assert running.get('startTimerPreset')=='0' and int(running.get('startTimerEndAt') or 0)>0,running
+assert 'startTimerEndAt' not in reset and 'startTimerPausedSeconds' not in reset,reset
+PYCOMPACTSTATE
+  printf '%s\n' 'PASS Android UI: timer presets and actions fit without overlapping at 320dp / font scale 1.3; real 1-minute start and reset passed.' > screenshots/android-timer-compact-actions.txt
+)
+
 # Confirm the group action returns to the same library screen, preserving shapes on deletion.
 tap_map_control() {
   local value=$1 mode=${2:-tap} coords scroll
