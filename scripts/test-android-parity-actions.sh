@@ -292,6 +292,53 @@ for kind, name, mark in [('outer', 'アウターマーク', 'symbol:marine.buoy'
 PYENDPOINTIDS
 printf '%s\n' 'PASS Android UI: two live start-line fixes were stored and then updated with different coordinates under the same waypoint IDs.' > screenshots/android-timer-endpoints.txt
 
+# Withdraw the emulated provider after a valid fix. Disabled UI alone is not
+# enough: taps while disconnected must also leave the saved endpoints untouched.
+timer_capture_enabled() {
+  local expected=$1
+  adb shell rm -f /sdcard/timer-gps-state.xml
+  adb shell uiautomator dump /sdcard/timer-gps-state.xml >/dev/null || true
+  adb exec-out cat /sdcard/timer-gps-state.xml > /tmp/android-timer-gps-state.xml 2>/dev/null || true
+  python3 - "$expected" <<'PYGPSUI'
+import sys, xml.etree.ElementTree as ET
+ids = {'btnCaptureOuterMark', 'btnCaptureSignalBoat'}
+try:
+    states = {n.get('resource-id', '').rsplit('/', 1)[-1]: n.get('enabled')
+              for n in ET.parse('/tmp/android-timer-gps-state.xml').iter('node')}
+except ET.ParseError:
+    sys.exit(1)
+sys.exit(0 if all(states.get(k) == sys.argv[1] for k in ids) else 1)
+PYGPSUI
+}
+wait_timer_capture() {
+  for _ in {1..10}; do
+    if [[ $1 = true ]]; then adb emu geo fix 0.032 0.018 >/dev/null; fi
+    if timer_capture_enabled "$1"; then return 0; fi
+    sleep 1
+  done
+  echo "Expected both timer capture buttons enabled=$1" >&2
+  adb exec-out screencap -p > "screenshots/Android-timer-gps-$1-failed.png"
+  return 1
+}
+case "$(adb get-serialno)" in emulator-*) ;; *) echo 'GPS interruption requires a disposable emulator' >&2; exit 1 ;; esac
+adb emu geo fix 0.032 0.018 >/dev/null
+wait_timer_capture true
+(
+  trap 'adb shell cmd location set-location-enabled true >/dev/null || true' EXIT
+  adb shell cmd location set-location-enabled false >/dev/null
+  test "$(adb shell cmd location is-location-enabled | tr -d '\r\n')" = false
+  wait_timer_capture false
+  tap timer-outer-mark
+  tap timer-signal-boat
+  adb exec-out run-as "$APP" cat shared_prefs/waypoints.xml > /tmp/timer-stale-library.xml
+  cmp /tmp/timer-endpoint-signal-updated-library.xml /tmp/timer-stale-library.xml
+  adb exec-out screencap -p > screenshots/Android-timer-gps-unavailable.png
+)
+test "$(adb shell cmd location is-location-enabled | tr -d '\r\n')" = true
+adb emu geo fix 0.032 0.018 >/dev/null
+wait_timer_capture true
+printf '%s\n' 'PASS Android UI: both endpoint controls disabled after the emulator lost location; taps left waypoints unchanged; controls restored when fixes resumed.' > screenshots/android-timer-gps-outage.txt
+
 # Confirm the group action returns to the same library screen, preserving shapes on deletion.
 tap_map_control() {
   local value=$1 mode=${2:-tap} coords scroll
