@@ -1456,10 +1456,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             name = name,
             lat = lat,
             lon = lon,
-            mark = if(isOuter) "ブイ" else "🚢",
+            mark = if(isOuter) "ブイ" else "⛵",
             color = if(isOuter) "#FFAA00" else "#00C8D7",
             note = "スタートライン基準点",
-            archiveMark = if(isOuter) "symbol:marine.buoy" else "symbol:ferry.fill",
+            archiveMark = if(isOuter) "symbol:marine.buoy" else "symbol:sailboat.fill",
             group = group
         )
         val index = waypoints.indexOfFirst { it.id == id }

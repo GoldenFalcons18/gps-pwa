@@ -69,6 +69,30 @@ final class NativeParityActions: XCTestCase {
         tap(app, "停止")
     }
 
+    func testStartLineWaypointsFromSimulatorFix() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-displayMode", "3"]
+        app.launch()
+        let names = ["アウターマーク", "シグナルボート"]
+        for _ in 0..<2 {
+            for name in names {
+                let button = app.buttons["現在地を\(name)に登録"].firstMatch
+                XCTAssertTrue(button.waitForExistence(timeout: 15))
+                let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: button)
+                XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed, "No fresh simulator fix for \(name)")
+                button.tap()
+                let coordinate = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "\(name)：0.02")).firstMatch
+                XCTAssertTrue(coordinate.waitForExistence(timeout: 12))
+            }
+        }
+        app.terminate()
+        app.launch()
+        for name in names {
+            let coordinate = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "\(name)：0.02")).firstMatch
+            XCTAssertTrue(coordinate.waitForExistence(timeout: 15))
+        }
+    }
+
     func testStartTimerControls() {
         let app = XCUIApplication()
         app.launchArguments = ["-displayMode", "3"]

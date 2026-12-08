@@ -58,6 +58,16 @@ assert {f["kind"] for f in lib["features"]}=={"area","circle","line"}
 assert all(f["group"]=="" for f in lib["features"])
 assert {"TEST A","TEST B","TEST C"}.issubset(w["name"] for w in saved["waypoints"])
 (out/"map-group.txt").write_text("PASS iPhone UI: group deletion keeps the library screen, waypoints and all three shapes; shapes were moved to the main folder.\n")
+import plistlib
+prefs=plistlib.loads((container/"Library/Preferences/com.goldenfalcons.sailinggps.plist").read_bytes())
+for key,name,mark in [("outer","アウターマーク","marine.buoy"),("signal","シグナルボート","sailboat.fill")]:
+    rows=[w for w in saved["waypoints"] if w["name"]==name]
+    assert len(rows)==1,rows
+    w=rows[0]
+    assert w["id"].upper()==prefs["startLine."+key+".waypointID"].upper(), w
+    assert abs(w["latitude"]-.020)<.0001 and abs(w["longitude"]-.069)<.0001,w
+    assert w["markSymbol"]==mark,w
+(out/"timer-endpoints.txt").write_text("PASS iPhone UI: each live simulator endpoint was registered twice and restored after relaunch, with one persisted waypoint per endpoint.\n")
 (out/"recording.txt").write_text("PASS iPhone UI: first track has two start segments; next recording is a different track. No active marker after stop.\n")
 def rows(kind,header):
     path=container/"tmp/shared-csv"/f"{kind}-log.csv"

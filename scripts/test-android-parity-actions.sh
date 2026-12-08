@@ -246,6 +246,51 @@ timer_shows_start || { echo 'The timer did not reach START!' >&2; exit 1; }
 adb exec-out screencap -p > screenshots/Android-timer-finished.png
 tap timer-reset
 printf '%s\n' 'PASS Android UI: all timer presets, align, pause, resume, actual countdown to START!, and reset.' > screenshots/android-timer-actions.txt
+# Feed different fixes through the emulator's actual location provider. The
+# same two app buttons must update the original waypoint IDs, not append more.
+capture_timer_endpoint() {
+  local kind=$1 label=$2 lat=$3 lon=$4 stage=$5
+  for _ in {1..8}; do
+    adb emu geo fix "$lon" "$lat" >/dev/null
+    sleep 2
+    tap "$label"
+    sleep 1
+    adb exec-out run-as "$APP" cat shared_prefs/display.xml > "/tmp/timer-endpoint-$stage-display.xml"
+    adb exec-out run-as "$APP" cat shared_prefs/waypoints.xml > "/tmp/timer-endpoint-$stage-library.xml"
+    if python3 - "$kind" "$lat" "$lon" "$stage" <<'PYENDPOINT'
+import json, pathlib, sys, xml.etree.ElementTree as ET
+kind, lat, lon, stage = sys.argv[1:]
+def rows(suffix):
+    return {n.get('name'): (n.text or n.get('value')) for n in
+            ET.parse(f'/tmp/timer-endpoint-{stage}-{suffix}.xml').getroot()}
+display, library = rows('display'), rows('library')
+ident = display.get('startLine.' + kind + '.waypointId')
+items = [w for w in json.loads(library.get('items', '[]')) if w['id'] == ident]
+if len(items) != 1 or abs(items[0]['lat']-float(lat)) > .00001 or abs(items[0]['lon']-float(lon)) > .00001:
+    sys.exit(1)
+pathlib.Path(f'/tmp/timer-endpoint-{stage}.json').write_text(json.dumps(items[0]))
+PYENDPOINT
+    then return 0; fi
+  done
+  echo "The timer waypoint did not save the live fix ($stage)." >&2
+  adb exec-out screencap -p > "screenshots/Android-timer-endpoint-$stage-failed.png"
+  return 1
+}
+capture_timer_endpoint outer timer-outer-mark 0.012 0.021 outer-created
+capture_timer_endpoint signal timer-signal-boat 0.017 0.031 signal-created
+capture_timer_endpoint outer timer-outer-mark 0.013 0.022 outer-updated
+capture_timer_endpoint signal timer-signal-boat 0.018 0.032 signal-updated
+python3 - <<'PYENDPOINTIDS'
+import json
+from pathlib import Path
+def read(stage):
+    return json.loads(Path('/tmp/timer-endpoint-'+stage+'.json').read_text())
+for kind, name, mark in [('outer', 'アウターマーク', 'symbol:marine.buoy'), ('signal', 'シグナルボート', 'symbol:sailboat.fill')]:
+    a, b = read(kind+'-created'), read(kind+'-updated')
+    assert a['id']==b['id'] and (a['lat'],a['lon'])!=(b['lat'],b['lon']), (a,b)
+    assert b['name']==name and b['archiveMark']==mark, b
+PYENDPOINTIDS
+printf '%s\n' 'PASS Android UI: two live start-line fixes were stored and then updated with different coordinates under the same waypoint IDs.' > screenshots/android-timer-endpoints.txt
 
 # Confirm the group action returns to the same library screen, preserving shapes on deletion.
 tap_map_control() {
