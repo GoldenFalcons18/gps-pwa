@@ -510,6 +510,7 @@ private struct OpenFreeMapMapView: UIViewRepresentable {
                 style.addSource(source)
                 let color = NSExpression(mglJSONObject: ["to-color", ["get", "color"], "#00AAFF"] as [Any])
                 let fill = MLNFillStyleLayer(identifier: id + "-fill", source: source)
+                fill.predicate = NSPredicate(format: "kind != %@", "line")
                 fill.fillColor = color
                 fill.fillOpacity = NSExpression(forConstantValue: 0.22)
                 style.addLayer(fill)
@@ -532,7 +533,7 @@ private struct OpenFreeMapMapView: UIViewRepresentable {
                     if let first = coordinates.first { coordinates.append(first) }
                     geometry = ["type": "Polygon", "coordinates": [coordinates]]
                 }
-                return ["type": "Feature", "id": feature.id.uuidString, "geometry": geometry, "properties": ["color": feature.color]]
+                return ["type": "Feature", "id": feature.id.uuidString, "geometry": geometry, "properties": ["color": feature.color, "kind": feature.kind]]
             }
             guard !features.isEmpty,
                   let data = try? JSONSerialization.data(withJSONObject: ["type": "FeatureCollection", "features": features]) else {

@@ -237,7 +237,7 @@ class NavigationMapPanel(
             if (style.getSource(id) == null) style.addSource(GeoJsonSource(id, empty))
         }
         if (style.getLayer("features-fill") == null) style.addLayer(
-            FillLayer("features-fill", "features").withProperties(
+            FillLayer("features-fill", "features").withFilter(Expression.neq(Expression.get("kind"), Expression.literal("line"))).withProperties(
                 PropertyFactory.fillColor(Expression.get("color")),
                 PropertyFactory.fillOpacity(0.22f)
             )
@@ -397,7 +397,10 @@ class NavigationMapPanel(
             } else {
                 if (coords.size < 3) null else Polygon.fromLngLats(listOf(coords + coords.first()))
             } ?: return@mapNotNull null
-            Feature.fromGeometry(geometry).also { it.addStringProperty("color", feature.color) }
+            Feature.fromGeometry(geometry).also {
+                it.addStringProperty("color", feature.color)
+                it.addStringProperty("kind", feature.kind)
+            }
         }
         setSource("features", featureShapes)
         val boatFeatures = current?.let {
