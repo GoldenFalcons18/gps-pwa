@@ -423,8 +423,14 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                     b.startTimerPreset.setSelection(index)
                     updateStartTimerUi()
                 }
+            }.apply {
+                if (BuildConfig.DEBUG) doOnLayoutForPreview("timer-preset-$minutes")
             }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(4); marginEnd = dp(4) })
         }
+        if (BuildConfig.DEBUG) listOf(
+            b.btnStartTimer to "timer-toggle", b.btnAlignStartTimer to "timer-align", b.btnResetTimer to "timer-reset",
+            b.btnCaptureOuterMark to "timer-outer-mark", b.btnCaptureSignalBoat to "timer-signal-boat"
+        ).forEach { (view, label) -> view.doOnLayoutForPreview(label) }
         configurePhoneButton(b.btnStartTimer, 0xff34c759.toInt(), Color.WHITE)
         listOf(b.btnCaptureOuterMark, b.btnCaptureSignalBoat, b.btnAlignStartTimer, b.btnResetTimer).forEach {
             configurePhoneButton(it, 0xff47300d.toInt(), 0xffffb442.toInt())
@@ -1409,13 +1415,19 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
     }
 
+    private fun freshStartLineCoordinate(): StartLineCoordinate? {
+        val lat = latestLat ?: return null
+        val lon = latestLon ?: return null
+        val ageMillis = android.os.SystemClock.elapsedRealtime() - latestFixAt
+        val accuracy = latestAccuracyM ?: return null
+        if (latestFixAt <= 0L || !accuracy.isFinite() || accuracy < 0 || ageMillis !in 0L..15_000L) return null
+        return StartLineCoordinate(lat, lon).takeIf { it.isValid }
+    }
+
     private fun captureStartLineEndpoint(kind:String) {
-        val age=(android.os.SystemClock.elapsedRealtime()-latestFixAt)/1000.0
-        val lat=latestLat; val lon=latestLon
-        if(lat==null || lon==null || age !in 0.0..15.0) {
-            Toast.makeText(this,"現在地GPSを取得してから登録してください",Toast.LENGTH_LONG).show()
-            return
-        }
+        val point = freshStartLineCoordinate() ?: return
+        val lat = point.latitude
+        val lon = point.longitude
         val prefix=if(kind=="outer") "startLine.outer" else "startLine.signal"
         displayPrefs.edit().putBoolean("${prefix}.set",true).putString("${prefix}.lat",lat.toString()).putString("${prefix}.lon",lon.toString()).apply()
         val label=if(kind=="outer") "アウターマーク" else "シグナルボート"
@@ -1510,10 +1522,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         val outer=endpoint("startLine.outer"); val signal=endpoint("startLine.signal")
         b.tvOuterMark.text=if(outer==null) "アウターマーク：未設定" else "アウターマーク：%.5f, %.5f".format(outer.latitude,outer.longitude)
         b.tvSignalBoat.text=if(signal==null) "シグナルボート：未設定" else "シグナルボート：%.5f, %.5f".format(signal.latitude,signal.longitude)
-        val distance=if(latestLat!=null && latestLon!=null) StartLineMath.distanceMeters(StartLineCoordinate(latestLat!!,latestLon!!),outer,signal) else null
-        b.tvStartLineDistance.text=distance?.let {
-            if(metricUnits) "スタートラインまで %.0f m".format(it) else "スタートラインまで %.2f nm  ·  %.0f m".format(it/1852.0,it)
-        } ?: "スタートラインまで --"
+        val fix = freshStartLineCoordinate()
+        b.btnCaptureOuterMark.isEnabled = fix != null
+        b.btnCaptureSignalBoat.isEnabled = fix != null
+        val distance = fix?.let { StartLineMath.distanceMeters(it, outer, signal) }
+        b.tvStartLineDistance.text = "スタートラインまで  " + StartLineMath.formatDistance(distance, metricUnits)
     }
 
     private fun rememberDisplayPosition() {

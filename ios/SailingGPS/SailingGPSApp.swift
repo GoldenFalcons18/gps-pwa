@@ -1125,8 +1125,11 @@ struct ContentView: View {
                     .buttonStyle(.plain).foregroundStyle(.orange).accessibilityLabel("メニュー")
             }.font(.caption)
             StartTimerPanel(
-                currentLocation: gps.location.flatMap { Date().timeIntervalSince($0.timestamp) <= 15 && $0.horizontalAccuracy >= 0
-                    ? StartLineCoordinate(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude) : nil },
+                currentLocation: gps.location.flatMap {
+                    let age = Date().timeIntervalSince($0.timestamp)
+                    return (0...15).contains(age) && $0.horizontalAccuracy.isFinite && $0.horizontalAccuracy >= 0
+                        ? StartLineCoordinate(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude) : nil
+                },
                 metric: metricUnits,
                 onRegisterWaypoint: { kind, coordinate in gps.upsertStartLineWaypoint(kind: kind, coordinate: coordinate) }
             )

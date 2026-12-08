@@ -53,6 +53,22 @@ final class NativeParityActions: XCTestCase {
         tap(app, "停止")
     }
 
+    func testStartTimerControls() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-displayMode", "3"]
+        app.launch()
+        for duration in ["1分", "3分", "5分", "10分", "1分"] { tap(app, duration) }
+        tap(app, "開始")
+        XCTAssertTrue(app.buttons["一時停止"].firstMatch.waitForExistence(timeout: 8))
+        tap(app, "0秒合わせ")
+        tap(app, "一時停止")
+        XCTAssertTrue(app.buttons["再開"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["0秒合わせ"].firstMatch.isEnabled)
+        tap(app, "再開")
+        tap(app, "リセット")
+        XCTAssertTrue(app.buttons["開始"].firstMatch.waitForExistence(timeout: 8))
+    }
+
     func testRecordingControls() {
         let app = XCUIApplication()
         app.launchArguments = ["-displayMode", "0"]

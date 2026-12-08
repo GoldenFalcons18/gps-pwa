@@ -181,3 +181,34 @@ value = start('/tmp/after-native-schedule.xml')
 assert value is not None and value % 60000 == 0 and value > int(os.environ["DEVICE_EPOCH"])*1000, value
 PY
 printf '%s\n' 'PASS Android UI: inline detailed-settings switch persisted, cancelling did not schedule, confirming scheduled an exact future minute.' > screenshots/android-settings-signal-actions.txt
+
+# Timer controls are a separate app mode; exercise the displayed buttons.
+adb shell am force-stop "$APP"
+printf '%s' '<map><int name="displayMode" value="3"/></map>' | adb shell run-as "$APP" sh -c "'cat > shared_prefs/display.xml'"
+adb logcat -c
+adb shell am start -W -n "$APP/.MainActivity" >/dev/null
+for minute in 1 3 5 10 1; do tap "timer-preset-$minute"; done
+tap timer-toggle
+sleep 1
+tap timer-align
+sleep 1
+tap timer-toggle
+sleep 1
+adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/native-timer-paused.xml
+tap timer-toggle
+sleep 1
+adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/native-timer-resumed.xml
+tap timer-reset
+sleep 1
+adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/native-timer-reset.xml
+python3 - <<'PY'
+import xml.etree.ElementTree as ET
+def data(state):
+    return {node.get('name'): node.get('value') for node in ET.parse('/tmp/native-timer-'+state+'.xml').getroot()}
+paused, resumed, reset = (data(state) for state in ('paused', 'resumed', 'reset'))
+assert paused['startTimerPreset'] == '0', paused
+assert 'startTimerEndAt' not in paused and 1 <= int(paused['startTimerPausedSeconds']) <= 60, paused
+assert 'startTimerEndAt' in resumed and 'startTimerPausedSeconds' not in resumed, resumed
+assert 'startTimerEndAt' not in reset and 'startTimerPausedSeconds' not in reset, reset
+PY
+printf '%s\n' 'PASS Android UI: all timer presets, align, pause, resume and reset.' > screenshots/android-timer-actions.txt

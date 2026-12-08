@@ -246,8 +246,20 @@ sleep 2
 adb exec-out screencap -p > screenshots/Android-long-press-edit.png
 # Save through the production edit dialog listener with deterministic debug input; avoids keyboard-dependent emulator taps.
 adb shell am force-stop "$APP"
+adb logcat -c
 adb shell am start -W -n "$APP/.MainActivity" --ez previewWaypointEdit true --ez autoSaveWaypointEdit true --es editWaypointName MAP_TEST_EDIT
-sleep 3
+# Don't kill the process while the editor or preference commit is still waiting
+# on the emulator. Poll the actual saved entry before the independent restart check.
+for _ in {1..18}; do
+  adb exec-out run-as "$APP" cat shared_prefs/waypoints.xml > screenshots/waypoint-edit-before-restart.xml
+  if grep -Fq 'MAP_TEST_EDIT' screenshots/waypoint-edit-before-restart.xml; then break; fi
+  sleep 1
+done
+if ! grep -Fq 'MAP_TEST_EDIT' screenshots/waypoint-edit-before-restart.xml; then
+  adb logcat -d -s AndroidRuntime SailingUiBounds SailingGpsLogger > screenshots/waypoint-edit-timeout.log
+  echo 'Waypoint edit did not persist before restart.' >&2
+  exit 1
+fi
 adb shell am force-stop "$APP"
 adb shell am start -W -n "$APP/.MainActivity"
 sleep 2
@@ -263,7 +275,7 @@ assert changed['name']=='MAP_TEST_EDIT',changed
 assert len(after)==len(before)
 for key in ['id','lat','lon','mark','color']:assert changed[key]==original[key],(key,changed,original)
 assert target=='__none__'
-pathlib.Path('screenshots/map-interaction-result.txt').write_text('PASS: target-none survives restart; tap does not select; long press edits existing waypoint without duplication or target changes.\n')
+pathlib.Path('screenshots/map-interaction-result.txt').write_text('PASS: target-none survives restart; tap does not select; edit dialog preserves existing waypoint ID and target.\n')
 PYEDITVERIFY
 adb emu geo fix 0.067 0.018
 sleep 2
