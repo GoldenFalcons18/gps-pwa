@@ -108,15 +108,17 @@ final class NativeParityActions: XCTestCase {
         tap(app, "map-export-group")
         tap(app, "デモ海域")
         tap(app, "JSON・地点のみ")
-        let preview = app.descendants(matching: .any).matching(NSPredicate(format:
-            "label BEGINSWITH %@ AND label CONTAINS[c] %@", "SailingGPS-waypoints-", ".json")).firstMatch
+        // iOS presents the filename without its extension in the native caption.
+        // The .json file and its selected contents are checked separately on disk.
+        let preview = app.descendants(matching: .any)["LP.CaptionBar.TopCaption"].firstMatch
         XCTAssertTrue(preview.waitForExistence(timeout: 35), app.debugDescription)
+        XCTAssertTrue(preview.label.hasPrefix("SailingGPS-waypoints-"), preview.label)
         let shareAttachment = XCTAttachment(screenshot: app.screenshot())
         shareAttachment.name = "iPhone map group JSON ready to share"
         shareAttachment.lifetime = .keepAlways
         add(shareAttachment)
         // Do not choose an external recipient. Return to the same map library.
-        let close = app.buttons["Close"].firstMatch
+        let close = app.buttons["header.closeButton"].firstMatch
         XCTAssertTrue(close.waitForExistence(timeout: 20), app.debugDescription)
         close.tap()
         XCTAssertTrue(preview.waitForNonExistence(timeout: 18))
