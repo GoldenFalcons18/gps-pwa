@@ -495,28 +495,39 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         b.btnSignalReset.setOnClickListener { showSignalScheduleDialog() }
         if (BuildConfig.DEBUG) b.btnSignalReset.doOnLayoutForPreview("signal-clock")
         b.btnSignalZero.visibility = View.GONE
-        fun bindSignalSeek(seek:android.widget.SeekBar,label:android.widget.TextView,key:String,defaultValue:Int,step:Int,maxProgress:Int,suffix:String) {
-            seek.max=maxProgress
-            val stored=displayPrefs.getInt(key,defaultValue)
-            seek.progress=if(key=="signalHornVolume") stored.coerceIn(0,100) else ((stored-100)/step).coerceIn(0,seek.max)
-            fun render(progress:Int) {
-                val value=if(key=="signalHornVolume") progress else 100+progress*step
-                displayPrefs.edit().putInt(key,value).apply()
-                label.text=if(key=="signalHornVolume") "音量 $value%" else "$suffix ${"%.2f".format(java.util.Locale.US,value/1000.0)}秒"
+        fun bindSignalSeek(seek: android.widget.SeekBar, valueLabel: android.widget.TextView, key: String,
+                           defaultValue: Int, minimum: Int, maximum: Int, step: Int, percentage: Boolean = false) {
+            val stored = displayPrefs.getInt(key, defaultValue).coerceIn(minimum, maximum)
+            seek.max = (maximum - minimum) / step
+            seek.progress = ((stored - minimum + step / 2) / step).coerceIn(0, seek.max)
+            fun render(value: Int) {
+                if (percentage) {
+                    valueLabel.text = "$value%"
+                } else {
+                    // Preserve the precision of already saved legacy values
+                    // until the user explicitly moves this slider.
+                    val format = if (value % 100 == 0) "%.1f秒" else "%.2f秒"
+                    valueLabel.text = String.format(java.util.Locale.US, format, value / 1000.0)
+                }
             }
-            render(seek.progress)
-            seek.setOnSeekBarChangeListener(object:android.widget.SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(seekBar:android.widget.SeekBar?,progress:Int,fromUser:Boolean)=render(progress)
-                override fun onStartTrackingTouch(seekBar:android.widget.SeekBar?) {}
-                override fun onStopTrackingTouch(seekBar:android.widget.SeekBar?) {}
+            render(stored)
+            seek.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    val value = minimum + progress * step
+                    displayPrefs.edit().putInt(key, value).apply()
+                    render(value)
+                }
+                override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {}
             })
         }
-        b.signalHornEnabled.isChecked=displayPrefs.getBoolean("signalHornEnabled",true)
-        b.signalHornEnabled.setOnCheckedChangeListener { _,checked -> displayPrefs.edit().putBoolean("signalHornEnabled",checked).apply() }
-        bindSignalSeek(b.signalHornLength,b.tvHornLength,"signalHornMs",5100,100,99,"長音")
-        bindSignalSeek(b.signalShortHorn,b.tvSignalShortHorn,"signalShortHornMs",3100,50,198,"短音")
-        bindSignalSeek(b.signalGap,b.tvSignalGap,"signalGapMs",1100,50,58,"間隔")
-        bindSignalSeek(b.signalVolume,b.tvSignalVolume,"signalHornVolume",80,1,100,"音量")
+        b.signalHornEnabled.isChecked = displayPrefs.getBoolean("signalHornEnabled", true)
+        b.signalHornEnabled.setOnCheckedChangeListener { _, checked -> displayPrefs.edit().putBoolean("signalHornEnabled", checked).apply() }
+        bindSignalSeek(b.signalVolume, b.tvSignalVolume, "signalHornVolume", 80, 0, 100, 5, percentage = true)
+        bindSignalSeek(b.signalShortHorn, b.tvSignalShortHorn, "signalShortHornMs", 3100, 100, 10000, 100)
+        bindSignalSeek(b.signalHornLength, b.tvHornLength, "signalHornMs", 5100, 100, 10000, 100)
+        bindSignalSeek(b.signalGap, b.tvSignalGap, "signalGapMs", 1100, 100, 3000, 100)
         val initialMode = when {
             BuildConfig.DEBUG && intent.getBooleanExtra("previewWindMarkLog", false) -> 5
             BuildConfig.DEBUG && intent.getBooleanExtra("previewFocus", false) -> 2
