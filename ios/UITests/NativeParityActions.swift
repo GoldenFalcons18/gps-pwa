@@ -11,7 +11,7 @@ final class NativeParityActions: XCTestCase {
         target.tap()
     }
 
-    func testDetailedSettingsAndSignalSchedule() {
+    func testDetailedSettingsPersist() {
         let app = XCUIApplication()
         app.launchArguments = ["-displayMode", "0", "--preview-settings"]
         app.launch()
@@ -23,17 +23,24 @@ final class NativeParityActions: XCTestCase {
         XCTAssertTrue(toggle.waitForExistence(timeout: 12))
         let initial = toggle.value as? String
         XCTAssertNotNil(initial)
-        toggle.tap()
-        XCTAssertNotEqual(toggle.value as? String, initial)
+        // SwiftUI can expose the entire form row as the switch. Hit the
+        // trailing thumb, rather than tapping the center of the text row.
+        if !toggle.isHittable { app.swipeUp() }
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.90, dy: 0.50)).tap()
+        let expected = initial == "1" ? "0" : "1"
+        let flipped = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: toggle)
+        XCTAssertEqual(XCTWaiter.wait(for: [flipped], timeout: 8), .completed)
         app.terminate()
         app.launch()
         let reopened = app.buttons["速度・座標・時刻"].firstMatch
         if !reopened.isHittable { app.swipeUp() }
         reopened.tap()
         XCTAssertTrue(toggle.waitForExistence(timeout: 12))
-        XCTAssertNotEqual(toggle.value as? String, initial)
+        XCTAssertEqual(toggle.value as? String, expected)
+    }
 
-        app.terminate()
+    func testSignalScheduleCancelAndCommit() {
+        let app = XCUIApplication()
         app.launchArguments = ["-displayMode", "4"]
         app.launch()
         tap(app, "開始時刻を予約")
