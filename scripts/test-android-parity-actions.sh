@@ -294,6 +294,94 @@ assert all(p['signalHornEnabled']=='false' for p in (baseline,edited,reopened))
 PYHORNPREF
 printf '%s\n' 'PASS Android UI: horn settings order and four slider steps; legacy values unchanged on open; edits persisted after restart; sound remained disabled.' > screenshots/android-horn-actions.txt
 
+# Exercise N flag through native controls after a synthetic completed race.
+adb shell am force-stop "$APP"
+abandon_now=$(adb shell date +%s | tr -d '\r')
+printf '<map><int name="displayMode" value="4"/><boolean name="signalHornEnabled" value="false"/><long name="signalPausedAtMs" value="%s"/><long name="signalPausedElapsedMs" value="3600000"/></map>' "$((abandon_now*1000))" |
+  adb shell run-as "$APP" sh -c "'cat > shared_prefs/display.xml'"
+adb shell am start -W -n "$APP/.MainActivity" >/dev/null
+abandon_screen() {
+  local stage=$1 coords row
+  for _ in {1..6}; do
+    horn_dump
+    if coords=$(python3 - "$stage" "$horn_width" "$horn_height" <<'PYNFLAG'
+import re, sys, xml.etree.ElementTree as ET
+stage, width, height = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+try:
+    nodes = {n.get('resource-id','').split('/')[-1]: n
+             for n in ET.parse('/tmp/horn-parity-ui.xml').iter('node')
+             if n.get('package') == 'com.goldenfalcons.sailinggps'}
+    def label(key):
+        return nodes[key].get('text','')
+    def center(key):
+        node=nodes[key]
+        assert node.get('enabled') == 'true', key
+        x1,y1,x2,y2=map(int,re.findall(r'\d+',node.get('bounds','')))
+        assert 0<=x1<x2<=width and 0<=y1<y2<height*93//100, (key,node.get('bounds'))
+        return ((x1+x2)//2,(y1+y2)//2)
+    flag, stop, start = 'btnSignalNFlag','btnSignalStop','btnSignalStart'
+    if stage=='ready':
+        assert label(flag) == 'すべて中止 N旗', label(flag)
+        print(*center(flag))
+    elif stage=='raised':
+        assert label(flag) == 'N旗 降下' and start not in nodes
+        center(stop)
+        print(*center(flag))
+    elif stage=='lowered':
+        assert flag not in nodes and start not in nodes
+        clock=label('tvSignalCountdown')
+        assert re.fullmatch(r'\d\d:\d\d',clock), clock
+        minutes, seconds=map(int,clock.split(':'))
+        assert 0 < minutes*60+seconds <= 121, clock
+        print(*center(stop))
+    elif stage=='stopped':
+        assert flag not in nodes and stop not in nodes
+        assert label(start)=='開始' and label('tvSignalCountdown')=='--:--'
+        center(start)
+except (AssertionError,ET.ParseError,KeyError,ValueError) as error:
+    print(f'N flag screen not ready ({stage}): {error}',file=sys.stderr)
+    sys.exit(1)
+PYNFLAG
+    ); then printf '%s\n' "$coords"; return; fi
+    if [[ "$stage" == ready ]] && grep -Fq "package=\"$APP\"" /tmp/horn-parity-ui.xml; then
+      # Scroll the flag row horizontally if N was outside its viewport.
+      row=$(python3 -c 'import re,xml.etree.ElementTree as E; n=next(n for n in E.parse("/tmp/horn-parity-ui.xml").iter("node") if n.get("resource-id","").endswith("/signalManualControls")); _,a,_,b=map(int,re.findall(r"\d+",n.get("bounds"))); print((a+b)//2)' 2>/dev/null || true)
+      if [[ -n "$row" ]] && ((row<horn_height*93/100)); then
+        adb shell input swipe "$((horn_width*4/5))" "$row" "$((horn_width/5))" "$row" 300 </dev/null
+      fi
+    fi
+  done
+  cp /tmp/horn-parity-ui.xml "screenshots/android-n-flag-$stage-failed.xml"
+  adb exec-out screencap -p > "screenshots/Android-n-flag-$stage-failed.png"
+  return 1
+}
+abandon_xy=$(abandon_screen ready)
+adb shell input tap $abandon_xy
+abandon_xy=$(abandon_screen raised)
+adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/android-n-raised.xml
+adb exec-out screencap -p > screenshots/Android-n-flag-raised.png
+abandon_lowered=$(adb shell date +%s | tr -d '\r')
+adb shell input tap $abandon_xy
+abandon_xy=$(abandon_screen lowered)
+adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/android-n-lowered.xml
+adb exec-out screencap -p > screenshots/Android-n-flag-restart.png
+adb shell input tap $abandon_xy
+abandon_screen stopped >/dev/null
+adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/android-n-stopped.xml
+python3 - "$abandon_lowered" <<'PYNFLAGSAVE'
+import sys, xml.etree.ElementTree as ET
+def data(stage):
+    return {n.get('name'):n.get('value') for n in ET.parse('/tmp/android-n-'+stage+'.xml').getroot()}
+raised, lowered, stopped=(data(stage) for stage in ['raised','lowered','stopped'])
+assert raised['signalAbandonFlagUp']=='true' and 'signalRestartAt' not in raised, raised
+assert lowered['signalAbandonFlagUp']=='false' and lowered['signalRestartMode']=='true', lowered
+restart, tap_time=int(lowered['signalRestartAt']),int(sys.argv[1])*1000
+assert restart%60000==0 and 57000<=restart-tap_time<=123000, (tap_time,restart)
+assert stopped['signalRestartMode']=='false' and 'signalRestartAt' not in stopped and 'signalPausedAtMs' not in stopped, stopped
+assert all(x['signalHornEnabled']=='false' for x in (raised,lowered,stopped))
+PYNFLAGSAVE
+printf '%s\n' 'PASS Android UI: raise N, block direct restart, lower N, show scheduled warning, stop and reset; horn disabled.' > screenshots/android-n-flag-actions.txt
+
 # Timer controls are a separate app mode; exercise the displayed buttons.
 adb shell am force-stop "$APP"
 printf '%s' '<map><int name="displayMode" value="3"/></map>' | adb shell run-as "$APP" sh -c "'cat > shared_prefs/display.xml'"
