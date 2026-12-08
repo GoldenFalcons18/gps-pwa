@@ -180,13 +180,27 @@ final class NativeParityActions: XCTestCase {
         let returned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: library)
         XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 30), .completed, app.debugDescription)
         library.tap()
+        // The simulator can save the file without indexing it in Recents. Open the
+        // actual local provider (the same destination chosen above) instead.
+        let browse = app.buttons["Browse"].firstMatch
+        XCTAssertTrue(browse.waitForExistence(timeout: 35), app.debugDescription)
+        browse.tap()
         let file = app.descendants(matching: .any).matching(NSPredicate(format:
-            "label == %@ OR label == %@", filename, filename + ".json")).firstMatch
-        if !file.waitForExistence(timeout: 20) {
-            let recents = app.buttons["Recents"].firstMatch
-            if recents.isHittable { recents.tap() }
+            "label BEGINSWITH %@ OR identifier ENDSWITH %@", filename, filename + ".json")).firstMatch
+        if !file.waitForExistence(timeout: 8) {
+            let localLocation = app.staticTexts["On My iPhone"].firstMatch
+            // Browse can reopen to its last subfolder. Return to Locations if needed.
+            if !localLocation.isHittable {
+                let back = app.navigationBars.buttons.matching(NSPredicate(format:
+                    "label == %@ OR label == %@", "Browse", "Locations")).firstMatch
+                if back.isHittable { back.tap() }
+            }
+            if localLocation.isHittable { localLocation.tap() }
         }
-        XCTAssertTrue(file.waitForExistence(timeout: 25), app.debugDescription)
+        guard file.waitForExistence(timeout: 30), file.isHittable else {
+            XCTFail("Saved local file not available in Browse: \(filename)\n\(app.debugDescription)")
+            return
+        }
         file.tap()
         let confirm = app.alerts["ウェイポイントを取り込みますか？"].firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: 25), app.debugDescription)
