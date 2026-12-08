@@ -238,7 +238,13 @@ read -r horn_x horn_y <<< "$horn_toggle"
 adb shell input tap "$horn_x" "$horn_y"
 horn_coords=$(horn_screen legacy)
 adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/horn-legacy.xml
-while read -r horn_x horn_y; do adb shell input tap "$horn_x" "$horn_y"; done <<< "$horn_coords"
+# Keep adb from consuming any of the remaining coordinate lines on stdin.
+mapfile -t horn_points <<< "$horn_coords"
+[[ ${#horn_points[@]} -eq 4 ]]
+for horn_point in "${horn_points[@]}"; do
+  read -r horn_x horn_y <<< "$horn_point"
+  adb shell input tap "$horn_x" "$horn_y" </dev/null
+done
 horn_screen display >/dev/null
 adb exec-out screencap -p > screenshots/Android-horn-settings.png
 adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/horn-edited.xml
