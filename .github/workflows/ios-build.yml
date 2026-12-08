@@ -68,10 +68,18 @@ jobs:
       - name: Capture simulator dashboard screenshots
         timeout-minutes: 25
         run: |
-          result=0
-          bash scripts/capture-ios-dashboard.sh || result=$?
-          if [[ "$result" == 149 ]]; then
+          set -o pipefail
+          log=$(mktemp)
+          if bash scripts/capture-ios-dashboard.sh 2>&1 | tee "$log"; then
+            exit 0
+          else
+            result=${PIPESTATUS[0]}
+          fi
+          if [[ "$result" == 149 ]] || { [[ "$result" == 134 ]] &&
+               grep -Fq 'Invalid parameter not satisfying: devicePair' "$log" &&
+               grep -Fq 'CoreSimulator' "$log"; }; then
             echo "::warning::CoreSimulator stopped during capture; retrying once."
+            rm -f ios/screenshots/iPhone-*.png
             bash scripts/capture-ios-dashboard.sh
           else
             exit "$result"
