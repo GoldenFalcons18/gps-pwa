@@ -12,6 +12,7 @@ export DATA
 mkdir -p parity-action-evidence
 # Only remove the simulator's test data. Do not run this against a physical device.
 case "$DATA" in */CoreSimulator/Devices/*/data/Containers/Data/Application/*) ;; *) exit 1 ;; esac
+rm -f "$DATA"/tmp/SailingGPS-waypoints-*.json
 rm -rf "$DATA/Documents/tracks" "$DATA/Documents/active-track.txt" "$DATA/Documents/wind-mark-logs" "$DATA/tmp/shared-csv"
 # Feed recent positions to CoreLocation across all tests, including after relaunch.
 (
@@ -43,6 +44,13 @@ assert tracks[1].read_text().count("#session\n")==1,tracks[1]
 assert not (container/"Documents/active-track.txt").exists()
 out=Path("parity-action-evidence")
 import json
+archives=sorted((container/"tmp").glob("SailingGPS-waypoints-*.json"))
+assert len(archives)==1,archives
+archive=json.loads(archives[0].read_text())
+assert archive["format"]=="sailing-gps-waypoints"
+assert [(w["name"],w["group"]) for w in archive["waypoints"]]==[("TEST A","デモ海域")],archive
+(out/"map-group-export.json").write_bytes(archives[0].read_bytes())
+(out/"map-group-export.txt").write_text("PASS iPhone: the generated share file contains only the selected group. No external destination selected.\n")
 saved=json.loads((container/"Documents/map-library-v2.json").read_text())
 lib=saved["library"]
 assert "デモ海域" not in lib["groups"],lib["groups"]

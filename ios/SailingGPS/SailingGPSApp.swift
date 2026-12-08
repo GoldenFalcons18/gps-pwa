@@ -1217,6 +1217,10 @@ struct ContentView: View {
                 var items=gps.waypoints
                 if items.count<3 { items.append(Waypoint(name:"TEST C",latitude:0.016,longitude:0.068)) }
                 if items.count>=3 {
+                    if ProcessInfo.processInfo.arguments.contains("--preview-group-export"),
+                       let first = items.firstIndex(where: { $0.name == "TEST A" }) {
+                        items[first].group = "デモ海域"
+                    }
                     var circle=MapFeature(name:"半径200m",kind:"circle");circle.waypointIDs=[items[0].id];circle.group="デモ海域"
                     var area=MapFeature(name:"囲みエリア",kind:"area");area.waypointIDs=Array(items.prefix(3)).map(\.id);area.color="#CC44AA";area.group="デモ海域"
                     var line=MapFeature(name:"地点間の直線",kind:"line");line.waypointIDs=Array(items.prefix(2)).map(\.id);line.color="#FFFF00";line.group="デモ海域"

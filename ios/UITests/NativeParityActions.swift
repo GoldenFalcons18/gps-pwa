@@ -98,6 +98,33 @@ final class NativeParityActions: XCTestCase {
         XCTAssertTrue(finished.waitForNonExistence(timeout: 8))
     }
 
+    func testMapExportGroupShowsShareSheet() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-displayMode", "1", "--preview-library", "--preview-library-overlays",
+                               "--preview-group-export", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        tap(app, "map-export-scope")
+        tap(app, "グループ")
+        tap(app, "map-export-group")
+        tap(app, "デモ海域")
+        tap(app, "JSON・地点のみ")
+        let preview = app.descendants(matching: .any).matching(NSPredicate(format:
+            "label BEGINSWITH %@ AND label CONTAINS[c] %@", "SailingGPS-waypoints-", ".json")).firstMatch
+        XCTAssertTrue(preview.waitForExistence(timeout: 35), app.debugDescription)
+        let shareAttachment = XCTAttachment(screenshot: app.screenshot())
+        shareAttachment.name = "iPhone map group JSON ready to share"
+        shareAttachment.lifetime = .keepAlways
+        add(shareAttachment)
+        // Do not choose an external recipient. Return to the same map library.
+        let close = app.buttons["Close"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 20), app.debugDescription)
+        close.tap()
+        XCTAssertTrue(preview.waitForNonExistence(timeout: 18))
+        let library = app.buttons["map-library-import"].firstMatch
+        XCTAssertTrue(library.waitForExistence(timeout: 12))
+        XCTAssertTrue(library.isHittable)
+    }
+
     func testMapGroupDeleteCancelAndCommit() {
         let app = XCUIApplication()
         app.launchArguments = ["-displayMode", "1", "--preview-library-overlays", "--preview-library"]

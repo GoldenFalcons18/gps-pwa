@@ -40,7 +40,11 @@ struct MapLibraryView: View {
                 }
                 Section("エクスポート") {
                     Picker("対象",selection:$scope) { Text("全件").tag("all");Text("グループ").tag("group");Text("選択した地点").tag("selected") }
-                    if scope == "group" { Picker("グループ",selection:$exportGroup) { ForEach(exportFolders, id: \.self) { Text($0).tag($0) } } }
+                        .accessibilityIdentifier("map-export-scope")
+                    if scope == "group" {
+                        Picker("グループ",selection:$exportGroup) { ForEach(exportFolders, id: \.self) { Text($0).tag($0) } }
+                            .accessibilityIdentifier("map-export-group")
+                    }
                     HStack { Button("KMZ"){output("kmz")};Spacer();Button("KML"){output("kml")};Spacer();Button("JSON・地点のみ"){output("json")} }
                 }
                 Section("グループ") {
