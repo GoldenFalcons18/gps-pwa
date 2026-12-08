@@ -220,6 +220,11 @@ try:
         assert all(nodes[name].get('text') for name in labels)
         if target == 'legacy':
             assert [nodes[name].get('text') for name in labels] == ['83%','3.15秒','5.15秒','1.15秒']
+        # UIAutomator can report a slider underneath the emulator navigation bar.
+        # Scroll its touch point clear of that strip before issuing any gesture.
+        safe_bottom = height * 93 // 100
+        for name, (x1,y1,x2,y2) in zip(order, boxes):
+            assert (y1+y2)//2 < safe_bottom, ('scroll clear of navigation',name,y1,y2,safe_bottom)
         for x1,y1,x2,y2 in boxes:
             print(x1+(x2-x1)//4,(y1+y2)//2,x1+(x2-x1)*3//4)
 except (AssertionError,ET.ParseError,KeyError,ValueError) as error:
