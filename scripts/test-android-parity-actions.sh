@@ -147,21 +147,58 @@ PY
 printf '%s' '<map><int name="displayMode" value="4"/><boolean name="signalHornEnabled" value="false"/></map>' | adb shell run-as "$APP" sh -c "'cat > shared_prefs/display.xml'"
 adb logcat -c
 adb shell am start -W -n "$APP/.MainActivity" >/dev/null
-tap signal-clock
-sleep 1
+# Resolve from the active UI each time. Logged layout coordinates can refer
+# to the previous dialog window and hit the underlying app menu instead.
+signal_booking_control() {
+  local stage=$1 attempt xy
+  for attempt in {1..8}; do
+    adb shell rm -f /sdcard/parity-booking.xml
+    adb shell uiautomator dump /sdcard/parity-booking.xml >/dev/null 2>&1 || continue
+    adb exec-out cat /sdcard/parity-booking.xml > "/tmp/android-booking-$stage.xml"
+    if xy=$(python3 - "$stage" "/tmp/android-booking-$stage.xml" <<'PYBOOKUI'
+import re,sys,xml.etree.ElementTree as ET
+stage,path=sys.argv[1:]
+nodes=[n for n in ET.parse(path).iter("node")
+       if n.get("package")=="com.goldenfalcons.sailinggps"]
+title=any(n.get("text")=="開始時刻を予約" for n in nodes)
+if stage=="open":
+    assert not title
+    found=[n for n in nodes if n.get("resource-id","").endswith("/btnSignalReset")]
+elif stage in {"cancel","confirm"}:
+    assert title
+    label={"cancel":"キャンセル","confirm":"予約"}[stage]
+    found=[n for n in nodes if n.get("text")==label]
+else:
+    assert not title
+    assert any(n.get("resource-id","").endswith("/btnSignalStart") and
+               n.get("text")=="クラス旗待ち（取消）" for n in nodes)
+    sys.exit(0)
+found=[n for n in found if n.get("enabled")=="true" and n.get("clickable")=="true"]
+assert len(found)==1,(stage,len(found))
+x1,y1,x2,y2=map(int,re.findall(r"\d+",found[0].get("bounds","")))
+assert x1<x2 and y1<y2
+print((x1+x2)//2,(y1+y2)//2)
+PYBOOKUI
+    ); then
+      printf '%s\n' "$xy"
+      return
+    fi
+  done
+  cp "/tmp/android-booking-$stage.xml" "screenshots/android-booking-$stage-failed.xml" || true
+  adb exec-out screencap -p > "screenshots/Android-booking-$stage-failed.png"
+  return 1
+}
+booking_xy=$(signal_booking_control open)
+adb shell input tap $booking_xy
+booking_xy=$(signal_booking_control cancel)
 adb exec-out screencap -p > screenshots/Android-signal-schedule.png
-adb shell input keyevent 4
-sleep 1
+adb shell input tap $booking_xy
+booking_xy=$(signal_booking_control open)
 adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/before-native-schedule.xml
-BOOK_BEFORE=$(adb logcat -d -s SailingUiBounds | grep -Fc 'ACTION label=schedule-book' || true)
-tap signal-clock
-for _ in {1..12}; do
-  BOOK_NOW=$(adb logcat -d -s SailingUiBounds | grep -Fc 'ACTION label=schedule-book' || true)
-  if (( BOOK_NOW > BOOK_BEFORE )); then break; fi
-  sleep 1
-done
-(( BOOK_NOW > BOOK_BEFORE ))
-tap schedule-book
+adb shell input tap $booking_xy
+booking_xy=$(signal_booking_control confirm)
+adb shell input tap $booking_xy
+signal_booking_control closed >/dev/null
 for _ in {1..8}; do
   adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/after-native-schedule.xml
   grep -Fq 'signalElapsedStartAt' /tmp/after-native-schedule.xml && break

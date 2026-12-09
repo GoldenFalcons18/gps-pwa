@@ -455,16 +455,28 @@ final class NativeParityActions: XCTestCase {
         let filename = preview.label
         print("Map Files fixture: \(filename)")
         let saveAction = app.cells["Save to Files"].firstMatch
-        XCTAssertTrue(saveAction.waitForExistence(timeout: 25), app.debugDescription)
+        guard saveAction.waitForExistence(timeout: 25), saveAction.isHittable else {
+            XCTFail("Save to Files is not actionable: \(app.debugDescription)")
+            return
+        }
         saveAction.tap()
 
-        // Choose an explicitly local destination; never use iCloud or a recipient.
+        // A remote action may register before the system share sheet has settled.
+        // Retry only when the same share sheet is still visible and actionable.
+        // Never pick a suggested destination or any external recipient.
         let local = app.staticTexts["On My iPhone"].firstMatch
+        let browse = app.buttons["Browse"].firstMatch
         if !local.waitForExistence(timeout: 12) {
-            let browse = app.buttons["Browse"].firstMatch
-            if browse.isHittable { browse.tap() }
+            if preview.exists && saveAction.exists && saveAction.isHittable {
+                saveAction.tap()
+                _ = local.waitForExistence(timeout: 12)
+            }
+            if !local.exists && browse.exists && browse.isHittable { browse.tap() }
         }
-        XCTAssertTrue(local.waitForExistence(timeout: 25), app.debugDescription)
+        guard local.waitForExistence(timeout: 25), local.isHittable else {
+            XCTFail("Local Files destination is not actionable: \(app.debugDescription)")
+            return
+        }
         local.tap()
         let save = app.buttons["Save"].firstMatch
         XCTAssertTrue(save.waitForExistence(timeout: 25), app.debugDescription)
