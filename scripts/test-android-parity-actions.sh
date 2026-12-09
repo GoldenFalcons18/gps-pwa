@@ -626,23 +626,60 @@ printf '%s\n' 'PASS Android UI: both endpoint controls disabled after the emulat
 
 # Reset only the active line and timer, not the saved map data.
 tap timer-preset-3
-adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/start-line-before-reset.xml
-tap timer-reset
+adb exec-out run-as "$APP" cat shared_prefs/display.xml > screenshots/start-line-before-reset.xml
+reset_button_coordinates() {
+  adb shell rm -f /sdcard/timer-reset-button.xml
+  timeout 12s adb shell uiautomator dump /sdcard/timer-reset-button.xml >/dev/null || true
+  adb exec-out cat /sdcard/timer-reset-button.xml > screenshots/timer-reset-button.xml 2>/dev/null || true
+  python3 - <<'PYRESETXY'
+import re,xml.etree.ElementTree as E
+nodes=[n for n in E.parse('screenshots/timer-reset-button.xml').iter('node')
+       if n.get('resource-id')=='com.goldenfalcons.sailinggps:id/btnResetTimer']
+assert len(nodes)==1 and nodes[0].get('text')=='リセット' and nodes[0].get('enabled')=='true',nodes
+a,b,c,d=map(int,re.findall(r'\d+',nodes[0].get('bounds','')))
+assert 0<=a<c and 0<=b<d
+print((a+c)//2,(b+d)//2)
+PYRESETXY
+}
+reset_xy=
+for _ in {1..5}; do
+  if reset_xy=$(reset_button_coordinates); then break; fi
+  sleep 1
+done
+test -n "$reset_xy"
+adb shell input tap $reset_xy
+# SharedPreferences.apply() persists asynchronously: observe the write before
+# force-stopping the process, so a killed writer cannot invalidate the test.
+line_reset_written() {
+  adb exec-out run-as "$APP" cat shared_prefs/display.xml > screenshots/start-line-written-reset.xml
+  python3 - <<'PYRESETWRITE'
+import xml.etree.ElementTree as E
+keys={n.get('name') for n in E.parse('screenshots/start-line-written-reset.xml').getroot()}
+assert not keys.intersection('startLine.'+end+'.'+part
+                             for end in ('outer','signal') for part in ('set','lat','lon')),keys
+PYRESETWRITE
+}
+for _ in {1..8}; do
+  if line_reset_written; then break; fi
+  sleep 1
+done
+line_reset_written
 adb shell am force-stop "$APP"
 adb shell am start -W -n "$APP/.MainActivity" >/dev/null
-adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/start-line-after-reset.xml
+adb exec-out run-as "$APP" cat shared_prefs/display.xml > screenshots/start-line-after-reset.xml
 adb exec-out run-as "$APP" cat shared_prefs/waypoints.xml > /tmp/start-line-after-reset-library.xml
 cmp /tmp/timer-endpoint-signal-updated-library.xml /tmp/start-line-after-reset-library.xml
 python3 - <<'PYLINERESET'
 import xml.etree.ElementTree as E
 def prefs(phase):
     return {n.get('name'): (n.get('value') or n.text) for n in
-            E.parse('/tmp/start-line-'+phase+'-reset.xml').getroot()}
+            E.parse('screenshots/start-line-'+phase+'-reset.xml').getroot()}
 before, after = prefs('before'), prefs('after')
 for kind in ('outer','signal'):
     prefix='startLine.'+kind+'.'
     for suffix in ('set','lat','lon'):
-        assert prefix+suffix in before and prefix+suffix not in after,(kind,suffix)
+        assert prefix+suffix in before,('missing before',kind,suffix)
+        assert prefix+suffix not in after,('restored after restart',kind,suffix)
     assert before[prefix+'set']=='true',kind
     assert after[prefix+'waypointId']==before[prefix+'waypointId'],kind
 assert 'startTimerEndAt' not in after and 'startTimerPausedSeconds' not in after
