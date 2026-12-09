@@ -3,9 +3,9 @@ name: iPhone compile check
 on:
   workflow_dispatch:
   pull_request:
-    paths: ['ios/**', '.github/workflows/ios-build.yml']
+    paths: ['ios/**', '.github/workflows/ios-build.yml', 'scripts/prepare-ios-native-parity.sh', 'scripts/test-ios-parity-actions.sh', 'scripts/capture-ios-dashboard.sh']
   push:
-    paths: ['ios/**', '.github/workflows/ios-build.yml']
+    paths: ['ios/**', '.github/workflows/ios-build.yml', 'scripts/prepare-ios-native-parity.sh', 'scripts/test-ios-parity-actions.sh', 'scripts/capture-ios-dashboard.sh']
 permissions:
   contents: read
 jobs:
@@ -32,8 +32,26 @@ jobs:
         run: xcodebuild -project SailingGPS.xcodeproj -scheme SailingGPS -destination 'generic/platform=iOS' -configuration Release -derivedDataPath device-build CODE_SIGNING_ALLOWED=NO build
         working-directory: ios
 
+      - name: Prepare a fresh iPhone simulator for native interaction tests
+        timeout-minutes: 12
+        run: bash scripts/prepare-ios-native-parity.sh
+      - name: Verify native iPhone interactions
+        run: bash scripts/test-ios-parity-actions.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iPhone-native-interaction-results
+          path: ios/parity-actions.xcresult
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iPhone-native-interaction-evidence
+          path: ios/parity-action-evidence/
+          if-no-files-found: ignore
       - name: Capture Watch navigation and speed previews
         id: watch-capture
+        if: ${{ !cancelled() }}
         timeout-minutes: 18
         continue-on-error: true
         working-directory: ios
@@ -92,11 +110,19 @@ jobs:
           if-no-files-found: ignore
       - name: Capture simulator dashboard screenshots
         id: iphone-capture
+        if: ${{ !cancelled() }}
         continue-on-error: true
         timeout-minutes: 25
         run: |
-          set -o pipefail
+          set -euo pipefail
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["udid"] for k,a in d["devices"].items() if "iOS-" in k for x in a if x["name"].startswith("iPhone")))')
+          APP=com.goldenfalcons.sailinggps
+          # Keep presentation fixtures independent from earlier UI interactions.
+          if xcrun simctl get_app_container "$DEVICE" "$APP" data >/dev/null 2>&1; then
+            xcrun simctl uninstall "$DEVICE" "$APP"
+          fi
           log=$(mktemp)
+          trap 'rm -f "$log"' EXIT
           if bash scripts/capture-ios-dashboard.sh 2>&1 | tee "$log"; then
             exit 0
           else
@@ -117,30 +143,6 @@ jobs:
         with:
           name: iPhone-dashboard-screenshots
           path: ios/screenshots/*.png
-          if-no-files-found: ignore
-      - name: Prepare iPhone for UI tests if dashboard capture failed
-        if: ${{ !cancelled() && steps.iphone-capture.outcome == 'failure' }}
-        working-directory: ios
-        timeout-minutes: 12
-        run: |
-          set -euo pipefail
-          DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["udid"] for a in d["devices"].values() for x in a if x["name"].startswith("iPhone")))')
-          xcrun simctl boot "$DEVICE" || true
-          xcrun simctl bootstatus "$DEVICE" -b
-          xcrun simctl install "$DEVICE" build/Build/Products/Debug-iphonesimulator/SailingGPS.app
-      - name: Verify recording and CSV sharing through the iPhone UI
-        run: bash scripts/test-ios-parity-actions.sh
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: iPhone-native-interaction-results
-          path: ios/parity-actions.xcresult
-          if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: iPhone-native-interaction-evidence
-          path: ios/parity-action-evidence/
           if-no-files-found: ignore
       - name: Report unsuccessful simulator captures after native iPhone checks
         if: ${{ always() && (steps.watch-capture.outcome == 'failure' || steps.iphone-capture.outcome == 'failure') }}
