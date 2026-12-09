@@ -673,8 +673,24 @@ final class NativeParityActions: XCTestCase {
 
     private func verifyWindMarkClearAll(_ app: XCUIApplication) {
         let clear = app.buttons["clear-wind-mark"].firstMatch
+        let windBefore = app.staticTexts["記録済み: 4件"].firstMatch
         let windCount = app.staticTexts["記録済み: 3件"].firstMatch
-        let markCount = app.staticTexts["記録済み: 2件"].firstMatch
+        let markCount = app.staticTexts["記録済み: 1件"].firstMatch
+        XCTAssertTrue(windBefore.waitForExistence(timeout: 12))
+        if !app.buttons["wind-mark-day"].firstMatch.isHittable { app.swipeUp() }
+        tap(app, "wind-mark-day")
+        tap(app, "2026-01-01")
+        XCTAssertTrue(app.staticTexts["マーク 1件・風 1件"].firstMatch.waitForExistence(timeout: 12))
+        tap(app, "delete-wind-mark-day")
+        let dayAlert = app.alerts["選んだ日の記録を削除しますか？"].firstMatch
+        XCTAssertTrue(dayAlert.waitForExistence(timeout: 10))
+        dayAlert.buttons["キャンセル"].tap()
+        XCTAssertTrue(windBefore.waitForExistence(timeout: 12))
+        tap(app, "delete-wind-mark-day")
+        XCTAssertTrue(dayAlert.waitForExistence(timeout: 10))
+        dayAlert.buttons["削除"].tap()
+        app.terminate()
+        app.launch()
         XCTAssertTrue(windCount.waitForExistence(timeout: 12))
         tap(app, "clear-wind-mark")
         let alert = app.alerts["風・マークの記録を全削除しますか？"].firstMatch

@@ -16,7 +16,7 @@ rm -f "$DATA"/tmp/SailingGPS-waypoints-*.json "$DATA/tmp/parity-withhold-locatio
 rm -rf "$DATA/Documents/tracks" "$DATA/Documents/active-track.txt" "$DATA/Documents/wind-mark-logs" "$DATA/tmp/shared-csv"
 mkdir -p "$DATA/Documents/wind-mark-logs"
 printf '%s' '[{"date":"2026-01-01","time":"10:15:00","mark_tag":"DELETE-MARK","latitude":0.01,"longitude":0.05}]' > "$DATA/Documents/wind-mark-logs/mark-log.json"
-printf '%s' '[{"time":"10:15:00","latitude":0.01,"longitude":0.05,"wind_from_deg":270,"wind_speed_kn":12},{"time":"2026-12-08T23:40:00Z","latitude":0.017,"longitude":0.061,"wind_from_deg":215,"wind_speed_kn":9.25}]' > "$DATA/Documents/wind-mark-logs/wind-log.json"
+printf '%s' '[{"date":"2026-01-01","time":"10:15:00","latitude":0.01,"longitude":0.05,"wind_from_deg":270,"wind_speed_kn":12},{"time":"2026-12-08T23:40:00Z","latitude":0.017,"longitude":0.061,"wind_from_deg":215,"wind_speed_kn":9.25},{"time":"17:38:00","latitude":0.018,"longitude":0.062,"wind_from_deg":14,"wind_speed_kn":7.25}]' > "$DATA/Documents/wind-mark-logs/wind-log.json"
 # Feed real simulated Core Location fixes; pause once the endpoint test has
 # actually saved both initial points, then recover at a different coordinate.
 (
@@ -165,13 +165,13 @@ def rows(kind,header):
 mark=rows("mark","date,time,mark_tag,latitude,longitude".split(","))
 wind=rows("wind","time,latitude,longitude,wind_from_deg,wind_speed_kn".split(","))
 assert [row["mark_tag"] for row in mark]==["DELETE-MARK","2S"],mark
-assert [float(row["wind_speed_kn"]) for row in wind]==[12,9.25,8.5],wind
+assert [float(row["wind_speed_kn"]) for row in wind]==[12,9.25,7.25,8.5],wind
 import re
 assert re.fullmatch(r"\d{2}:\d{2}:\d{2}",wind[1]["time"]),wind
 logs=container/"Documents/wind-mark-logs"
 assert not (logs/"mark-log.json").exists(), "Mark rows returned after relaunch"
 assert not (logs/"wind-log.json").exists(), "Wind rows returned after relaunch"
-(out/"wind-mark-clear-all.txt").write_text("PASS iPhone UI: cancellation keeps both counts, confirmation clears both logs across relaunch, and two saved tracks remain.\n")
+(out/"wind-mark-clear-all.txt").write_text("PASS iPhone UI: dated deletion removes only the selected day (other and undated rows remain across relaunch); all-delete still clears both logs; two saved tracks remain.\n")
 assert abs(float(mark[-1]["latitude"])-.020)<.002,mark
 assert float(wind[-1]["wind_from_deg"])==0 and float(wind[-1]["wind_speed_kn"])==8.5,wind
 (out/"csv.txt").write_text("PASS iPhone UI: synthetic mark and wind were recorded; sharing generated valid CSVs. No recipient selected.\n")

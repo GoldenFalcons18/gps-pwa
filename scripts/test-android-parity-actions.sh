@@ -140,13 +140,19 @@ stage=sys.argv[1]
 nodes=[n for n in ET.parse("/tmp/parity-clear.xml").iter("node")
        if n.get("package")=="com.goldenfalcons.sailinggps"]
 title=any(n.get("text")=="風・マークの記録を全削除しますか？" for n in nodes)
-if stage=="empty":
-    assert not title and any(n.get("text")=="記録済み: 0件" for n in nodes)
-    assert any(n.get("text")=="全削除" and n.get("enabled")=="false" for n in nodes)
+day_title=any(n.get("text")=="選んだ日の記録を削除しますか？" for n in nodes)
+if stage in {"empty","after-day"}:
+    assert not title and not day_title
+    assert any(n.get("text")==("記録済み: 0件" if stage=="empty" else "記録済み: 3件") for n in nodes)
+    if stage=="empty": assert any(n.get("text")=="全削除" and n.get("enabled")=="false" for n in nodes)
     sys.exit(0)
-assert title == (stage!="open")
-label="キャンセル" if stage=="cancel" else "全削除"
-hits=[n for n in nodes if n.get("text")==label and n.get("enabled")=="true" and n.get("clickable")=="true"]
+if stage in {"open","cancel","confirm"}:
+    assert title == (stage!="open") and not day_title
+elif stage in {"day-open","day-cancel","day-confirm"}:
+    assert not title and day_title == (stage!="day-open")
+label={"cancel":"キャンセル","day-cancel":"キャンセル","date-open":"日付を選択",
+       "date-select":"2026-01-01","day-open":"選んだ日を削除","day-confirm":"削除"}.get(stage,"全削除")
+hits=[n for n in nodes if n.get("text")==label and n.get("enabled")=="true" and (n.get("clickable")=="true" or stage=="date-select")]
 assert len(hits)==1,(stage,len(hits))
 x1,y1,x2,y2=map(int,re.findall(r"\d+",hits[0].get("bounds","")))
 assert x1<x2 and y1<y2
@@ -156,14 +162,69 @@ PYCLEARUI
       if [[ -n "$xy" ]]; then adb shell input tap $xy; fi
       return
     fi
+    if [[ "$stage" == date-open || "$stage" == open || "$stage" == empty || "$stage" == day-open ]]; then
+      read -r clear_width clear_height < <(adb shell wm size | tr -d '\r' | tail -1 | grep -Eo '[0-9]+x[0-9]+' | tr x ' ')
+      adb shell input swipe "$((clear_width/2))" "$((clear_height*4/5))" "$((clear_width/2))" "$((clear_height/2))" 300 </dev/null
+    fi
+    if [[ "$stage" == after-day ]]; then
+      read -r clear_width clear_height < <(adb shell wm size | tr -d '\r' | tail -1 | grep -Eo '[0-9]+x[0-9]+' | tr x ' ')
+      adb shell input swipe "$((clear_width/2))" "$((clear_height/2))" "$((clear_width/2))" "$((clear_height*4/5))" 300 </dev/null
+    fi
   done
   cp /tmp/parity-clear.xml "screenshots/android-clear-$stage-failed.xml" || true
   adb exec-out screencap -p > "screenshots/Android-clear-$stage-failed.png"
   return 1
 }
+# Seed a past date in both logs, plus legacy dated and undated wind.
+for TAB in mark wind; do
+  adb exec-out run-as "$APP" cat "files/wind-mark-logs/$TAB-log.json" > "/tmp/day-original-$TAB.json"
+done
+python3 - <<'PYDAYSEED'
+import json,re
+from pathlib import Path
+for kind in ("mark","wind"):
+    saved=json.loads(Path(f"/tmp/day-original-{kind}.json").read_text())
+    assert len(saved)==1 and re.fullmatch(r"\d{4}-\d{2}-\d{2}",saved[0]["date"]),saved
+    extra=[dict(saved[0],date="2026-01-01",time="10:15:00")]
+    if kind=="wind":
+        legacy={k:v for k,v in saved[0].items() if k!="date"}
+        extra.extend([dict(legacy,time="2026-12-08T23:40:00Z"),dict(legacy,time="17:38:00")])
+    Path(f"/tmp/day-seed-{kind}.json").write_text(json.dumps(saved+extra))
+    Path(f"/tmp/day-keepers-{kind}.json").write_text(json.dumps(saved+extra[1:]))
+PYDAYSEED
+for TAB in mark wind; do
+  adb shell run-as "$APP" sh -c "'cat > files/wind-mark-logs/$TAB-log.json'" < "/tmp/day-seed-$TAB.json"
+done
 adb shell am start -W -n "$APP/.MainActivity" --ez previewWindMarkLog true --ez previewWindTab true >/dev/null
-adb exec-out run-as "$APP" sha256sum files/wind-mark-logs/mark-log.json files/wind-mark-logs/wind-log.json > /tmp/logs-before-cancel.txt
 adb exec-out run-as "$APP" sha256sum "files/tracks/$FIRST" "files/tracks/$SECOND" > /tmp/tracks-before-clear.txt
+clear_logs_ui date-open
+clear_logs_ui date-select
+clear_logs_ui day-open
+clear_logs_ui day-cancel
+for TAB in mark wind; do
+  adb exec-out run-as "$APP" cat "files/wind-mark-logs/$TAB-log.json" > "/tmp/day-cancelled-$TAB.json"
+  cmp "/tmp/day-seed-$TAB.json" "/tmp/day-cancelled-$TAB.json"
+done
+clear_logs_ui day-open
+clear_logs_ui day-confirm
+clear_logs_ui after-day
+adb shell am force-stop "$APP"
+adb shell am start -W -n "$APP/.MainActivity" --ez previewWindMarkLog true --ez previewWindTab true >/dev/null
+clear_logs_ui after-day
+for TAB in mark wind; do
+  adb exec-out run-as "$APP" cat "files/wind-mark-logs/$TAB-log.json" > "screenshots/android-day-keepers-$TAB.json"
+done
+python3 - <<'PYDAYVERIFY'
+import json
+from pathlib import Path
+for kind in ("mark","wind"):
+    before=json.loads(Path(f"/tmp/day-keepers-{kind}.json").read_text())
+    after=json.loads(Path(f"screenshots/android-day-keepers-{kind}.json").read_text())
+    assert before==after,(kind,before,after)
+PYDAYVERIFY
+printf '%s\n' 'PASS Android UI: daily recording stores a date; cancel preserves both files; dated deletion retains other days and undated rows across restart.' > screenshots/android-wind-mark-day.txt
+
+adb exec-out run-as "$APP" sha256sum files/wind-mark-logs/mark-log.json files/wind-mark-logs/wind-log.json > /tmp/logs-before-cancel.txt
 clear_logs_ui open
 clear_logs_ui cancel
 adb exec-out run-as "$APP" sha256sum files/wind-mark-logs/mark-log.json files/wind-mark-logs/wind-log.json > /tmp/logs-after-cancel.txt
