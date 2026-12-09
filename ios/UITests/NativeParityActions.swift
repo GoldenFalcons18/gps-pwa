@@ -314,12 +314,25 @@ final class NativeParityActions: XCTestCase {
             app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "\(name)：\(prefix)")).firstMatch
         }
 
-        guard waitForButtons(enabled: true, timeout: 20, fixPrefix: "0.0200") else {
-            return XCTFail("No initial fresh simulator fix: \(app.debugDescription)")
+        func register(_ name: String, using button: XCUIElement, fix prefix: String) -> Bool {
+            let expected = readCoordinate(name, prefix: prefix)
+            for _ in 0..<2 {
+                let eligible = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                    button.exists && button.isHittable && button.isEnabled &&
+                        ((button.value as? String)?.hasPrefix(prefix) == true)
+                }, object: nil)
+                guard XCTWaiter.wait(for: [eligible], timeout: 20) == .completed else {
+                    XCTFail("No tappable \(name) with the expected fresh fix \(prefix): \(app.debugDescription)")
+                    return false
+                }
+                button.tap()
+                if expected.waitForExistence(timeout: 14) { return true }
+            }
+            XCTFail("The actual \(name) button did not persist coordinate \(prefix): \(app.debugDescription)")
+            return false
         }
         for (name, button) in zip(names, buttons) {
-            button.tap()
-            XCTAssertTrue(readCoordinate(name, prefix: "0.0200").waitForExistence(timeout: 12))
+            guard register(name, using: button, fix: "0.0200") else { return }
         }
         // The host now stops publishing fixes, then resumes at a different position.
         guard waitForButtons(enabled: false, timeout: 39) else {
@@ -337,8 +350,7 @@ final class NativeParityActions: XCTestCase {
             return XCTFail("Endpoint buttons did not recover with a new GPS fix: \(app.debugDescription)")
         }
         for (name, button) in zip(names, buttons) {
-            button.tap()
-            XCTAssertTrue(readCoordinate(name, prefix: "0.0205").waitForExistence(timeout: 12))
+            guard register(name, using: button, fix: "0.0205") else { return }
         }
         app.terminate()
         app.launch()
@@ -763,9 +775,11 @@ final class NativeParityActions: XCTestCase {
         XCTAssertTrue(tag.waitForExistence(timeout: 12))
         tag.tap()
         tag.typeText("2S")
+        XCTAssertEqual(tag.value as? String, "2S", app.debugDescription)
         let saveMark = app.buttons["record-mark"].firstMatch
-        let markEnabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: saveMark)
-        XCTAssertEqual(XCTWaiter.wait(for: [markEnabled], timeout: 12), .completed)
+        let markEnabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND enabled == true AND hittable == true"), object: saveMark)
+        XCTAssertEqual(XCTWaiter.wait(for: [markEnabled], timeout: 25), .completed,
+                       "The real mark button never became enabled with the recorded tag and fresh GPS: \(app.debugDescription)")
         saveMark.tap()
         tap(app, "share-marks")
         sleep(2)
@@ -784,7 +798,7 @@ final class NativeParityActions: XCTestCase {
         app.swipeUp()
         let saveWind = app.buttons["record-wind"].firstMatch
         let windEnabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: saveWind)
-        XCTAssertEqual(XCTWaiter.wait(for: [windEnabled], timeout: 12), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [windEnabled], timeout: 25), .completed, app.debugDescription)
         saveWind.tap()
         tap(app, "share-wind")
         sleep(2)

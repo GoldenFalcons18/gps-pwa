@@ -20,16 +20,26 @@ printf '%s' '[{"date":"2026-01-01","time":"10:15:00","latitude":0.01,"longitude"
 # Feed real simulated Core Location fixes; pause once the endpoint test has
 # actually saved both initial points, then recover at a different coordinate.
 (
+  publish_fix() {
+    local coordinate="$1" tries
+    for tries in 1 2 3; do
+      if xcrun simctl location "$DEVICE" set "$coordinate"; then return 0; fi
+      echo "Retry $tries: CoreSimulator rejected synthetic fix $coordinate" >&2
+      sleep 1
+    done
+    return 1
+  }
+  echo 'Publishing a fresh synthetic Core Location fix every two seconds.'
   fix=0
   while :; do
     case $fix in
-      0) xcrun simctl location "$DEVICE" set "0.020000,0.069000"; fix=1 ;;
-      1) xcrun simctl location "$DEVICE" set "0.020005,0.069000"; fix=0 ;;
+      0) publish_fix "0.020000,0.069000"; fix=1 ;;
+      1) publish_fix "0.020000,0.069024"; fix=0 ;;
     esac
     active_data=$(xcrun simctl get_app_container "$DEVICE" "$APP" data 2>/dev/null || true)
     case "$active_data" in
       */CoreSimulator/Devices/*/data/Containers/Data/Application/*) ;;
-      *) sleep 5; continue ;;
+      *) sleep 2; continue ;;
     esac
     if DATA="$active_data" python3 - <<'PYFIX'
 import json, os
@@ -60,13 +70,13 @@ PYFIX
       printf '%s\n' 'Callback forwarding resumed; publishing a fresh synthetic fix.' |
         tee -a parity-action-evidence/timer-fix-feed.txt
       while :; do
-        xcrun simctl location "$DEVICE" set "0.020500,0.069000"
+        publish_fix "0.020500,0.069000"
         sleep 2
-        xcrun simctl location "$DEVICE" set "0.020510,0.069010"
+        publish_fix "0.020500,0.069014"
         sleep 2
       done
     fi
-    sleep 5
+    sleep 2
   done
 ) &
 FIX_FEED=$!
