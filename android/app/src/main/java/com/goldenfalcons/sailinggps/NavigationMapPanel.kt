@@ -54,6 +54,8 @@ class NavigationMapPanel(
     private val createWaypoint: (Double, Double) -> Unit,
     private val editWaypoint: (Waypoint) -> Unit
 ) {
+    private val cameraTestEvidence = BuildConfig.DEBUG &&
+        (context as? android.app.Activity)?.intent?.getBooleanExtra("verifyMapCamera", false) == true
     private val appContext = context
     private val mapView: MapView
     private var map: MapLibreMap? = null
@@ -144,6 +146,13 @@ class NavigationMapPanel(
             readyMap.addOnCameraIdleListener {
                 if (!following) synchronizeScaleFromCamera(readyMap)
                 logWaypointTouchLocations(readyMap)
+                if (cameraTestEvidence) {
+                    val position = readyMap.cameraPosition
+                    position.target?.let {
+                        android.util.Log.d("SailingUiBounds",
+                            "QA_MAP_CAMERA zoom=${position.zoom} follow=$following lat=${it.latitude} lon=${it.longitude}")
+                    }
+                }
             }
         }
         container.addView(mapView, FrameLayout.LayoutParams(-1, -1))
@@ -167,6 +176,7 @@ class NavigationMapPanel(
                 minWidth = 0
                 minHeight = 0
                 setOnClickListener { zoomBy(if (index == 0) 1.0 else -1.0) }
+                logCameraTestControl(this, if (index == 0) "plus" else "minus")
             }, LinearLayout.LayoutParams(
                 (40 * context.resources.displayMetrics.density).toInt(),
                 (40 * context.resources.displayMetrics.density).toInt()
@@ -191,6 +201,7 @@ class NavigationMapPanel(
             backgroundTintList = null
             setPadding(0, 0, 0, 0)
             setOnClickListener { followLocation() }
+            logCameraTestControl(this, "follow")
         }
         container.addView(locate, FrameLayout.LayoutParams(
             (40 * density).toInt(), (40 * density).toInt(),
@@ -201,6 +212,18 @@ class NavigationMapPanel(
         })
 
         log("Map initialized / OpenFreeMap / MapLibre")
+    }
+
+    private fun logCameraTestControl(view: View, name: String) {
+        if (!cameraTestEvidence) return
+        view.addOnLayoutChangeListener { control, _, _, _, _, _, _, _, _ ->
+            if (control.width > 0 && control.height > 0) {
+                val xy = IntArray(2)
+                control.getLocationOnScreen(xy)
+                android.util.Log.d("SailingUiBounds",
+                    "QA_MAP_CONTROL $name x=${xy[0] + control.width / 2} y=${xy[1] + control.height / 2}")
+            }
+        }
     }
 
     private fun logWaypointTouchLocations(readyMap: MapLibreMap) {

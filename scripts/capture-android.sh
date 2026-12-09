@@ -272,7 +272,7 @@ assert abs(lat)<1 and abs(lon)<1, (lat,lon)
 print(f'{lon+0.00055:.7f}', f'{lat-0.00040:.7f}')
 PYTOUCHGPS
 )
-adb shell am start -W -n "$APP/.MainActivity" --ez clearTarget true
+adb shell am start -W -n "$APP/.MainActivity" --ez clearTarget true --ez verifyMapCamera true
 adb emu geo fix "$TOUCH_LON" "$TOUCH_LAT"
 locate_test_pin() {
 local WP_TOUCH="" attempt
@@ -370,6 +370,41 @@ adb exec-out screencap -p > screenshots/Android-live-map-pan.png
 adb shell run-as "$APP" cat shared_prefs/waypoints.xml > screenshots/android-live-map-after-pan.xml
 cmp screenshots/tap-waypoints.xml screenshots/android-live-map-after-pan.xml
 printf '%s\n' 'PASS: live drag moved the projected pin to the right without changing the waypoint library or target.' > screenshots/android-live-map-pan.txt
+# Use real buttons on the panned map, reading only the renderer's idle state.
+python3 - "$TOUCH_LAT" "$TOUCH_LON" <<'PYCAMERA'
+import math,pathlib,re,subprocess,sys,time
+gps_lat,gps_lon=map(float,sys.argv[1:])
+root=pathlib.Path('screenshots')
+controls=dict((name,(x,y)) for name,x,y in re.findall(
+    r'QA_MAP_CONTROL (plus|minus|follow) x=(\d+) y=(\d+)',
+    (root/'touch-bounds.log').read_text()))
+assert set(controls)=={'plus','minus','follow'}, controls
+camera=re.compile(r'QA_MAP_CAMERA zoom=([^ ]+) follow=(true|false) lat=([^ ]+) lon=(\S+)')
+def snapshots():
+    log=subprocess.check_output(['adb','logcat','-d','-s','SailingUiBounds'],text=True)
+    (root/'android-live-map-camera.log').write_text(log)
+    return [(float(z), f=='true', float(lat), float(lon)) for z,f,lat,lon in camera.findall(log)]
+def after_tap(name,matches):
+    before=len(snapshots())
+    subprocess.run(['adb','shell','input','tap',*controls[name]],check=True)
+    deadline=time.monotonic()+15
+    while time.monotonic()<deadline:
+        rows=snapshots()
+        if len(rows)>before and matches(rows[-1]): return rows[-1]
+        time.sleep(0.5)
+    raise AssertionError((name,rows[-5:]))
+start=snapshots()[-1]
+assert not start[1], start
+closer=after_tap('plus', lambda q: not q[1] and math.isclose(q[0]-start[0],1.0,abs_tol=0.08))
+wider=after_tap('minus', lambda q: not q[1] and math.isclose(q[0],start[0],abs_tol=0.08))
+assert math.hypot(wider[2]-gps_lat,wider[3]-gps_lon)>0.00003, (wider,gps_lat,gps_lon)
+followed=after_tap('follow', lambda q: q[1] and math.hypot(q[2]-gps_lat,q[3]-gps_lon)<0.00003)
+(root/'android-live-map-camera.txt').write_text(
+    f'PASS: actual Zoom +/− changed {start[0]:.3f} → {closer[0]:.3f} → {wider[0]:.3f}; '
+    f'Follow restored the synthetic GPS center at ({followed[2]:.6f}, {followed[3]:.6f}).\n')
+PYCAMERA
+adb shell run-as "$APP" cat shared_prefs/waypoints.xml > screenshots/android-live-map-after-camera.xml
+cmp screenshots/tap-waypoints.xml screenshots/android-live-map-after-camera.xml
 # With the same saved pin hidden, resolve its fresh projected position on
 # restart. The real long press there must open generic map actions, not edit.
 adb shell am force-stop "$APP"
