@@ -50,17 +50,17 @@ PYFIX
       trap 'rm -f "$gate"' EXIT
       printf '%s\n' 'Initial endpoint IDs captured; no fresh callbacks forwarded during the fixture.' |
         tee parity-action-evidence/timer-fix-feed.txt
-      xcrun simctl location "$DEVICE" clear
+      # Keep the simulator provider connected. Clearing it can leave locationd
+      # waiting to reacquire, independently of the app's stale-fix behavior.
       sleep 34
-      xcrun simctl location "$DEVICE" set "0.020500,0.069000"
       rm -f "$gate"
-      printf '%s\n' 'Forwarding resumed with a new simulated coordinate.' |
+      printf '%s\n' 'Callback forwarding resumed; publishing a fresh synthetic fix.' |
         tee -a parity-action-evidence/timer-fix-feed.txt
       while :; do
         xcrun simctl location "$DEVICE" set "0.020500,0.069000"
-        sleep 5
-        xcrun simctl location "$DEVICE" set "0.020505,0.069000"
-        sleep 5
+        sleep 2
+        xcrun simctl location "$DEVICE" set "0.020510,0.069010"
+        sleep 2
       done
     fi
     sleep 5

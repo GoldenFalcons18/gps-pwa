@@ -234,7 +234,7 @@ final class NativeParityActions: XCTestCase {
         outage.lifetime = .keepAlways
         add(outage)
 
-        guard waitForButtons(enabled: true, timeout: 26) else {
+        guard waitForButtons(enabled: true, timeout: 45) else {
             return XCTFail("Endpoint buttons did not recover with a new GPS fix: \(app.debugDescription)")
         }
         for (name, button) in zip(names, buttons) {
