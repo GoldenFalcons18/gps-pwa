@@ -2311,6 +2311,28 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
             setTextColor(Color.WHITE); setHintTextColor(Color.LTGRAY)
         }
+        lateinit var clearLogs: Button
+        lateinit var chooseLogDay: Button
+        lateinit var deleteLogDay: Button
+        var logDay: String? = null
+        val dayCounts = label("", 14f)
+        val undated = label("日付不明の記録は日付別削除の対象外です。", 13f)
+        fun renderCounts() {
+            val marks = store.marks().size
+            val winds = store.winds().size
+            markCount.text = "記録済み: ${marks}件"
+            windCount.text = "記録済み: ${winds}件"
+            clearLogs.isEnabled = marks != 0 || winds != 0
+            val days = store.availableDays()
+            if (logDay?.let { it in days } != true) logDay = null
+            chooseLogDay.isEnabled = days.isNotEmpty()
+            chooseLogDay.text = logDay ?: "日付を選択"
+            deleteLogDay.isEnabled = logDay != null
+            val counts = logDay?.let(store::dayCounts)
+            dayCounts.visibility = if (counts == null) View.GONE else View.VISIBLE
+            dayCounts.text = counts?.let { "マーク ${it.first}件・風 ${it.second}件" } ?: ""
+            undated.visibility = if (store.hasUndatedRows()) View.VISIBLE else View.GONE
+        }
         fun renderLocation() {
             val text = "GPS位置: " + coordinate(currentPosition())
             locationLabel.text = text
@@ -2332,10 +2354,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             else if (tag.isEmpty()) Toast.makeText(this, "マーク名を入力してください", Toast.LENGTH_LONG).show()
             else {
                 val (date, time) = WindMarkLogStore.markDateTime()
-                store.add(MarkLogRow(date, time, tag, point.first, point.second))
-                markTagInput.text.clear()
-                markCount.text = "記録済み: " + store.marks().size + "件"
-                Toast.makeText(this, "マーク位置を記録しました", Toast.LENGTH_SHORT).show()
+                runCatching { store.add(MarkLogRow(date, time, tag, point.first, point.second)) }
+                    .onSuccess {
+                        markTagInput.text.clear()
+                        renderCounts()
+                        Toast.makeText(this, "マーク位置を記録しました", Toast.LENGTH_SHORT).show()
+                    }.onFailure(::transferError)
             }
         })
         markPanel.addView(markCount)
@@ -2353,14 +2377,17 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             val direction = directionInput.text.toString().toDoubleOrNull()
             val speed = speedInput.text.toString().toDoubleOrNull()
             if (point == null) Toast.makeText(this, "GPS位置を受信してから記録してください", Toast.LENGTH_LONG).show()
-            else if (direction == null || direction !in 0.0..360.0 || speed == null || speed < 0.0)
+            else if (direction == null || direction !in 0.0..360.0 || speed == null || !speed.isFinite() || speed < 0.0)
                 Toast.makeText(this, "風向は0〜359°、風速は0以上で入力してください", Toast.LENGTH_LONG).show()
             else {
-                store.add(WindLogRow(WindMarkLogStore.windTime(), point.first, point.second,
-                    if (direction == 360.0) 0.0 else direction, speed))
-                windCount.text = "記録済み: " + store.winds().size + "件"
-                renderLocation()
-                Toast.makeText(this, "風を記録しました", Toast.LENGTH_SHORT).show()
+                val (date, time) = WindMarkLogStore.markDateTime()
+                runCatching { store.add(WindLogRow(time, point.first, point.second,
+                    if (direction == 360.0) 0.0 else direction, speed, date)) }
+                    .onSuccess {
+                        renderCounts()
+                        renderLocation()
+                        Toast.makeText(this, "風を記録しました", Toast.LENGTH_SHORT).show()
+                    }.onFailure(::transferError)
             }
         })
         windPanel.addView(windCount)
@@ -2372,6 +2399,52 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         root.addView(tabs)
         root.addView(markPanel)
         root.addView(windPanel.apply { visibility = View.GONE })
+        root.addView(label("日付別の記録", 14f))
+        chooseLogDay = action("日付を選択") {
+            val days = store.availableDays()
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("日付を選択")
+                .setItems(days.toTypedArray()) { _, index ->
+                    logDay = days[index]
+                    renderCounts()
+                }
+                .setNegativeButton("キャンセル", null)
+                .show()
+        }
+        deleteLogDay = action("選んだ日を削除") {
+            logDay?.let { day ->
+                androidx.appcompat.app.AlertDialog.Builder(this)
+                    .setTitle("選んだ日の記録を削除しますか？")
+                    .setMessage("$day の風とマークだけを削除します。他の日・日付不明の記録・GPS航跡は残ります。")
+                    .setNegativeButton("キャンセル", null)
+                    .setPositiveButton("削除") { _, _ ->
+                        val result = runCatching { store.deleteDay(day) }
+                        renderCounts()
+                        result.onSuccess { Toast.makeText(this, "$day の記録を削除しました", Toast.LENGTH_SHORT).show() }
+                            .onFailure(::transferError)
+                    }.show()
+            }
+        }.apply { setTextColor(0xffff6961.toInt()) }
+        root.addView(chooseLogDay)
+        root.addView(dayCounts)
+        root.addView(undated)
+        root.addView(deleteLogDay)
+        clearLogs = action("全削除") {
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("風・マークの記録を全削除しますか？")
+                .setMessage("風とマークの記録をすべて削除します。保存済みのGPS航跡は残ります。")
+                .setNegativeButton("キャンセル", null)
+                .setPositiveButton("全削除") { _, _ ->
+                    runCatching { store.clearAll() }
+                        .onSuccess {
+                            renderCounts()
+                            Toast.makeText(this, "風・マークの記録を全削除しました", Toast.LENGTH_SHORT).show()
+                        }
+                        .onFailure(::transferError)
+                }.show()
+        }.apply { setTextColor(0xffff6961.toInt()) }
+        root.addView(clearLogs)
+        renderCounts()
         val scroll = android.widget.ScrollView(this).apply { addView(root) }
         lateinit var dialog: androidx.appcompat.app.AlertDialog
         val close = action("閉じる") { dialog.dismiss() }
