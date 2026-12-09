@@ -309,11 +309,25 @@ root=E.parse('screenshots/tap-waypoints.xml').getroot()
 active=next(n.text for n in root if n.get('name')=='activeId')
 assert active in ('','__none__'),repr(active)
 PYTAP
-adb shell am force-stop "$APP"
+# The pin's latest projected position comes from the live OpenFreeMap renderer.
+# A real long press must open the existing waypoint editor, not the map actions.
 adb logcat -c
-adb shell am start -W -n "$APP/.MainActivity" --ez previewWaypointEdit true
-sleep 2
+adb shell input swipe "$WP_X" "$WP_Y" "$WP_X" "$WP_Y" 1000
+for _ in {1..10}; do
+  adb logcat -d -s SailingUiBounds > screenshots/waypoint-long-press.log
+  grep -Fq 'EDIT input=' screenshots/waypoint-long-press.log && break
+  sleep 1
+done
 adb exec-out screencap -p > screenshots/Android-long-press-edit.png
+grep -Fq 'EDIT input=' screenshots/waypoint-long-press.log
+if grep -Fq 'MAPOPS create=' screenshots/waypoint-long-press.log; then
+  echo 'Long-pressing a visible pin opened map actions instead of editing the pin.' >&2
+  exit 1
+fi
+adb shell input keyevent KEYCODE_BACK
+adb shell run-as "$APP" cat shared_prefs/waypoints.xml > screenshots/waypoint-long-press-after-cancel.xml
+cmp screenshots/tap-waypoints.xml screenshots/waypoint-long-press-after-cancel.xml
+printf '%s\n' 'PASS: real OpenFreeMap long press opened the pin editor; Back preserved the waypoint library and selected target.' > screenshots/android-live-map-gesture.txt
 # Save through the production edit dialog listener with deterministic debug input; avoids keyboard-dependent emulator taps.
 adb shell am force-stop "$APP"
 adb logcat -c

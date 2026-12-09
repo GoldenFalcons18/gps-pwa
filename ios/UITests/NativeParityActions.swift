@@ -434,6 +434,42 @@ final class NativeParityActions: XCTestCase {
         return (app, preview)
     }
 
+    func testOpenFreeMapLongPressOpensActionsAtPressedCoordinate() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-displayMode", "1", "-mapProvider", "openfreemap", "-showMapWaypoints", "NO"]
+        app.launch()
+        let follow = app.buttons["現在地へ追従"].firstMatch
+        let zoom = app.buttons["地図を拡大"].firstMatch
+        XCTAssertTrue(follow.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(zoom.waitForExistence(timeout: 15), app.debugDescription)
+        let mapButtonRow = zoom.frame.midY
+        let width = app.frame.width
+        let action = app.staticTexts["地図の操作"].firstMatch
+        let copy = app.buttons["座標をコピー"].firstMatch
+        let coordinatePattern = #"^[0-9]+°[0-9]+\.[0-9]{4}′[NS], [0-9]+°[0-9]+\.[0-9]{4}′[EW]$"#
+        let coordinateLabel = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", coordinatePattern)).firstMatch
+        // Use the real zoom and follow controls to locate the map's unobstructed
+        // row, then send a physical long press in two distinct map positions.
+        let left = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: width * 0.27, dy: mapButtonRow - app.frame.minY))
+        let middle = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: width * 0.58, dy: mapButtonRow - app.frame.minY))
+        var observed: [String] = []
+        for point in [left, middle] {
+            XCTAssertFalse(action.exists)
+            point.press(forDuration: 1.2)
+            XCTAssertTrue(action.waitForExistence(timeout: 15), app.debugDescription)
+            XCTAssertTrue(coordinateLabel.waitForExistence(timeout: 8), app.debugDescription)
+            observed.append(coordinateLabel.label)
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "OpenFreeMap real long press \(observed.count)"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            XCTAssertTrue(copy.isHittable)
+            copy.tap()
+            XCTAssertTrue(action.waitForNonExistence(timeout: 8))
+        }
+        XCTAssertNotEqual(observed[0], observed[1], "Separate map presses must report different coordinates.")
+    }
+
     func testMapExportGroupShowsShareSheet() {
         guard let (app, preview) = openGroupJSONShare() else { return }
         let shareAttachment = XCTAttachment(screenshot: app.screenshot())
