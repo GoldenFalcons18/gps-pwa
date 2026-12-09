@@ -1175,10 +1175,17 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         b.tvSignalClock.text=clock
         val apLowerAt=displayPrefs.getLong("signalPostponementLowerAtMs",0L)
         val apLowerRemainingMs=(apLowerAt-now).coerceAtLeast(0L)
-        val signalTimelineNowMs=if(waitingForFirstSignal) now else rowBase+elapsedMs
+        val signalTimelineNowMs=if(waitingForFirstSignal || waitingForRestart) now else rowBase+elapsedMs
         val upcomingEvent=if(rowBase>0L && !completed) {
             events.withIndex()
-                .filter { rowBase+it.value.secondsAfterStart*1000L>signalTimelineNowMs && it.value.id!=SignalSequence.MANUAL_ORANGE_RAISE_RECORD_ID }
+                .filter {
+                    val candidate = it.value
+                    // At the restart anchor, the orange state row is not a signal.
+                    val orangeState = waitingForRestart && candidate.secondsAfterStart == 0 &&
+                        candidate.raised && candidate.hornPulses.isEmpty() && candidate.flag == "橙"
+                    rowBase+candidate.secondsAfterStart*1000L>signalTimelineNowMs &&
+                        candidate.id!=SignalSequence.MANUAL_ORANGE_RAISE_RECORD_ID && !orangeState
+                }
                 .minByOrNull { it.value.secondsAfterStart }
         } else null
         val upcomingEventRemainingMs=upcomingEvent?.let {

@@ -405,8 +405,11 @@ struct SignalTimerPanel: View {
             let orangeLowerIsNext = retryPending && postponementFlagUp && postponementLowerAt > correctedNow
             let nextSignalEvent = runBaseTime.flatMap { base in
                 sequenceEvents.first { event in
-                    event.id != SignalSequence.manualOrangeRaiseRecordEventID &&
-                    base + Double(event.secondsAfterStart) > correctedNow
+                    // The orange row at the restart anchor is state, not a signal.
+                    let orangeState = retryPending && event.secondsAfterStart == 0 &&
+                        event.raised && event.hornPulses.isEmpty && event.flags.first?.id == "orange"
+                    return event.id != SignalSequence.manualOrangeRaiseRecordEventID &&
+                        !orangeState && base + Double(event.secondsAfterStart) > correctedNow
                 }
             }
             let nextSignalTime = orangeLowerIsNext ? postponementLowerAt : nextSignalEvent.flatMap { event in runBaseTime.map { $0 + Double(event.secondsAfterStart) } }
@@ -452,7 +455,7 @@ struct SignalTimerPanel: View {
                 .font(.system(size: compact ? 12 : 16, weight: .medium))
                 HStack(spacing: 8) {
                     Text(nextSignalEvent?.raised == true ? "↑" : "↓").font(.title3.bold()).foregroundStyle(.black)
-                    Text(nextSignalTitle).font(.caption).lineLimit(1)
+                    Text(nextSignalTitle).font(.caption).lineLimit(1).accessibilityIdentifier("signal-next-title")
                     Spacer()
                     Text(nextSignalCountdown ?? "--:--")
                         .accessibilityIdentifier("signal-next-countdown")

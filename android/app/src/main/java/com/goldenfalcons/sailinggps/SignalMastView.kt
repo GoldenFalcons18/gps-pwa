@@ -33,13 +33,7 @@ class SignalMastView @JvmOverloads constructor(context: Context, attrs: Attribut
     }
 
     private fun drawInternationalArtwork(canvas: Canvas, state: SignalFlagState, bounds: RectF) {
-        val name = when (state.id) {
-            "AP" -> "Answering Pennant"
-            "第一代表" -> "First Substitute"
-            "Z" -> "Zulu"
-            "L" -> "Lima"
-            else -> state.id.removePrefix("intl:")
-        }
+        val name = SignalMastLayout.internationalArtworkName(state.id)
         val bitmap = SignalClassLogoAssets.internationalBitmap(context, name) ?: artworkCache.getOrPut(name) {
             val width = 300
             val height = 200

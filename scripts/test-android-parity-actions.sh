@@ -329,6 +329,8 @@ try:
         print(*center(flag))
     elif stage=='lowered':
         assert flag not in nodes and start not in nodes
+        title=label('tvSignalTitle')
+        assert '再予告信号' in title, title
         clock=label('tvSignalCountdown')
         assert re.fullmatch(r'\d\d:\d\d',clock), clock
         minutes, seconds=map(int,clock.split(':'))
@@ -364,6 +366,7 @@ abandon_lowered=$(adb shell date +%s | tr -d '\r')
 adb shell input tap $abandon_xy
 abandon_xy=$(abandon_screen lowered)
 adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/android-n-lowered.xml
+cp /tmp/horn-parity-ui.xml screenshots/android-n-flag-restart.xml
 adb exec-out screencap -p > screenshots/Android-n-flag-restart.png
 adb shell input tap $abandon_xy
 abandon_screen stopped >/dev/null
@@ -377,6 +380,17 @@ assert raised['signalAbandonFlagUp']=='true' and 'signalRestartAt' not in raised
 assert lowered['signalAbandonFlagUp']=='false' and lowered['signalRestartMode']=='true', lowered
 restart, tap_time=int(lowered['signalRestartAt']),int(sys.argv[1])*1000
 assert restart%60000==0 and 57000<=restart-tap_time<=123000, (tap_time,restart)
+# Compare the display to the scheduled minute, including midnight wrap.
+screen = {n.get('resource-id','').split('/')[-1]: n.get('text')
+          for n in ET.parse('screenshots/android-n-flag-restart.xml').iter('node')}
+def time_of_day(key):
+    hour,minute,second=map(int,screen[key].split(':'))
+    return hour*3600+minute*60+second
+minutes, seconds=map(int,screen['tvSignalCountdown'].split(':'))
+actual=minutes*60+seconds
+# Standard restart sequence starts the race 300 seconds after the warning.
+expected=(time_of_day('tvSignalStartAt')-300-time_of_day('tvSignalClock'))%86400
+assert abs(actual-expected)<=1,(actual,expected,screen['tvSignalTitle'])
 assert stopped['signalRestartMode']=='false' and 'signalRestartAt' not in stopped and 'signalPausedAtMs' not in stopped, stopped
 assert all(x['signalHornEnabled']=='false' for x in (raised,lowered,stopped))
 PYNFLAGSAVE

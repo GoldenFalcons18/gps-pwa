@@ -94,6 +94,8 @@ final class NativeParityActions: XCTestCase {
         let pending = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "label MATCHES %@", "(00|01):[0-5][0-9]|02:00"), object: countdown)
         XCTAssertEqual(XCTWaiter.wait(for: [pending], timeout: 15), .completed, app.debugDescription)
+        let nextTitle = app.staticTexts["signal-next-title"].firstMatch
+        XCTAssertTrue(nextTitle.label.contains("再予告信号"), nextTitle.label)
         XCTAssertFalse(app.buttons["開始"].firstMatch.exists)
         XCTAssertFalse(app.buttons["再開"].firstMatch.exists)
         XCTAssertTrue(stop.isHittable, app.debugDescription)

@@ -6,6 +6,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SignalSequenceTest {
+    @Test fun internationalMastArtworkUsesTheBundledNames() {
+        assertEquals("November", SignalMastLayout.internationalArtworkName("N"))
+        assertEquals("Papa", SignalMastLayout.internationalArtworkName("P"))
+        assertEquals("X-Ray", SignalMastLayout.internationalArtworkName("X"))
+        assertEquals("First Substitute", SignalMastLayout.internationalArtworkName("第一代表"))
+        assertEquals("Sierra", SignalMastLayout.internationalArtworkName("intl:Sierra"))
+    }
+
     @Test
     fun scheduleRoundsDisplayedMinuteAndUsesTheConfiguredStartOffset() {
         val minute = 600_000L
