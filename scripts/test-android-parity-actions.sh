@@ -396,6 +396,77 @@ assert all(x['signalHornEnabled']=='false' for x in (raised,lowered,stopped))
 PYNFLAGSAVE
 printf '%s\n' 'PASS Android UI: raise N, block direct restart, lower N, show scheduled warning, stop and reset; horn disabled.' > screenshots/android-n-flag-actions.txt
 
+# Exercise AP cancellation on the emulator through the same real flag button,
+# before the scheduled lowering time. Keep the horn disabled throughout.
+ap_screen() {
+  local stage=$1 coords
+  for _ in {1..6}; do
+    horn_dump
+    if coords=$(python3 - "$stage" "$horn_width" "$horn_height" <<'PYAP'
+import re, sys, xml.etree.ElementTree as ET
+stage, width, height = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+try:
+    nodes = {n.get('resource-id','').split('/')[-1]:n for n in
+             ET.parse('/tmp/horn-parity-ui.xml').iter('node')
+             if n.get('package')=='com.goldenfalcons.sailinggps'}
+    def label(k):
+        return nodes[k].get('text','')
+    flag='btnSignalPostponement'
+    expected={'ready':'AP 掲揚','raised':'AP降下手順を開始','scheduled':'AP降下予約中（取消）',
+              'cancelled':'AP降下手順を開始','stop':'AP降下予約中（取消）'}
+    assert label(flag)==expected[stage], label(flag)
+    assert ('btnSignalStart' in nodes)==(stage=='ready')
+    if stage in ('scheduled','stop'):
+        assert 'AP降下' in label('tvSignalTitle')
+        assert re.fullmatch(r'\d\d:\d\d',label('tvSignalCountdown'))
+    else:
+        assert label('tvSignalCountdown')=='--:--'
+    node=nodes['btnSignalStop' if stage=='stop' else flag]
+    assert node.get('enabled')=='true'
+    a,b,c,d=map(int,re.findall(r'\d+',node.get('bounds','')))
+    assert 0<=a<c<=width and 0<=b<d<height*93//100
+    print((a+c)//2,(b+d)//2)
+except (AssertionError, ET.ParseError, KeyError, ValueError) as error:
+    print(f'AP screen not ready ({stage}): {error}',file=sys.stderr)
+    sys.exit(1)
+PYAP
+    ); then printf '%s\n' "$coords"; return; fi
+  done
+  cp /tmp/horn-parity-ui.xml "screenshots/android-ap-$stage-failed.xml"
+  adb exec-out screencap -p > "screenshots/Android-ap-$stage-failed.png"
+  return 1
+}
+ap_xy=$(ap_screen ready)
+adb shell input tap $ap_xy
+ap_xy=$(ap_screen raised)
+adb shell input tap $ap_xy
+ap_xy=$(ap_screen scheduled)
+adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/android-ap-scheduled.xml
+adb exec-out screencap -p > screenshots/Android-ap-scheduled.png
+adb shell input tap $ap_xy
+ap_xy=$(ap_screen cancelled)
+adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/android-ap-cancelled.xml
+adb shell input tap $ap_xy
+ap_xy=$(ap_screen stop)
+adb shell input tap $ap_xy
+ap_screen ready >/dev/null
+adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/android-ap-stopped.xml
+python3 - <<'PYAPSTATE'
+import xml.etree.ElementTree as ET
+def data(stage):
+    return {n.get('name'):n.get('value') for n in ET.parse(f'/tmp/android-ap-{stage}.xml').getroot()}
+s,c,r=(data(stage) for stage in ('scheduled','cancelled','stopped'))
+assert s['signalPostponementFlagUp']=='true' and s['signalRestartMode']=='true',s
+assert int(s['signalPostponementWarningAtMs'])-int(s['signalPostponementLowerAtMs'])==60000,s
+assert s['signalPostponementWarningAtMs']==s['signalRestartAt'],s
+assert c['signalPostponementFlagUp']=='true' and c['signalRestartMode']=='false',c
+assert c['signalOrangeRaisedAtMs']==s['signalOrangeRaisedAtMs'],c
+assert r['signalPostponementFlagUp']=='false',r
+assert all(k not in x for x in (c,r) for k in ('signalPostponementWarningAtMs','signalPostponementLowerAtMs')), (c,r)
+assert all(x['signalHornEnabled']=='false' for x in (s,c,r))
+PYAPSTATE
+printf '%s\n' 'PASS Android UI: raise AP, schedule lowering, cancel with AP still raised, schedule again and stop. Horn disabled.' > screenshots/android-ap-actions.txt
+
 # Timer controls are a separate app mode; exercise the displayed buttons.
 adb shell am force-stop "$APP"
 printf '%s' '<map><int name="displayMode" value="3"/></map>' | adb shell run-as "$APP" sh -c "'cat > shared_prefs/display.xml'"

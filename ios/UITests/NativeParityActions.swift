@@ -184,6 +184,48 @@ final class NativeParityActions: XCTestCase {
         }
     }
 
+    func testSignalPostponementScheduleAndCancel() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-displayMode", "4", "-signalHornEnabled", "NO",
+                               "-signalOrangeEnabled", "YES", "-signalOrangeDisplayedMinutes", "5",
+                               "-signalClockOffset", "0"]
+        app.launch()
+        let raise = app.buttons["AP 掲揚"].firstMatch
+        let schedule = app.buttons["AP降下手順を開始"].firstMatch
+        let cancel = app.buttons["AP降下予約中（取消）"].firstMatch
+        let start = app.buttons["開始"].firstMatch
+        let title = app.staticTexts["signal-next-title"].firstMatch
+        let countdown = app.staticTexts["signal-next-countdown"].firstMatch
+        guard raise.waitForExistence(timeout: 18), raise.isHittable else {
+            return XCTFail(app.debugDescription)
+        }
+        raise.tap()
+        XCTAssertTrue(schedule.waitForExistence(timeout: 12))
+        XCTAssertFalse(start.exists)
+        schedule.tap()
+        XCTAssertTrue(cancel.waitForExistence(timeout: 12))
+        let pending = XCTNSPredicateExpectation(predicate: NSPredicate(
+            format: "label CONTAINS %@", "AP降下"), object: title)
+        XCTAssertEqual(XCTWaiter.wait(for: [pending], timeout: 12), .completed)
+        XCTAssertNotEqual(countdown.label, "--:--")
+        XCTAssertFalse(start.exists)
+        let capture = XCTAttachment(screenshot: app.screenshot())
+        capture.name = "iPhone AP pending lowering"
+        capture.lifetime = .keepAlways
+        add(capture)
+        cancel.tap()
+        XCTAssertTrue(schedule.waitForExistence(timeout: 12))
+        XCTAssertFalse(cancel.exists)
+        XCTAssertFalse(start.exists)
+        XCTAssertEqual(countdown.label, "--:--")
+        schedule.tap()
+        XCTAssertTrue(cancel.waitForExistence(timeout: 12))
+        tap(app, "停止")
+        XCTAssertTrue(raise.waitForExistence(timeout: 12))
+        XCTAssertTrue(start.exists)
+        XCTAssertEqual(countdown.label, "--:--")
+    }
+
     func testSignalScheduleCancelAndCommit() {
         let app = XCUIApplication()
         app.launchArguments = ["-displayMode", "4"]
