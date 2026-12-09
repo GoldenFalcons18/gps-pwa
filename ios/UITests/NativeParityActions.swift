@@ -518,9 +518,25 @@ final class NativeParityActions: XCTestCase {
         XCTAssertTrue(save.waitForExistence(timeout: 25), app.debugDescription)
         save.tap()
 
-        // Both remote sheets must finish before asking XCTest to resolve the
-        // underlying control's activation point. A transient hit test can itself fail.
-        guard save.waitForNonExistence(timeout: 35), preview.waitForNonExistence(timeout: 25) else {
+        // Files replaces Save with its progress indicator while committing.
+        // A disappeared Save button alone is not evidence that the file exists.
+        let fileNameField = app.textFields["DOCPicker.filenameTextField"].firstMatch
+        let progress = app.descendants(matching: .activityIndicator)
+            .matching(NSPredicate(format: "label == %@", "In progress")).firstMatch
+        guard save.waitForNonExistence(timeout: 20) else {
+            XCTFail("Files did not accept Save: \(app.debugDescription)")
+            return
+        }
+        if progress.exists && fileNameField.exists {
+            print("Files accepted Save; waiting for the local provider to finish.")
+            guard fileNameField.waitForNonExistence(timeout: 100) else {
+                XCTFail("Local Files provider stalled after tapping Save: \(app.debugDescription)")
+                return
+            }
+        }
+        // Both remote sheets must finish before proceeding to the real reimport.
+        // The shell still checks the bytes at the chosen local Files destination.
+        guard fileNameField.waitForNonExistence(timeout: 25), preview.waitForNonExistence(timeout: 25) else {
             XCTFail("Save did not return to the library: \(app.debugDescription)")
             return
         }
