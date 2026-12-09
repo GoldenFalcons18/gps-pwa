@@ -106,6 +106,84 @@ final class NativeParityActions: XCTestCase {
         XCTAssertFalse(lower.exists)
     }
 
+    func testSignalHornControlsPersist() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-displayMode", "4"]
+        app.launch()
+        func reveal(_ element: XCUIElement) {
+            for _ in 0..<4 {
+                if element.exists && element.isHittable && element.frame.midY < app.frame.maxY - 58 { break }
+                let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.77))
+                let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.44))
+                from.press(forDuration: 0.1, thenDragTo: to)
+            }
+            XCTAssertTrue(element.exists && element.isHittable, element.debugDescription)
+            XCTAssertLessThan(element.frame.midY, app.frame.maxY - 58)
+        }
+        func openControls() {
+            let disclosure = app.buttons["ホーン設定"].firstMatch
+            reveal(disclosure)
+            disclosure.tap()
+        }
+        openControls()
+        let mute = app.switches["仮想ホーンを有効にする"].firstMatch
+        reveal(mute)
+        if mute.value as? String == "1" {
+            let native = mute.switches.firstMatch
+            if native.exists && native.isHittable {
+                native.tap()
+            } else if mute.frame.width <= 95 {
+                mute.tap()
+            } else {
+                mute.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.50)).tap()
+            }
+        }
+        XCTAssertEqual(mute.value as? String, "0")
+        let fields = ["volume", "short", "long", "gap"]
+        var expected: [String: String] = [:]
+        for name in fields {
+            let slider = app.sliders["signal-horn-\(name)"].firstMatch
+            let display = app.staticTexts["signal-horn-\(name)-value"].firstMatch
+            reveal(slider)
+            XCTAssertTrue(display.exists)
+            let initial = display.label
+            slider.adjust(toNormalizedSliderPosition: 0.35)
+            if display.label == initial { slider.adjust(toNormalizedSliderPosition: 0.65) }
+            let updated = display.label
+            XCTAssertNotEqual(updated, initial)
+            if name == "volume" {
+                guard let percent = Int(updated.replacingOccurrences(of: "%", with: "")) else {
+                    return XCTFail("Invalid volume display: \(updated)")
+                }
+                XCTAssertTrue((0...100).contains(percent) && percent.isMultiple(of: 5))
+            } else {
+                guard let seconds = Double(updated.replacingOccurrences(of: "秒", with: "")) else {
+                    return XCTFail("Invalid duration display: \(updated)")
+                }
+                XCTAssertGreaterThanOrEqual(seconds, 0.1)
+                XCTAssertLessThanOrEqual(seconds, name == "gap" ? 3.0 : 10.0)
+                XCTAssertEqual(seconds * 10, (seconds * 10).rounded(), accuracy: 0.0001)
+            }
+            expected[name] = updated
+        }
+        let snapshot = XCTAttachment(screenshot: app.screenshot())
+        snapshot.name = "iPhone signal horn settings after four edits"
+        snapshot.lifetime = .keepAlways
+        add(snapshot)
+        app.terminate()
+        app.launch()
+        openControls()
+        reveal(mute)
+        XCTAssertEqual(mute.value as? String, "0")
+        for name in fields {
+            let slider = app.sliders["signal-horn-\(name)"].firstMatch
+            reveal(slider)
+            let display = app.staticTexts["signal-horn-\(name)-value"].firstMatch
+            XCTAssertTrue(display.exists)
+            XCTAssertEqual(display.label, expected[name])
+        }
+    }
+
     func testSignalScheduleCancelAndCommit() {
         let app = XCUIApplication()
         app.launchArguments = ["-displayMode", "4"]

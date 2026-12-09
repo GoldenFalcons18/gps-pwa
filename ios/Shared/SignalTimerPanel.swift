@@ -535,10 +535,10 @@ struct SignalTimerPanel: View {
                     VStack(spacing: 4) {
                         DisclosureGroup("ホーン設定") {
                             Toggle("仮想ホーンを有効にする", isOn: $hornEnabled)
-                            signalSlider("音量", value: $hornVolume, range: 0...1, step: 0.05, format: "%.0f%%", scale: 100)
-                            signalSlider("短音", value: $shortHornSeconds, range: 0.1...10.0, step: 0.1, format: "%.1f秒", scale: 1)
-                            signalSlider("長音", value: $hornSeconds, range: 0.1...10.0, step: 0.1, format: "%.1f秒", scale: 1)
-                            signalSlider("連発間隔", value: $hornGapSeconds, range: 0.1...3.0, step: 0.1, format: "%.1f秒", scale: 1)
+                            signalSlider("音量", key: "volume", value: $hornVolume, range: 0...1, step: 0.05, format: "%.0f%%", scale: 100)
+                            signalSlider("短音", key: "short", value: $shortHornSeconds, range: 0.1...10.0, step: 0.1, format: "%.1f秒", scale: 1)
+                            signalSlider("長音", key: "long", value: $hornSeconds, range: 0.1...10.0, step: 0.1, format: "%.1f秒", scale: 1)
+                            signalSlider("連発間隔", key: "gap", value: $hornGapSeconds, range: 0.1...3.0, step: 0.1, format: "%.1f秒", scale: 1)
                         }
                         .font(.caption)
                     }
@@ -679,12 +679,15 @@ struct SignalTimerPanel: View {
         showSchedule = false
     }
 
-    private func signalSlider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double, format: String, scale: Double) -> some View {
+    private func signalSlider(_ title: String, key: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double, format: String, scale: Double) -> some View {
         HStack(spacing: 6) {
             Text(title).frame(width: 72, alignment: .leading)
             Slider(value: value, in: range, step: step)
+                .accessibilityLabel(title)
+                .accessibilityIdentifier("signal-horn-\(key)")
             Text(String(format: format, value.wrappedValue * scale))
                 .font(.system(.caption2, design: .monospaced)).frame(width: 54, alignment: .trailing)
+                .accessibilityIdentifier("signal-horn-\(key)-value")
         }
     }
 
