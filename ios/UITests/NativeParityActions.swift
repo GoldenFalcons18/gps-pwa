@@ -300,9 +300,13 @@ final class NativeParityActions: XCTestCase {
         let names = ["アウターマーク", "シグナルボート"]
         let buttons = names.map { app.buttons["現在地を\($0)に登録"].firstMatch }
 
-        func waitForButtons(enabled: Bool, timeout: TimeInterval) -> Bool {
+        func waitForButtons(enabled: Bool, timeout: TimeInterval, fixPrefix: String? = nil) -> Bool {
             let check = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                buttons.allSatisfy { $0.exists && $0.isEnabled == enabled }
+                buttons.allSatisfy {
+                    guard $0.exists && $0.isEnabled == enabled else { return false }
+                    guard let fixPrefix else { return true }
+                    return ($0.value as? String)?.hasPrefix(fixPrefix) == true
+                }
             }, object: nil)
             return XCTWaiter.wait(for: [check], timeout: timeout) == .completed
         }
@@ -310,7 +314,7 @@ final class NativeParityActions: XCTestCase {
             app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "\(name)：\(prefix)")).firstMatch
         }
 
-        guard waitForButtons(enabled: true, timeout: 20) else {
+        guard waitForButtons(enabled: true, timeout: 20, fixPrefix: "0.0200") else {
             return XCTFail("No initial fresh simulator fix: \(app.debugDescription)")
         }
         for (name, button) in zip(names, buttons) {
@@ -329,7 +333,7 @@ final class NativeParityActions: XCTestCase {
         outage.lifetime = .keepAlways
         add(outage)
 
-        guard waitForButtons(enabled: true, timeout: 45) else {
+        guard waitForButtons(enabled: true, timeout: 55, fixPrefix: "0.0205") else {
             return XCTFail("Endpoint buttons did not recover with a new GPS fix: \(app.debugDescription)")
         }
         for (name, button) in zip(names, buttons) {

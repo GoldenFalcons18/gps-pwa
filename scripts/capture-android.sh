@@ -377,7 +377,7 @@ gps_lat,gps_lon=map(float,sys.argv[1:])
 root=pathlib.Path('screenshots')
 controls=dict((name,(x,y)) for name,x,y in re.findall(
     r'QA_MAP_CONTROL (plus|minus|follow) x=(\d+) y=(\d+)',
-    (root/'touch-bounds.log').read_text()))
+    (root/'android-live-map-pan.log').read_text()))
 assert set(controls)=={'plus','minus','follow'}, controls
 camera=re.compile(r'QA_MAP_CAMERA zoom=([^ ]+) follow=(true|false) lat=([^ ]+) lon=(\S+)')
 def snapshots():

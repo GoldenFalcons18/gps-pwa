@@ -71,6 +71,21 @@ struct StartTimerPanel: View {
         return String(format: "%.5f, %.5f", value.latitude, value.longitude)
     }
 
+    @ViewBuilder
+    private func endpointButton(_ title: String, kind: String, fix: StartLineCoordinate?) -> some View {
+        let button = Button(title) { if let point = assign(kind) { onRegisterWaypoint(kind, point) } }
+            .disabled(fix == nil)
+        #if DEBUG && targetEnvironment(simulator) && os(iOS)
+        if ProcessInfo.processInfo.arguments.contains("--test-start-line-fix-gap") {
+            button.accessibilityValue(endpointText(fix))
+        } else {
+            button
+        }
+        #else
+        button
+        #endif
+    }
+
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let now = context.date
@@ -94,11 +109,9 @@ struct StartTimerPanel: View {
                     .padding(.vertical, compact ? 2 : 8)
                 VStack(spacing: compact ? 3 : 6) {
                     Text("アウターマーク：\(endpointText(outer))").font(compact ? .caption2 : .subheadline).lineLimit(1).minimumScaleFactor(0.6)
-                    Button("現在地をアウターマークに登録") { if let point = assign("outer") { onRegisterWaypoint("outer", point) } }
-                        .disabled(currentLocation == nil)
+                    endpointButton("現在地をアウターマークに登録", kind: "outer", fix: currentLocation)
                     Text("シグナルボート：\(endpointText(signal))").font(compact ? .caption2 : .subheadline).lineLimit(1).minimumScaleFactor(0.6)
-                    Button("現在地をシグナルボートに登録") { if let point = assign("signal") { onRegisterWaypoint("signal", point) } }
-                        .disabled(currentLocation == nil)
+                    endpointButton("現在地をシグナルボートに登録", kind: "signal", fix: currentLocation)
                     Text("登録地点は地図とウェイポイント一覧にも追加されます")
                         .font(compact ? .caption2 : .caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.65)
                 }.buttonStyle(.bordered).tint(.orange)

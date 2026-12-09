@@ -152,6 +152,12 @@ class NavigationMapPanel(
                         android.util.Log.d("SailingUiBounds",
                             "QA_MAP_CAMERA zoom=${position.zoom} follow=$following lat=${it.latitude} lon=${it.longitude}")
                     }
+                    // A parent-only relayout can move a control without changing its own bounds.
+                    listOf("地図を拡大" to "plus", "地図を縮小" to "minus", "現在地へ追従" to "follow").forEach { (label, name) ->
+                        val matches = arrayListOf<View>()
+                        container.findViewsWithText(matches, label, View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+                        matches.firstOrNull { it.contentDescription == label }?.let { logCameraTestControl(it, name) }
+                    }
                 }
             }
         }
@@ -176,7 +182,6 @@ class NavigationMapPanel(
                 minWidth = 0
                 minHeight = 0
                 setOnClickListener { zoomBy(if (index == 0) 1.0 else -1.0) }
-                logCameraTestControl(this, if (index == 0) "plus" else "minus")
             }, LinearLayout.LayoutParams(
                 (40 * context.resources.displayMetrics.density).toInt(),
                 (40 * context.resources.displayMetrics.density).toInt()
@@ -201,7 +206,6 @@ class NavigationMapPanel(
             backgroundTintList = null
             setPadding(0, 0, 0, 0)
             setOnClickListener { followLocation() }
-            logCameraTestControl(this, "follow")
         }
         container.addView(locate, FrameLayout.LayoutParams(
             (40 * density).toInt(), (40 * density).toInt(),
@@ -216,13 +220,11 @@ class NavigationMapPanel(
 
     private fun logCameraTestControl(view: View, name: String) {
         if (!cameraTestEvidence) return
-        view.addOnLayoutChangeListener { control, _, _, _, _, _, _, _, _ ->
-            if (control.width > 0 && control.height > 0) {
-                val xy = IntArray(2)
-                control.getLocationOnScreen(xy)
-                android.util.Log.d("SailingUiBounds",
-                    "QA_MAP_CONTROL $name x=${xy[0] + control.width / 2} y=${xy[1] + control.height / 2}")
-            }
+        if (view.width > 0 && view.height > 0) {
+            val xy = IntArray(2)
+            view.getLocationOnScreen(xy)
+            android.util.Log.d("SailingUiBounds",
+                "QA_MAP_CONTROL $name x=${xy[0] + view.width / 2} y=${xy[1] + view.height / 2}")
         }
     }
 
