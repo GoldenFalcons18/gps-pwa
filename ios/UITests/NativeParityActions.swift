@@ -292,6 +292,29 @@ final class NativeParityActions: XCTestCase {
         recovered.name = "iPhone timer updated endpoints after relaunch"
         recovered.lifetime = .keepAlways
         add(recovered)
+        // Selecting a duration is not an explicit line reset.
+        tap(app, "3分")
+        for name in names {
+            XCTAssertTrue(readCoordinate(name, prefix: "0.0205").exists)
+        }
+        tap(app, "リセット")
+        func verifyLineIsCleared() {
+            for name in names {
+                XCTAssertTrue(readCoordinate(name, prefix: "未設定").waitForExistence(timeout: 12))
+                XCTAssertFalse(readCoordinate(name, prefix: "0.0205").exists)
+            }
+            let distance = app.staticTexts.matching(
+                NSPredicate(format: "label BEGINSWITH %@", "スタートラインまで")).firstMatch
+            XCTAssertTrue(distance.label.hasSuffix("—"), distance.label)
+        }
+        verifyLineIsCleared()
+        app.terminate()
+        app.launch()
+        verifyLineIsCleared()
+        let reset = XCTAttachment(screenshot: app.screenshot())
+        reset.name = "iPhone start line reset persists"
+        reset.lifetime = .keepAlways
+        add(reset)
     }
 
     func testStartTimerControls() {

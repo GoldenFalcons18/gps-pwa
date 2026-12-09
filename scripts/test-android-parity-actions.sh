@@ -624,6 +624,49 @@ adb emu geo fix 0.032 0.018 >/dev/null
 wait_timer_capture true
 printf '%s\n' 'PASS Android UI: both endpoint controls disabled after the emulator lost location; taps left waypoints unchanged; controls restored when fixes resumed.' > screenshots/android-timer-gps-outage.txt
 
+# Reset only the active line and timer, not the saved map data.
+tap timer-preset-3
+adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/start-line-before-reset.xml
+tap timer-reset
+adb shell am force-stop "$APP"
+adb shell am start -W -n "$APP/.MainActivity" >/dev/null
+adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/start-line-after-reset.xml
+adb exec-out run-as "$APP" cat shared_prefs/waypoints.xml > /tmp/start-line-after-reset-library.xml
+cmp /tmp/timer-endpoint-signal-updated-library.xml /tmp/start-line-after-reset-library.xml
+python3 - <<'PYLINERESET'
+import xml.etree.ElementTree as E
+def prefs(phase):
+    return {n.get('name'): (n.get('value') or n.text) for n in
+            E.parse('/tmp/start-line-'+phase+'-reset.xml').getroot()}
+before, after = prefs('before'), prefs('after')
+for kind in ('outer','signal'):
+    prefix='startLine.'+kind+'.'
+    for suffix in ('set','lat','lon'):
+        assert prefix+suffix in before and prefix+suffix not in after,(kind,suffix)
+    assert before[prefix+'set']=='true',kind
+    assert after[prefix+'waypointId']==before[prefix+'waypointId'],kind
+assert 'startTimerEndAt' not in after and 'startTimerPausedSeconds' not in after
+PYLINERESET
+reset_line_screen() {
+  adb shell rm -f /sdcard/timer-line-reset.xml
+  timeout 12s adb shell uiautomator dump /sdcard/timer-line-reset.xml >/dev/null || true
+  adb exec-out cat /sdcard/timer-line-reset.xml > /tmp/timer-line-reset.xml 2>/dev/null || true
+  python3 - <<'PYLINEUI'
+import xml.etree.ElementTree as E
+nodes={n.get('resource-id','').rsplit('/',1)[-1]:n.get('text','') for n in E.parse('/tmp/timer-line-reset.xml').iter('node')}
+assert nodes.get('tvOuterMark')=='アウターマーク：未設定', nodes.get('tvOuterMark')
+assert nodes.get('tvSignalBoat')=='シグナルボート：未設定', nodes.get('tvSignalBoat')
+assert nodes.get('tvStartLineDistance','').rstrip().endswith('—'), nodes.get('tvStartLineDistance')
+PYLINEUI
+}
+for _ in {1..5}; do
+  if reset_line_screen; then break; fi
+  sleep 1
+done
+reset_line_screen
+adb exec-out screencap -p > screenshots/Android-timer-line-reset.png
+printf '%s\n' 'PASS Android UI: explicit reset cleared the start line across relaunch; saved waypoint file is byte-identical.' > screenshots/android-timer-line-reset.txt
+
 # Verify a compact portrait viewport and enlarged system text with the actual
 # timer controls, then restore the original emulator configuration for map tests.
 (

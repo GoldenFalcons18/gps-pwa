@@ -46,6 +46,17 @@ struct StartTimerPanel: View {
             deadline = timestamp + remaining; pausedSeconds = 0
         }
     }
+    private func resetTimerAndLine() {
+        deadline = 0
+        pausedSeconds = 0
+        outerSet = false
+        signalSet = false
+        outerLatitude = 0
+        outerLongitude = 0
+        signalLatitude = 0
+        signalLongitude = 0
+        // Timer state is separate from the registered map waypoints.
+    }
     private func alignToMinute(at now: Date) {
         guard deadline > now.timeIntervalSince1970 else { return }
         let remaining = deadline - now.timeIntervalSince1970
@@ -103,7 +114,7 @@ struct StartTimerPanel: View {
                         .buttonStyle(.borderedProminent).tint(.green)
                     Button("0秒合わせ") { alignToMinute(at: now) }
                         .disabled(!running).buttonStyle(.bordered).tint(.orange)
-                    Button("リセット") { deadline = 0; pausedSeconds = 0 }
+                    Button("リセット") { resetTimerAndLine() }
                         .buttonStyle(.bordered).tint(.orange)
                 }
             }

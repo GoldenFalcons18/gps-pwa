@@ -144,6 +144,11 @@ for key,name,mark in [("outer","アウターマーク","marine.buoy"),("signal",
     assert w["id"].upper()==initial_ids[mark].upper(),w
     assert abs(w["latitude"]-.0205)<.00002 and abs(w["longitude"]-.069)<.00002,w
     assert w["markSymbol"]==mark,w
+for endpoint in ("Outer","Signal"):
+    assert not prefs.get("startLine"+endpoint+"Set", False), endpoint
+    for axis in ("Lat","Lon"):
+        assert prefs.get("startLine"+endpoint+axis, 0)==0, (endpoint,axis)
+(out/"timer-line-reset.txt").write_text("PASS iPhone UI: explicit reset cleared both active line coordinates across relaunch and kept both saved waypoint IDs and coordinates.\n")
 (out/"timer-endpoints.txt").write_text("PASS iPhone UI: both endpoint actions became unavailable during GPS loss; a new fix updated both original waypoint IDs, with the new coordinates restored after relaunch.\n")
 (out/"recording.txt").write_text("PASS iPhone UI: first track has two start segments; next recording is a different track. No active marker after stop.\n")
 def rows(kind,header):

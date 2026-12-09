@@ -451,7 +451,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         b.btnCaptureSignalBoat.setOnClickListener { captureStartLineEndpoint("signal") }
         b.btnStartTimer.setOnClickListener { toggleStartTimer() }
         b.btnAlignStartTimer.setOnClickListener { alignStartTimerToNearestMinute() }
-        b.btnResetTimer.setOnClickListener { displayPrefs.edit().remove("startTimerEndAt").remove("startTimerPausedSeconds").apply(); updateStartTimerUi() }
+        b.btnResetTimer.setOnClickListener { resetStartTimerAndLine() }
         val standardProfileIndex=SignalSequence.profiles.indexOfFirst { it.id=="standard-start" }.coerceAtLeast(0)
         if (displayPrefs.getInt("signalProfileSchemaVersion", 0) < 3) {
             displayPrefs.edit().putInt("signalFlagProfileIndex", standardProfileIndex)
@@ -1513,6 +1513,21 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             val duration=if(paused>0) paused else listOf(1,3,5,10).getOrElse(b.startTimerPreset.selectedItemPosition){5}*60L
             displayPrefs.edit().putLong("startTimerEndAt",now+duration*1000).remove("startTimerPausedSeconds").apply()
         }
+        updateStartTimerUi()
+    }
+
+    private fun resetStartTimerAndLine() {
+        // Only reset the timer and its active line, not the saved waypoint IDs or library.
+        displayPrefs.edit()
+            .remove("startTimerEndAt")
+            .remove("startTimerPausedSeconds")
+            .remove("startLine.outer.set")
+            .remove("startLine.outer.lat")
+            .remove("startLine.outer.lon")
+            .remove("startLine.signal.set")
+            .remove("startLine.signal.lat")
+            .remove("startLine.signal.lon")
+            .apply()
         updateStartTimerUi()
     }
 
