@@ -2779,6 +2779,14 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             }
         lateinit var recordMark: Button
         lateinit var recordWind: Button
+        lateinit var clearLogs: Button
+        fun renderCounts() {
+            val marks = store.marks().size
+            val winds = store.winds().size
+            markCount.text = "記録済み: ${marks}件"
+            windCount.text = "記録済み: ${winds}件"
+            clearLogs.isEnabled = marks != 0 || winds != 0
+        }
         fun renderLocation() {
             val point = currentPosition()
             val value = coordinate(point)
@@ -2828,7 +2836,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 runCatching { store.add(MarkLogRow(date, time, tag, point.first, point.second)) }
                     .onSuccess {
                         markTagInput.text.clear()
-                        markCount.text = "記録済み: " + store.marks().size + "件"
+                        renderCounts()
                         Toast.makeText(this, "マーク位置を保存しました", Toast.LENGTH_SHORT).show()
                     }.onFailure(::transferError)
             }
@@ -2837,11 +2845,6 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         markInputGroup.addView(recordMark.apply { background = null })
         markPanel.addView(markInputGroup)
         markPanel.addView(markCount)
-        markPanel.addView(action("記録一覧") {
-            showWindMarkHistory("マークの記録一覧", store::marks, {
-                "${it.markTag}  ${it.date} ${it.time}"
-            }, store::deleteMark, { markCount.text = "記録済み: ${it}件" }, ::transferError)
-        })
         val shareMarks = action("マークCSVを共有") {
             val csv = store.markCsv()
             shareCsv("mark-log.csv", csv) {
@@ -2868,7 +2871,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 runCatching { store.add(WindLogRow(WindMarkLogStore.windTime(), point.first, point.second,
                     if (direction == 360.0) 0.0 else direction, speed)) }
                     .onSuccess {
-                        windCount.text = "記録済み: " + store.winds().size + "件"
+                        renderCounts()
                         renderLocation()
                         Toast.makeText(this, "風を保存しました", Toast.LENGTH_SHORT).show()
                     }.onFailure(::transferError)
@@ -2878,11 +2881,6 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         windInputGroup.addView(recordWind.apply { background = null })
         windPanel.addView(windInputGroup)
         windPanel.addView(windCount)
-        windPanel.addView(action("記録一覧") {
-            showWindMarkHistory("風の記録一覧", store::winds, {
-                "${it.time}  ${it.windFromDegrees}° / ${it.windSpeedKnots} kn"
-            }, store::deleteWind, { windCount.text = "記録済み: ${it}件" }, ::transferError)
-        })
         val shareWind = action("風CSVを共有") {
             val csv = store.windCsv()
             shareCsv("wind-log.csv", csv) {
@@ -2905,6 +2903,22 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         root.addView(tabs)
         root.addView(markPanel)
         root.addView(windPanel.apply { visibility = View.GONE })
+        clearLogs = action("全削除") {
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("風・マークの記録を全削除しますか？")
+                .setMessage("風とマークの記録をすべて削除します。保存済みのGPS航跡は残ります。")
+                .setNegativeButton("キャンセル", null)
+                .setPositiveButton("全削除") { _, _ ->
+                    runCatching { store.clearAll() }
+                        .onSuccess {
+                            renderCounts()
+                            Toast.makeText(this, "風・マークの記録を全削除しました", Toast.LENGTH_SHORT).show()
+                        }
+                        .onFailure(::transferError)
+                }.show()
+        }.apply { setTextColor(0xffff6961.toInt()) }
+        root.addView(clearLogs)
+        renderCounts()
         val scroll = android.widget.ScrollView(this).apply { addView(root) }
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

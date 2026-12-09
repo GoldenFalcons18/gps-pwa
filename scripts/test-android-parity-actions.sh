@@ -74,55 +74,6 @@ adb shell run-as "$APP" test -e "files/tracks/$FIRST"
 tap record-stop
 printf '%s\n' 'PASS Android UI: start, pause (no writes), resume same track, stop, new track retained separately.' > screenshots/android-recording-actions.txt
 
-# Seed a distinct row in the emulator. The real record and CSV operations
-# below must retain the new rows while removing only these seeds.
-adb shell am force-stop "$APP"
-adb shell run-as "$APP" mkdir -p files/wind-mark-logs
-printf '%s' '[{"date":"2026-01-01","time":"10:15:00","markTag":"DELETE-MARK","latitude":0.01,"longitude":0.05}]' |
-  adb shell run-as "$APP" sh -c "'cat > files/wind-mark-logs/mark-log.json'"
-printf '%s' '[{"time":"10:15:00","latitude":0.01,"longitude":0.05,"windFromDegrees":270,"windSpeedKnots":12}]' |
-  adb shell run-as "$APP" sh -c "'cat > files/wind-mark-logs/wind-log.json'"
-adb exec-out run-as "$APP" sha256sum "files/tracks/$FIRST" "files/tracks/$SECOND" > /tmp/tracks-before-wind-mark.txt
-tap_history_control() {
-  local label=$1 xy
-  for _ in {1..8}; do
-    adb shell rm -f /sdcard/parity-history.xml
-    adb shell uiautomator dump /sdcard/parity-history.xml >/dev/null 2>&1 || continue
-    adb exec-out cat /sdcard/parity-history.xml > /tmp/parity-history.xml
-    if xy=$(python3 - "$label" <<'PYHISTORY'
-import re,sys,xml.etree.ElementTree as ET
-label=sys.argv[1]
-nodes=[n for n in ET.parse("/tmp/parity-history.xml").iter("node")
-       if n.get("package")=="com.goldenfalcons.sailinggps" and n.get("enabled")=="true"]
-if label.startswith("@"):
-    hits=[n for n in nodes if label[1:] in n.get("content-desc","")]
-else:
-    hits=[n for n in nodes if n.get("text")==label and n.get("clickable")=="true"]
-assert len(hits)==1,(label,len(hits))
-x1,y1,x2,y2=map(int,re.findall(r"\d+",hits[0].get("bounds","")))
-assert x1<x2 and y1<y2
-print((x1+x2)//2,(y1+y2)//2)
-PYHISTORY
-    ); then
-      adb shell input tap $xy
-      return
-    fi
-  done
-  cp /tmp/parity-history.xml screenshots/android-history-failed.xml || true
-  adb exec-out screencap -p > screenshots/Android-history-failed.png
-  return 1
-}
-delete_history_seed() {
-  local tab=$1 lookup=$2
-  tap_history_control 記録一覧
-  tap_history_control "$lookup"
-  tap_history_control キャンセル
-  tap_history_control "$lookup"
-  adb exec-out screencap -p > "screenshots/Android-$tab-delete-confirmation.png"
-  tap_history_control 削除
-  tap_history_control 完了
-}
-
 # Use actual inputs and share buttons, then verify the emitted private CSV before any external receiver is chosen.
 for TAB in mark wind; do
   adb shell am force-stop "$APP"
@@ -137,7 +88,6 @@ for TAB in mark wind; do
     adb shell input text 2S
     adb shell input keyevent 4
     tap record-mark
-    delete_history_seed mark @DELETE-MARK
     tap share-marks
   else
     tap wind-direction
@@ -147,7 +97,6 @@ for TAB in mark wind; do
     adb shell input text 8.5
     adb shell input keyevent 4
     tap record-wind
-    delete_history_seed wind @270.0°
     tap share-wind
   fi
   for attempt in {1..8}; do
@@ -161,13 +110,8 @@ for TAB in mark wind; do
   adb shell input keyevent 4
 done
 adb shell am force-stop "$APP"
-adb exec-out run-as "$APP" sha256sum "files/tracks/$FIRST" "files/tracks/$SECOND" > /tmp/tracks-after-wind-mark.txt
-cmp /tmp/tracks-before-wind-mark.txt /tmp/tracks-after-wind-mark.txt
-for TAB in mark wind; do
-  adb exec-out run-as "$APP" cat "files/wind-mark-logs/$TAB-log.json" > "screenshots/android-saved-$TAB.json"
-done
 python3 - <<'PY'
-import csv,json
+import csv
 from pathlib import Path
 def read(kind, expected):
     with open(f"screenshots/android-test-{kind}.csv", newline="") as f:
@@ -178,13 +122,64 @@ mark = read("mark", "date,time,mark_tag,latitude,longitude".split(","))
 wind = read("wind", "time,latitude,longitude,wind_from_deg,wind_speed_kn".split(","))
 assert len(mark)==1 and mark[0]["mark_tag"] == "2S", mark
 assert len(wind)==1,wind
-assert [r["markTag"] for r in json.loads(Path("screenshots/android-saved-mark.json").read_text())]==["2S"]
-assert [r["windSpeedKnots"] for r in json.loads(Path("screenshots/android-saved-wind.json").read_text())]==[8.5]
-Path("screenshots/android-wind-mark-deletion.txt").write_text("PASS Android UI: cancel and confirm mark/wind deletion; kept rows match CSV and saved JSON; both track files identical.\n")
 assert abs(float(mark[-1]["latitude"]) - .020) < .002, mark
 assert float(wind[-1]["wind_from_deg"]) == 0 and float(wind[-1]["wind_speed_kn"]) == 8.5, wind
 Path("screenshots/android-csv-actions.txt").write_text("PASS Android UI: record synthetic mark and 360° wind, share each, verify CSV headers and values. No recipient selected.\n")
 PY
+
+# Verify the scope of the app-owned destructive action, using live controls.
+clear_logs_ui() {
+  local stage=$1 xy
+  for _ in {1..8}; do
+    adb shell rm -f /sdcard/parity-clear.xml
+    adb shell uiautomator dump /sdcard/parity-clear.xml >/dev/null 2>&1 || continue
+    adb exec-out cat /sdcard/parity-clear.xml > /tmp/parity-clear.xml
+    if xy=$(python3 - "$stage" <<'PYCLEARUI'
+import re,sys,xml.etree.ElementTree as ET
+stage=sys.argv[1]
+nodes=[n for n in ET.parse("/tmp/parity-clear.xml").iter("node")
+       if n.get("package")=="com.goldenfalcons.sailinggps"]
+title=any(n.get("text")=="風・マークの記録を全削除しますか？" for n in nodes)
+if stage=="empty":
+    assert not title and any(n.get("text")=="記録済み: 0件" for n in nodes)
+    assert any(n.get("text")=="全削除" and n.get("enabled")=="false" for n in nodes)
+    sys.exit(0)
+assert title == (stage!="open")
+label="キャンセル" if stage=="cancel" else "全削除"
+hits=[n for n in nodes if n.get("text")==label and n.get("enabled")=="true" and n.get("clickable")=="true"]
+assert len(hits)==1,(stage,len(hits))
+x1,y1,x2,y2=map(int,re.findall(r"\d+",hits[0].get("bounds","")))
+assert x1<x2 and y1<y2
+print((x1+x2)//2,(y1+y2)//2)
+PYCLEARUI
+    ); then
+      if [[ -n "$xy" ]]; then adb shell input tap $xy; fi
+      return
+    fi
+  done
+  cp /tmp/parity-clear.xml "screenshots/android-clear-$stage-failed.xml" || true
+  adb exec-out screencap -p > "screenshots/Android-clear-$stage-failed.png"
+  return 1
+}
+adb shell am start -W -n "$APP/.MainActivity" --ez previewWindMarkLog true --ez previewWindTab true >/dev/null
+adb exec-out run-as "$APP" sha256sum files/wind-mark-logs/mark-log.json files/wind-mark-logs/wind-log.json > /tmp/logs-before-cancel.txt
+adb exec-out run-as "$APP" sha256sum "files/tracks/$FIRST" "files/tracks/$SECOND" > /tmp/tracks-before-clear.txt
+clear_logs_ui open
+clear_logs_ui cancel
+adb exec-out run-as "$APP" sha256sum files/wind-mark-logs/mark-log.json files/wind-mark-logs/wind-log.json > /tmp/logs-after-cancel.txt
+cmp /tmp/logs-before-cancel.txt /tmp/logs-after-cancel.txt
+clear_logs_ui open
+adb exec-out screencap -p > screenshots/Android-wind-mark-clear-all.png
+clear_logs_ui confirm
+clear_logs_ui empty
+adb shell am force-stop "$APP"
+adb shell am start -W -n "$APP/.MainActivity" --ez previewWindMarkLog true >/dev/null
+clear_logs_ui empty
+adb shell run-as "$APP" test ! -e files/wind-mark-logs/mark-log.json
+adb shell run-as "$APP" test ! -e files/wind-mark-logs/wind-log.json
+adb exec-out run-as "$APP" sha256sum "files/tracks/$FIRST" "files/tracks/$SECOND" > /tmp/tracks-after-clear.txt
+cmp /tmp/tracks-before-clear.txt /tmp/tracks-after-clear.txt
+printf '%s\n' 'PASS Android UI: cancellation kept both logs byte-identical; confirm cleared both across relaunch; both track files byte-identical.' > screenshots/android-wind-mark-clear-all.txt
 
 # Verify a real child-settings switch is usable without another sheet and persists.
 adb shell am force-stop "$APP"

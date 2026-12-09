@@ -633,29 +633,6 @@ final class NativeParityActions: XCTestCase {
         XCTAssertTrue(app.buttons["新しいGPS記録を開始"].firstMatch.waitForExistence(timeout: 8))
     }
 
-    private func deleteSeededWindMark(_ app: XCUIApplication, kind: String, title: String) {
-        tap(app, "\(kind)-history")
-        let bar = app.navigationBars[title].firstMatch
-        let row = app.buttons["\(kind)-delete-0"].firstMatch
-        XCTAssertTrue(bar.waitForExistence(timeout: 12))
-        XCTAssertTrue(row.waitForExistence(timeout: 12))
-        row.tap()
-        let dialog = app.alerts["この記録を削除しますか？"].firstMatch
-        XCTAssertTrue(dialog.waitForExistence(timeout: 10))
-        dialog.buttons["キャンセル"].tap()
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
-        row.tap()
-        XCTAssertTrue(dialog.waitForExistence(timeout: 10))
-        dialog.buttons["削除"].tap()
-        let remaining = app.buttons["\(kind)-delete-0"].firstMatch
-        let formerLastIndex = kind == "wind" ? 2 : 1
-        let formerLast = app.buttons["\(kind)-delete-\(formerLastIndex)"].firstMatch
-        XCTAssertTrue(formerLast.waitForNonExistence(timeout: 10))
-        XCTAssertTrue(remaining.exists)
-        XCTAssertFalse(remaining.label.contains(kind == "mark" ? "DELETE-MARK" : "270.0"))
-        bar.buttons["完了"].tap()
-    }
-
     func testWindAndMarkShare() {
         let app = XCUIApplication()
         app.launchArguments = ["-displayMode", "0", "--preview-wind-mark-log"]
@@ -668,7 +645,6 @@ final class NativeParityActions: XCTestCase {
         let markEnabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: saveMark)
         XCTAssertEqual(XCTWaiter.wait(for: [markEnabled], timeout: 12), .completed)
         saveMark.tap()
-        deleteSeededWindMark(app, kind: "mark", title: "マークの記録一覧")
         tap(app, "share-marks")
         sleep(2)
 
@@ -688,16 +664,41 @@ final class NativeParityActions: XCTestCase {
         let windEnabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: saveWind)
         XCTAssertEqual(XCTWaiter.wait(for: [windEnabled], timeout: 12), .completed)
         saveWind.tap()
-        deleteSeededWindMark(app, kind: "wind", title: "風の記録一覧")
+        tap(app, "share-wind")
+        sleep(2)
         app.terminate()
         app.launch()
-        tap(app, "wind-history")
-        let windHistory = app.navigationBars["風の記録一覧"].firstMatch
-        XCTAssertTrue(windHistory.waitForExistence(timeout: 12))
-        XCTAssertTrue(app.buttons["wind-delete-0"].firstMatch.label.contains("215.0"))
-        XCTAssertTrue(app.buttons["wind-delete-1"].firstMatch.label.contains("8.5"))
-        XCTAssertFalse(app.buttons["wind-delete-2"].firstMatch.exists)
-        windHistory.buttons["完了"].tap()
-        tap(app, "share-wind")
+        verifyWindMarkClearAll(app)
+    }
+
+    private func verifyWindMarkClearAll(_ app: XCUIApplication) {
+        let clear = app.buttons["clear-wind-mark"].firstMatch
+        let windCount = app.staticTexts["記録済み: 3件"].firstMatch
+        let markCount = app.staticTexts["記録済み: 2件"].firstMatch
+        XCTAssertTrue(windCount.waitForExistence(timeout: 12))
+        tap(app, "clear-wind-mark")
+        let alert = app.alerts["風・マークの記録を全削除しますか？"].firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 10))
+        alert.buttons["キャンセル"].tap()
+        XCTAssertTrue(windCount.waitForExistence(timeout: 12))
+        tap(app, "マーク")
+        XCTAssertTrue(markCount.waitForExistence(timeout: 12))
+        tap(app, "clear-wind-mark")
+        XCTAssertTrue(alert.waitForExistence(timeout: 10))
+        let confirmation = XCTAttachment(screenshot: app.screenshot())
+        confirmation.name = "iPhone wind and mark clear all confirmation"
+        confirmation.lifetime = .keepAlways
+        add(confirmation)
+        alert.buttons["全削除"].tap()
+        let empty = app.staticTexts["記録済み: 0件"].firstMatch
+        XCTAssertTrue(empty.waitForExistence(timeout: 12))
+        XCTAssertFalse(clear.isEnabled)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(empty.waitForExistence(timeout: 12))
+        XCTAssertFalse(clear.isEnabled)
+        tap(app, "マーク")
+        XCTAssertTrue(empty.waitForExistence(timeout: 12))
+        XCTAssertFalse(clear.isEnabled)
     }
 }

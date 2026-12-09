@@ -164,17 +164,14 @@ def rows(kind,header):
     return data
 mark=rows("mark","date,time,mark_tag,latitude,longitude".split(","))
 wind=rows("wind","time,latitude,longitude,wind_from_deg,wind_speed_kn".split(","))
-assert len(mark)==1 and mark[0]["mark_tag"]=="2S",mark
-assert len(wind)==2,wind
-assert float(wind[0]["wind_from_deg"])==215 and float(wind[0]["wind_speed_kn"])==9.25,wind
+assert [row["mark_tag"] for row in mark]==["DELETE-MARK","2S"],mark
+assert [float(row["wind_speed_kn"]) for row in wind]==[12,9.25,8.5],wind
 import re
-assert re.fullmatch(r"\d{2}:\d{2}:\d{2}",wind[0]["time"]),wind
+assert re.fullmatch(r"\d{2}:\d{2}:\d{2}",wind[1]["time"]),wind
 logs=container/"Documents/wind-mark-logs"
-assert [x["mark_tag"] for x in json.loads((logs/"mark-log.json").read_text())]==["2S"]
-stored_wind=json.loads((logs/"wind-log.json").read_text())
-assert [x["wind_speed_kn"] for x in stored_wind]==[9.25,8.5], stored_wind
-assert stored_wind[0]=={"time":"2026-12-08T23:40:00Z","latitude":0.017,"longitude":0.061,"wind_from_deg":215,"wind_speed_kn":9.25},stored_wind
-(out/"wind-mark-deletion.txt").write_text("PASS iPhone UI: cancel and confirm a mark/wind deletion; both kept wind rows survive relaunch, legacy timestamp unchanged, shares omit deleted entries; two tracks retained.\n")
+assert not (logs/"mark-log.json").exists(), "Mark rows returned after relaunch"
+assert not (logs/"wind-log.json").exists(), "Wind rows returned after relaunch"
+(out/"wind-mark-clear-all.txt").write_text("PASS iPhone UI: cancellation keeps both counts, confirmation clears both logs across relaunch, and two saved tracks remain.\n")
 assert abs(float(mark[-1]["latitude"])-.020)<.002,mark
 assert float(wind[-1]["wind_from_deg"])==0 and float(wind[-1]["wind_speed_kn"])==8.5,wind
 (out/"csv.txt").write_text("PASS iPhone UI: synthetic mark and wind were recorded; sharing generated valid CSVs. No recipient selected.\n")

@@ -58,38 +58,12 @@ class WindMarkLogStore(context: Context) {
         .put("latitude", row.latitude).put("longitude", row.longitude)
         .put("windFromDegrees", row.windFromDegrees).put("windSpeedKnots", row.windSpeedKnots))
 
-    fun deleteMark(index: Int, expected: MarkLogRow) =
-        removeRecord("mark-log.json", index, expected, ::decodeMarks, ::encodeMark)
-
-    fun deleteWind(index: Int, expected: WindLogRow) =
-        removeRecord("wind-log.json", index, expected, { listOfNotNull(decodeWind(it)) }) {
-            error("A wind row is never split")
-        }
-
-    // Match the visible row by position as well as value. Keep all other raw
-    // entries unchanged, including unknown fields and older mark pairs.
-    private fun <T> removeRecord(
-        name: String, index: Int, expected: T,
-        decode: (JSONObject) -> List<T>, encode: (T) -> JSONObject
-    ) {
-        val atomic = android.util.AtomicFile(File(directory, name))
-        val current = JSONArray(String(atomic.readFully(), Charsets.UTF_8))
-        val next = JSONArray()
-        var displayIndex = 0
-        var removed = false
-        for (i in 0 until current.length()) {
-            val item = current.get(i)
-            val rows = (item as? JSONObject)?.let(decode).orEmpty()
-            val local = index - displayIndex
-            if (local in rows.indices) {
-                check(rows[local] == expected) { "記録が変更されたため削除できませんでした" }
-                rows.forEachIndexed { j, row -> if (j != local) next.put(encode(row)) }
-                removed = true
-            } else next.put(item)
-            displayIndex += rows.size
-        }
-        check(removed) { "削除する記録が見つかりませんでした" }
-        write(atomic, next)
+    fun clearAll() {
+        if (!directory.exists()) return
+        val retired = File(directory.parentFile, ".deleted-wind-mark-${java.util.UUID.randomUUID()}")
+        // Move the private log store as one unit; tracks are outside it.
+        check(directory.renameTo(retired)) { "風・マークの記録を全削除できませんでした" }
+        retired.deleteRecursively()
     }
 
     fun markCsv(): String = buildString {
@@ -116,6 +90,7 @@ class WindMarkLogStore(context: Context) {
         return (0 until array.length()).mapNotNull { i -> runCatching { array.getJSONObject(i) }.getOrNull() }
     }
     private fun append(name: String, value: JSONObject) {
+        check(directory.isDirectory || directory.mkdirs()) { "記録フォルダを作成できません" }
         val file = File(directory, name)
         val atomic = android.util.AtomicFile(file)
         val array = if (file.exists()) JSONArray(String(atomic.readFully(), Charsets.UTF_8)) else JSONArray()
