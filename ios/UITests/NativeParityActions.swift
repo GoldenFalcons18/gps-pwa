@@ -501,6 +501,43 @@ final class NativeParityActions: XCTestCase {
         XCTAssertGreaterThan(hypot(prior[0] - current[0], prior[1] - current[1]), 0.00004,
                              "The same screen point did not move far enough after the drag: \(before), \(after)")
         print("Live OpenFreeMap drag shifted the pressed coordinate: \(before) -> \(after)")
+
+        // Read the live renderer at the same two physical points at each scale.
+        // At this near-equator fixture, the angular distance halves per zoom level.
+        func span(_ a: String, _ b: String) -> Double {
+            let lhs = degrees(a), rhs = degrees(b)
+            guard lhs.count == 2, rhs.count == 2 else {
+                XCTFail("Could not parse viewport measurements: \(a), \(b)")
+                return .nan
+            }
+            return hypot(lhs[0] - rhs[0], lhs[1] - rhs[1])
+        }
+        let pannedSpan = span(after, readPressedCoordinate(middle, name: "OpenFreeMap panned second point"))
+        XCTAssertGreaterThan(pannedSpan, 0.00008)
+        XCTAssertTrue(zoom.isHittable && zoom.isEnabled)
+        zoom.tap()
+        let closer = readPressedCoordinate(left, name: "OpenFreeMap zoom in left")
+        let closerSpan = span(closer, readPressedCoordinate(middle, name: "OpenFreeMap zoom in second point"))
+        XCTAssertEqual(closerSpan / pannedSpan, 0.5, accuracy: 0.08,
+                       "Zoom + must halve the coordinate distance between the same fingers.")
+        let zoomOut = app.buttons["地図を縮小"].firstMatch
+        XCTAssertTrue(zoomOut.isHittable && zoomOut.isEnabled)
+        zoomOut.tap()
+        let wider = readPressedCoordinate(left, name: "OpenFreeMap zoom out left")
+        let widerSpan = span(wider, readPressedCoordinate(middle, name: "OpenFreeMap zoom out second point"))
+        XCTAssertEqual(widerSpan / pannedSpan, 1.0, accuracy: 0.08)
+        let dragDistance = span(before, after)
+        XCTAssertLessThan(span(after, wider), dragDistance * 0.20,
+                          "Restoring the scale must not recenter the panned map.")
+        XCTAssertTrue(follow.isHittable && follow.isEnabled)
+        follow.tap()
+        let recovered = readPressedCoordinate(left, name: "OpenFreeMap GPS follow left")
+        let recoveredSpan = span(recovered, readPressedCoordinate(middle, name: "OpenFreeMap GPS follow second point"))
+        XCTAssertLessThan(span(before, recovered), dragDistance * 0.20,
+                          "Follow must return to the synthetic GPS viewport, not the panned one.")
+        XCTAssertEqual(recoveredSpan / pannedSpan, 1.0, accuracy: 0.08,
+                       "Following must preserve the chosen zoom scale.")
+        print("Live OpenFreeMap buttons: span \(pannedSpan) -> \(closerSpan) -> \(widerSpan); Follow restored \(recovered), span \(recoveredSpan)")
     }
 
     func testMapExportGroupShowsShareSheet() {
