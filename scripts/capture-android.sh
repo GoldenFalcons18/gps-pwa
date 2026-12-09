@@ -333,6 +333,43 @@ adb shell input keyevent KEYCODE_BACK
 adb shell run-as "$APP" cat shared_prefs/waypoints.xml > screenshots/waypoint-long-press-after-cancel.xml
 cmp screenshots/tap-waypoints.xml screenshots/waypoint-long-press-after-cancel.xml
 printf '%s\n' 'PASS: real OpenFreeMap long press opened the pin editor; Back preserved the waypoint library and selected target.' > screenshots/android-live-map-gesture.txt
+# With the editor closed and follow disengaged by the long press, drag the
+# rendered map itself. Verify MapLibre reprojects the same waypoint afterwards.
+read -r PAN_X1 PAN_Y PAN_X2 < <(python3 - <<'PYPANBOUNDS'
+import pathlib,re
+log=pathlib.Path('screenshots/touch-bounds.log').read_text()
+bounds=re.findall(r'MAP_CONTAINER bounds=(-?\d+),(-?\d+),(-?\d+),(-?\d+)',log)
+left,top,right,bottom=map(int,bounds[-1])
+assert right-left>=160 and bottom-top>=100, bounds[-1]
+print(left+(right-left)*3//8, top+(bottom-top)*2//5, left+(right-left)*5//8)
+PYPANBOUNDS
+)
+adb logcat -c
+adb shell input swipe "$PAN_X1" "$PAN_Y" "$PAN_X2" "$PAN_Y" 450
+PAN_CHANGED=0
+for _ in {1..12}; do
+  adb logcat -d -s SailingUiBounds > screenshots/android-live-map-pan.log
+  if python3 - "$WP_X" "$WP_Y" <<'PYPANVERIFY'
+import json,pathlib,re,sys,xml.etree.ElementTree as E
+x,y=map(int,sys.argv[1:])
+root=E.parse('screenshots/tap-waypoints.xml').getroot()
+points=json.loads(next(n.text for n in root if n.get('name')=='items'))
+pin=next(p for p in points if p['name']=='MAP_TEST')
+log=pathlib.Path('screenshots/android-live-map-pan.log').read_text()
+positions=re.findall(r'WP_TOUCH id='+re.escape(pin['id'])+r' x=(-?\d+) y=(-?\d+)',log)
+if not positions: raise SystemExit(1)
+a,b=map(int,positions[-1])
+if a-x < 25 or abs(b-y) > max(80,abs(a-x)): raise SystemExit(1)
+print(f'PASS: actual rightward pan moved the same projected pin from ({x}, {y}) to ({a}, {b}).')
+PYPANVERIFY
+  then PAN_CHANGED=1; break; fi
+  sleep 1
+done
+adb exec-out screencap -p > screenshots/Android-live-map-pan.png
+[[ "$PAN_CHANGED" == 1 ]]
+adb shell run-as "$APP" cat shared_prefs/waypoints.xml > screenshots/android-live-map-after-pan.xml
+cmp screenshots/tap-waypoints.xml screenshots/android-live-map-after-pan.xml
+printf '%s\n' 'PASS: live drag moved the projected pin to the right without changing the waypoint library or target.' > screenshots/android-live-map-pan.txt
 # With the same saved pin hidden, resolve its fresh projected position on
 # restart. The real long press there must open generic map actions, not edit.
 adb shell am force-stop "$APP"
