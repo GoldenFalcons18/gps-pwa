@@ -215,21 +215,47 @@ if grep -q 'FATAL EXCEPTION' screenshots/runtime.log; then exit 1; fi
 
 # Clear target, tap a marker without selecting, long-press to edit that existing ID.
 adb shell am force-stop "$APP"
+# Choose the real Navigator screen explicitly. Earlier speed/appearance captures
+# can leave mode 0 in this disposable emulator while the waypoint data persists.
+adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/touch-display.xml
+python3 - <<'PYTOUCHMODE' | adb shell run-as "$APP" sh -c "'cat > shared_prefs/display.xml'"
+import sys,xml.etree.ElementTree as ET
+root=ET.parse('/tmp/touch-display.xml').getroot()
+for node in list(root):
+    if node.get('name') in ('displayMode','navigator'): root.remove(node)
+ET.SubElement(root,'int',name='displayMode',value='1')
+ET.SubElement(root,'boolean',name='navigator',value='true')
+sys.stdout.buffer.write(ET.tostring(root,encoding='utf-8'))
+PYTOUCHMODE
 adb logcat -c
 adb shell am start -W -n "$APP/.MainActivity" --ez clearTarget true
 adb emu geo fix 0.067 0.018
-sleep 4
-adb logcat -d -s SailingUiBounds > screenshots/touch-bounds.log
-read -r WP_X WP_Y < <(python3 - <<'PYTOUCH'
+WP_TOUCH=""
+for attempt in {1..12}; do
+  adb logcat -d -s SailingUiBounds > screenshots/touch-bounds.log
+  WP_TOUCH=$(python3 - <<'PYTOUCH'
 import pathlib,re,json,xml.etree.ElementTree as E
 root=E.parse('screenshots/appearance-waypoints.xml').getroot()
 points=json.loads(next(n.text for n in root if n.get('name')=='items'))
 wp=next(p for p in points if p['name']=='MAP_TEST')
-rows=re.findall(r'WP_TOUCH id='+re.escape(wp['id'])+r' x=(-?\d+) y=(-?\d+)',pathlib.Path('screenshots/touch-bounds.log').read_text())
-assert rows,'Waypoint screen bounds missing'
-print(*rows[-1])
+log=pathlib.Path('screenshots/touch-bounds.log').read_text()
+maps=re.findall(r'MAP_CONTAINER bounds=(-?\d+),(-?\d+),(-?\d+),(-?\d+)',log)
+rows=re.findall(r'WP_TOUCH id='+re.escape(wp['id'])+r' x=(-?\d+) y=(-?\d+)',log)
+if maps and rows:
+    left,top,right,bottom=map(int,maps[-1])
+    x,y=map(int,rows[-1])
+    if left<x<right and top<y<bottom: print(x,y)
 PYTOUCH
 )
+  if [[ -n "$WP_TOUCH" ]]; then break; fi
+  sleep 1
+done
+if [[ -z "$WP_TOUCH" ]]; then
+  adb exec-out screencap -p > screenshots/Android-waypoint-touch-failure.png
+  echo 'Waypoint screen bounds missing in Navigator' >&2
+  exit 1
+fi
+read -r WP_X WP_Y <<< "$WP_TOUCH"
 adb shell input tap "$WP_X" "$WP_Y"
 sleep 1
 adb shell run-as "$APP" cat shared_prefs/waypoints.xml > screenshots/tap-waypoints.xml
