@@ -454,7 +454,9 @@ struct SignalTimerPanel: View {
                 }
                 .font(.system(size: compact ? 12 : 16, weight: .medium))
                 HStack(spacing: 8) {
-                    Text(nextSignalEvent?.raised == true ? "↑" : "↓").font(.title3.bold()).foregroundStyle(.black)
+                    Text(!orangeLowerIsNext && nextSignalEvent?.raised == true ? "↑" : "↓")
+                        .font(.title3.bold()).foregroundStyle(.black)
+                        .accessibilityIdentifier("signal-next-direction")
                     Text(nextSignalTitle).font(.caption).lineLimit(1).accessibilityIdentifier("signal-next-title")
                     Spacer()
                     Text(nextSignalCountdown ?? "--:--")

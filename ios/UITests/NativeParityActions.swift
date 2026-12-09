@@ -209,6 +209,7 @@ final class NativeParityActions: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [pending], timeout: 12), .completed)
         XCTAssertNotEqual(countdown.label, "--:--")
         XCTAssertFalse(start.exists)
+        XCTAssertEqual(app.staticTexts["signal-next-direction"].firstMatch.label, "↓")
         let capture = XCTAttachment(screenshot: app.screenshot())
         capture.name = "iPhone AP pending lowering"
         capture.lifetime = .keepAlways
@@ -223,6 +224,52 @@ final class NativeParityActions: XCTestCase {
         tap(app, "停止")
         XCTAssertTrue(raise.waitForExistence(timeout: 12))
         XCTAssertTrue(start.exists)
+        XCTAssertEqual(countdown.label, "--:--")
+    }
+
+    func testSignalRecallFlagsAndRestart() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-displayMode", "4", "--preview-signal-after-race-start",
+                               "-signalCustomPrepFlag", "P", "-signalHornEnabled", "NO",
+                               "-signalClockOffset", "0"]
+        app.launch()
+        let xRaise = app.buttons["個別リコール X旗"].firstMatch
+        let xLower = app.buttons["X旗 降下"].firstMatch
+        let generalLower = app.buttons["第一代表旗 降下"].firstMatch
+        let title = app.staticTexts["signal-next-title"].firstMatch
+        let countdown = app.staticTexts["signal-next-countdown"].firstMatch
+        XCTAssertTrue(xRaise.waitForExistence(timeout: 18), app.debugDescription)
+        xRaise.tap()
+        XCTAssertTrue(xLower.waitForExistence(timeout: 12))
+        XCTAssertEqual(countdown.label, "--:--")
+        let x = XCTAttachment(screenshot: app.screenshot())
+        x.name = "iPhone individual recall X flag"
+        x.lifetime = .keepAlways
+        add(x)
+        xLower.tap()
+        XCTAssertTrue(xRaise.waitForExistence(timeout: 12))
+        XCTAssertEqual(countdown.label, "--:--")
+        xRaise.tap()
+        XCTAssertTrue(xLower.waitForExistence(timeout: 12))
+
+        tap(app, "ゼネラルリコール")
+        XCTAssertTrue(generalLower.waitForExistence(timeout: 12))
+        XCTAssertFalse(xLower.exists)
+        XCTAssertFalse(app.buttons["開始"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["再開"].firstMatch.exists)
+        let general = XCTAttachment(screenshot: app.screenshot())
+        general.name = "iPhone general recall first substitute"
+        general.lifetime = .keepAlways
+        add(general)
+        generalLower.tap()
+        XCTAssertTrue(generalLower.waitForNonExistence(timeout: 12))
+        let pending = XCTNSPredicateExpectation(predicate: NSPredicate(
+            format: "label CONTAINS %@", "再予告信号"), object: title)
+        XCTAssertEqual(XCTWaiter.wait(for: [pending], timeout: 12), .completed)
+        XCTAssertNotEqual(countdown.label, "--:--")
+        XCTAssertFalse(app.buttons["再開"].firstMatch.exists)
+        tap(app, "停止")
+        XCTAssertTrue(app.buttons["開始"].firstMatch.waitForExistence(timeout: 12))
         XCTAssertEqual(countdown.label, "--:--")
     }
 

@@ -417,7 +417,7 @@ try:
     assert label(flag)==expected[stage], label(flag)
     assert ('btnSignalStart' in nodes)==(stage=='ready')
     if stage in ('scheduled','stop'):
-        assert 'AP降下' in label('tvSignalTitle')
+        assert label('tvSignalTitle').startswith('↓') and 'AP降下' in label('tvSignalTitle')
         assert re.fullmatch(r'\d\d:\d\d',label('tvSignalCountdown'))
     else:
         assert label('tvSignalCountdown')=='--:--'
@@ -466,6 +466,95 @@ assert all(k not in x for x in (c,r) for k in ('signalPostponementWarningAtMs','
 assert all(x['signalHornEnabled']=='false' for x in (s,c,r))
 PYAPSTATE
 printf '%s\n' 'PASS Android UI: raise AP, schedule lowering, cancel with AP still raised, schedule again and stop. Horn disabled.' > screenshots/android-ap-actions.txt
+
+# Exercise both recall flags after the same synthetic completed race as the N test.
+adb shell am force-stop "$APP"
+recall_now=$(adb shell date +%s | tr -d '\r')
+printf '<map><int name="displayMode" value="4"/><boolean name="signalHornEnabled" value="false"/><long name="signalPausedAtMs" value="%s"/><long name="signalPausedElapsedMs" value="3600000"/></map>' "$((recall_now*1000))" |
+  adb shell run-as "$APP" sh -c "'cat > shared_prefs/display.xml'"
+adb shell am start -W -n "$APP/.MainActivity" >/dev/null
+recall_screen() {
+  local stage=$1 coords
+  for _ in {1..6}; do
+    horn_dump
+    if coords=$(python3 - "$stage" "$horn_width" "$horn_height" <<'PYRECALL'
+import re,sys,xml.etree.ElementTree as ET
+stage, width, height=sys.argv[1],int(sys.argv[2]),int(sys.argv[3])
+try:
+    nodes={n.get('resource-id','').split('/')[-1]:n for n in
+           ET.parse('/tmp/horn-parity-ui.xml').iter('node')
+           if n.get('package')=='com.goldenfalcons.sailinggps'}
+    def label(k):
+        return nodes[k].get('text','')
+    x,g,start,stop='btnSignalIndividualRecall','btnSignalGeneralRecall','btnSignalStart','btnSignalStop'
+    if stage=='x-ready':
+        assert label(x)=='個別リコール X旗'
+        key=x
+    elif stage in ('x-down-button','general-ready'):
+        assert label(x)=='X旗 降下' and label('tvSignalCountdown')=='--:--'
+        assert label(g)=='ゼネラルリコール'
+        key=x if stage=='x-down-button' else g
+    elif stage=='general-down-button':
+        assert label(g)=='第一代表旗 降下' and x not in nodes and start not in nodes
+        key=g
+    elif stage=='pending':
+        assert g not in nodes and start not in nodes
+        assert '再予告信号' in label('tvSignalTitle')
+        assert re.fullmatch(r'\d\d:\d\d',label('tvSignalCountdown'))
+        key=stop
+    else:
+        assert g not in nodes and x not in nodes and stop not in nodes
+        assert label(start)=='開始' and label('tvSignalCountdown')=='--:--'
+        key=start
+    node=nodes[key]
+    assert node.get('enabled')=='true'
+    a,b,c,d=map(int,re.findall(r'\d+',node.get('bounds','')))
+    assert 0<=a<c<=width and 0<=b<d<height*93//100
+    print((a+c)//2,(b+d)//2)
+except (AssertionError,ET.ParseError,KeyError,ValueError) as error:
+    print(f'Recall screen not ready ({stage}): {error}',file=sys.stderr)
+    sys.exit(1)
+PYRECALL
+    ); then printf '%s\n' "$coords"; return; fi
+  done
+  cp /tmp/horn-parity-ui.xml "screenshots/android-recall-$stage-failed.xml"
+  adb exec-out screencap -p > "screenshots/Android-recall-$stage-failed.png"
+  return 1
+}
+recall_xy=$(recall_screen x-ready)
+adb shell input tap $recall_xy
+recall_xy=$(recall_screen x-down-button)
+adb exec-out screencap -p > screenshots/Android-individual-recall.png
+adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/android-recall-x.xml
+adb shell input tap $recall_xy
+recall_xy=$(recall_screen x-ready)
+adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/android-recall-x-lowered.xml
+adb shell input tap $recall_xy
+recall_xy=$(recall_screen general-ready)
+adb shell input tap $recall_xy
+recall_xy=$(recall_screen general-down-button)
+adb exec-out screencap -p > screenshots/Android-general-recall.png
+adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/android-recall-general.xml
+recall_lowered=$(adb shell date +%s | tr -d '\r')
+adb shell input tap $recall_xy
+recall_xy=$(recall_screen pending)
+adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/android-recall-pending.xml
+adb shell input tap $recall_xy
+recall_screen stopped >/dev/null
+python3 - "$recall_lowered" <<'PYRECALLSTATE'
+import sys,xml.etree.ElementTree as ET
+def data(k):
+    return {n.get('name'):n.get('value') for n in ET.parse(f'/tmp/android-recall-{k}.xml').getroot()}
+x,d,g,p=(data(k) for k in ('x','x-lowered','general','pending'))
+assert x['signalIndividualRecallFlagUp']=='true' and d['signalIndividualRecallFlagUp']=='false', (x,d)
+assert int(d.get('signalRestartAt','0'))==0,d
+assert g['signalGeneralRecallFlagUp']=='true' and g['signalIndividualRecallFlagUp']=='false',g
+assert p['signalGeneralRecallFlagUp']=='false' and p['signalRestartMode']=='true',p
+restart=int(p['signalRestartAt'])
+assert restart%60000==0 and 57000<=restart-int(sys.argv[1])*1000<=123000,restart
+assert all(s['signalHornEnabled']=='false' for s in (x,d,g,p))
+PYRECALLSTATE
+printf '%s\n' 'PASS Android UI: X raised/lowered, general recall clears X, lowering first substitute schedules the warning, and Stop cancels the restart. Horn disabled.' > screenshots/android-recall-actions.txt
 
 # Timer controls are a separate app mode; exercise the displayed buttons.
 adb shell am force-stop "$APP"
