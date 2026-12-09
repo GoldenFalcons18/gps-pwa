@@ -294,12 +294,30 @@ assert all(p['signalHornEnabled']=='false' for p in (baseline,edited,reopened))
 PYHORNPREF
 printf '%s\n' 'PASS Android UI: horn settings order and four slider steps; legacy values unchanged on open; edits persisted after restart; sound remained disabled.' > screenshots/android-horn-actions.txt
 
+# Seed the same completed race for each flag scenario. SharedPreferences can
+# restore a stale .bak after the previous process was force-stopped mid-write.
+seed_completed_signal_race() {
+  local now fixture scenario=$1 attempt
+  adb shell am force-stop "$APP"
+  now=$(adb shell date +%s | tr -d '\r')
+  printf -v fixture '<map><int name="displayMode" value="4"/><boolean name="signalHornEnabled" value="false"/><long name="signalPausedAtMs" value="%s"/><long name="signalPausedElapsedMs" value="3600000"/></map>' "$((now*1000))"
+  printf '%s' "$fixture" |
+    adb shell run-as "$APP" sh -c "'cd shared_prefs && cat > display.xml.parity && mv display.xml.parity display.xml && rm -f display.xml.bak'"
+  adb exec-out run-as "$APP" cat shared_prefs/display.xml > "/tmp/android-$scenario-seeded.xml"
+  cmp -s <(printf '%s' "$fixture") "/tmp/android-$scenario-seeded.xml"
+  adb shell am start -W -n "$APP/.MainActivity" >/dev/null
+  for attempt in {1..6}; do
+    if adb exec-out run-as "$APP" cat shared_prefs/display.xml > "screenshots/android-$scenario-launched.xml" &&
+       grep -Eq 'name="signalPausedElapsedMs" value="3600000"' "screenshots/android-$scenario-launched.xml"; then
+      return
+    fi
+    sleep 1
+  done
+  echo "Completed race fixture was not retained after launch: $scenario" >&2
+  return 1
+}
 # Exercise N flag through native controls after a synthetic completed race.
-adb shell am force-stop "$APP"
-abandon_now=$(adb shell date +%s | tr -d '\r')
-printf '<map><int name="displayMode" value="4"/><boolean name="signalHornEnabled" value="false"/><long name="signalPausedAtMs" value="%s"/><long name="signalPausedElapsedMs" value="3600000"/></map>' "$((abandon_now*1000))" |
-  adb shell run-as "$APP" sh -c "'cat > shared_prefs/display.xml'"
-adb shell am start -W -n "$APP/.MainActivity" >/dev/null
+seed_completed_signal_race n-flag
 abandon_screen() {
   local stage=$1 coords row
   for _ in {1..6}; do
@@ -468,11 +486,7 @@ PYAPSTATE
 printf '%s\n' 'PASS Android UI: raise AP, schedule lowering, cancel with AP still raised, schedule again and stop. Horn disabled.' > screenshots/android-ap-actions.txt
 
 # Exercise both recall flags after the same synthetic completed race as the N test.
-adb shell am force-stop "$APP"
-recall_now=$(adb shell date +%s | tr -d '\r')
-printf '<map><int name="displayMode" value="4"/><boolean name="signalHornEnabled" value="false"/><long name="signalPausedAtMs" value="%s"/><long name="signalPausedElapsedMs" value="3600000"/></map>' "$((recall_now*1000))" |
-  adb shell run-as "$APP" sh -c "'cat > shared_prefs/display.xml'"
-adb shell am start -W -n "$APP/.MainActivity" >/dev/null
+seed_completed_signal_race recall
 recall_screen() {
   local stage=$1 coords
   for _ in {1..6}; do
