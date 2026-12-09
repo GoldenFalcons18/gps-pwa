@@ -253,15 +253,33 @@ final class NativeParityActions: XCTestCase {
 
     private func importLocalMapFile(_ filename: String, in app: XCUIApplication, added: Int, skipped: Int) {
         let library = app.buttons["map-library-import"].firstMatch
-        XCTAssertTrue(library.waitForExistence(timeout: 20), app.debugDescription)
-        library.tap()
-        // The simulator can save the file without indexing it in Recents. Open the
-        // actual local provider (the same destination chosen above) instead.
         let browse = app.buttons["Browse"].firstMatch
-        XCTAssertTrue(browse.waitForExistence(timeout: 35), app.debugDescription)
-        browse.tap()
         let file = app.descendants(matching: .any).matching(NSPredicate(format:
             "label BEGINSWITH %@ OR identifier ENDSWITH %@", filename, filename + ".json")).firstMatch
+        func waitFor(_ timeout: TimeInterval, _ ready: @escaping () -> Bool) -> Bool {
+            let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in ready() }, object: nil)
+            return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
+        }
+        func pickerReady() -> Bool { browse.isHittable || file.isHittable }
+        // The button can exist while the library's entrance animation is still
+        // covering it. Require an actual hit target, not just a hierarchy entry.
+        guard waitFor(20, { library.isHittable }) else {
+            XCTFail("Library import is not hittable: \(app.debugDescription)")
+            return
+        }
+        library.tap()
+        if !waitFor(10, pickerReady), library.isHittable, !pickerReady() {
+            // Retry once only if the library is still the foreground sheet.
+            // Do not dismiss or replace a real picker that is already open.
+            library.tap()
+        }
+        guard waitFor(30, pickerReady) else {
+            XCTFail("Native file picker did not open: \(app.debugDescription)")
+            return
+        }
+        // Recents can omit a saved file, and the picker may also reopen at the
+        // prior destination with the exact file already visible.
+        if !file.isHittable { browse.tap() }
         if !file.waitForExistence(timeout: 8) {
             let localLocation = app.staticTexts["On My iPhone"].firstMatch
             // Browse can reopen to its last subfolder. Return to Locations if needed.
