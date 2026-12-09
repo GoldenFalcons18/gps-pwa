@@ -26,7 +26,9 @@ data class WindLogRow(
 class WindMarkLogStore(context: Context) {
     private val directory = File(context.filesDir, "wind-mark-logs").apply { mkdirs() }
 
-    fun marks(): List<MarkLogRow> = readObjects("mark-log.json").flatMap { o ->
+    fun marks(): List<MarkLogRow> = readObjects("mark-log.json").flatMap(::decodeMarks)
+
+    private fun decodeMarks(o: JSONObject): List<MarkLogRow> =
         if (o.has("markTag")) {
             val date = o.optString("date")
             val time = o.optString("time")
@@ -38,21 +40,57 @@ class WindMarkLogStore(context: Context) {
                 MarkLogRow(date, time, "B", o.getDouble("markBLatitude"), o.getDouble("markBLongitude"))
             )
         } else emptyList()
-    }
 
-    fun winds(): List<WindLogRow> = readObjects("wind-log.json").mapNotNull { o ->
+    fun winds(): List<WindLogRow> = readObjects("wind-log.json").mapNotNull(::decodeWind)
+
+    private fun decodeWind(o: JSONObject): WindLogRow? =
         runCatching {
             WindLogRow(localTime(o.optString("time")), o.getDouble("latitude"), o.getDouble("longitude"),
                 o.getDouble("windFromDegrees"), o.getDouble("windSpeedKnots"))
         }.getOrNull()
-    }
 
-    fun add(row: MarkLogRow) = append("mark-log.json", JSONObject().put("date", row.date).put("time", row.time)
-        .put("markTag", row.markTag).put("latitude", row.latitude).put("longitude", row.longitude))
+    private fun encodeMark(row: MarkLogRow) = JSONObject().put("date", row.date).put("time", row.time)
+        .put("markTag", row.markTag).put("latitude", row.latitude).put("longitude", row.longitude)
+
+    fun add(row: MarkLogRow) = append("mark-log.json", encodeMark(row))
 
     fun add(row: WindLogRow) = append("wind-log.json", JSONObject().put("time", row.time)
         .put("latitude", row.latitude).put("longitude", row.longitude)
         .put("windFromDegrees", row.windFromDegrees).put("windSpeedKnots", row.windSpeedKnots))
+
+    fun deleteMark(index: Int, expected: MarkLogRow) =
+        removeRecord("mark-log.json", index, expected, ::decodeMarks, ::encodeMark)
+
+    fun deleteWind(index: Int, expected: WindLogRow) =
+        removeRecord("wind-log.json", index, expected, { listOfNotNull(decodeWind(it)) }) {
+            error("A wind row is never split")
+        }
+
+    // Match the visible row by position as well as value. Keep all other raw
+    // entries unchanged, including unknown fields and older mark pairs.
+    private fun <T> removeRecord(
+        name: String, index: Int, expected: T,
+        decode: (JSONObject) -> List<T>, encode: (T) -> JSONObject
+    ) {
+        val atomic = android.util.AtomicFile(File(directory, name))
+        val current = JSONArray(String(atomic.readFully(), Charsets.UTF_8))
+        val next = JSONArray()
+        var displayIndex = 0
+        var removed = false
+        for (i in 0 until current.length()) {
+            val item = current.get(i)
+            val rows = (item as? JSONObject)?.let(decode).orEmpty()
+            val local = index - displayIndex
+            if (local in rows.indices) {
+                check(rows[local] == expected) { "記録が変更されたため削除できませんでした" }
+                rows.forEachIndexed { j, row -> if (j != local) next.put(encode(row)) }
+                removed = true
+            } else next.put(item)
+            displayIndex += rows.size
+        }
+        check(removed) { "削除する記録が見つかりませんでした" }
+        write(atomic, next)
+    }
 
     fun markCsv(): String = buildString {
         appendLine("date,time,mark_tag,latitude,longitude")
@@ -82,6 +120,10 @@ class WindMarkLogStore(context: Context) {
         val atomic = android.util.AtomicFile(file)
         val array = if (file.exists()) JSONArray(String(atomic.readFully(), Charsets.UTF_8)) else JSONArray()
         array.put(value)
+        write(atomic, array)
+    }
+
+    private fun write(atomic: android.util.AtomicFile, array: JSONArray) {
         val stream = atomic.startWrite()
         try {
             stream.write(array.toString().toByteArray(Charsets.UTF_8))

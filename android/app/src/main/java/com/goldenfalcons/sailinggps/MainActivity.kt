@@ -2837,6 +2837,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         markInputGroup.addView(recordMark.apply { background = null })
         markPanel.addView(markInputGroup)
         markPanel.addView(markCount)
+        markPanel.addView(action("記録一覧") {
+            showWindMarkHistory("マークの記録一覧", store::marks, {
+                "${it.markTag}  ${it.date} ${it.time}"
+            }, store::deleteMark, { markCount.text = "記録済み: ${it}件" }, ::transferError)
+        })
         val shareMarks = action("マークCSVを共有") {
             val csv = store.markCsv()
             shareCsv("mark-log.csv", csv) {
@@ -2873,6 +2878,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         windInputGroup.addView(recordWind.apply { background = null })
         windPanel.addView(windInputGroup)
         windPanel.addView(windCount)
+        windPanel.addView(action("記録一覧") {
+            showWindMarkHistory("風の記録一覧", store::winds, {
+                "${it.time}  ${it.windFromDegrees}° / ${it.windSpeedKnots} kn"
+            }, store::deleteWind, { windCount.text = "記録済み: ${it}件" }, ::transferError)
+        })
         val shareWind = action("風CSVを共有") {
             val csv = store.windCsv()
             shareCsv("wind-log.csv", csv) {

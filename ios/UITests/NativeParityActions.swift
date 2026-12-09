@@ -633,6 +633,28 @@ final class NativeParityActions: XCTestCase {
         XCTAssertTrue(app.buttons["新しいGPS記録を開始"].firstMatch.waitForExistence(timeout: 8))
     }
 
+    private func deleteSeededWindMark(_ app: XCUIApplication, kind: String, title: String) {
+        tap(app, "\(kind)-history")
+        let bar = app.navigationBars[title].firstMatch
+        let row = app.buttons["\(kind)-delete-0"].firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 12))
+        XCTAssertTrue(row.waitForExistence(timeout: 12))
+        row.tap()
+        let dialog = app.alerts["この記録を削除しますか？"].firstMatch
+        XCTAssertTrue(dialog.waitForExistence(timeout: 10))
+        dialog.buttons["キャンセル"].tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        XCTAssertTrue(dialog.waitForExistence(timeout: 10))
+        dialog.buttons["削除"].tap()
+        let remaining = app.buttons["\(kind)-delete-0"].firstMatch
+        let oldSecond = app.buttons["\(kind)-delete-1"].firstMatch
+        XCTAssertTrue(oldSecond.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(remaining.exists)
+        XCTAssertFalse(remaining.label.contains(kind == "mark" ? "DELETE-MARK" : "270.0"))
+        bar.buttons["完了"].tap()
+    }
+
     func testWindAndMarkShare() {
         let app = XCUIApplication()
         app.launchArguments = ["-displayMode", "0", "--preview-wind-mark-log"]
@@ -645,6 +667,7 @@ final class NativeParityActions: XCTestCase {
         let markEnabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: saveMark)
         XCTAssertEqual(XCTWaiter.wait(for: [markEnabled], timeout: 12), .completed)
         saveMark.tap()
+        deleteSeededWindMark(app, kind: "mark", title: "マークの記録一覧")
         tap(app, "share-marks")
         sleep(2)
 
@@ -664,6 +687,7 @@ final class NativeParityActions: XCTestCase {
         let windEnabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: saveWind)
         XCTAssertEqual(XCTWaiter.wait(for: [windEnabled], timeout: 12), .completed)
         saveWind.tap()
+        deleteSeededWindMark(app, kind: "wind", title: "風の記録一覧")
         tap(app, "share-wind")
     }
 }

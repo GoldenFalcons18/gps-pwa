@@ -39,6 +39,14 @@ struct WindMarkLogView: View {
     @State private var markRows: [WindMarkPoint] = []
     @State private var windRows: [WindObservation] = []
     @State private var notice = ""
+    @State private var history: LogKind?
+    @State private var pendingDeletion: Int?
+
+    private enum LogKind: String, Identifiable {
+        case mark, wind
+        var id: String { rawValue }
+        var title: String { self == .mark ? "マークの記録一覧" : "風の記録一覧" }
+    }
     @FocusState private var editing: Bool
 
     var body: some View {
@@ -61,6 +69,8 @@ struct WindMarkLogView: View {
                             .accessibilityIdentifier("record-mark")
                     }
                     Section("記録済み: \(markRows.count)件") {
+                        Button("記録一覧") { history = .mark }
+                            .accessibilityIdentifier("mark-history")
                         ShareLinkButton(title: "マークCSVを共有", identifier: "share-marks", export: exportMarks)
                     }
                 } else {
@@ -85,6 +95,8 @@ struct WindMarkLogView: View {
                             .disabled(freshLocation == nil).accessibilityIdentifier("record-wind")
                     }
                     Section("記録済み: \(windRows.count)件") {
+                        Button("記録一覧") { history = .wind }
+                            .accessibilityIdentifier("wind-history")
                         ShareLinkButton(title: "風CSVを共有", identifier: "share-wind", export: exportWind)
                     }
                 }
@@ -107,7 +119,72 @@ struct WindMarkLogView: View {
                 #endif
             }
         }
+        .sheet(item: $history, onDismiss: { pendingDeletion = nil }) { kind in
+            NavigationStack {
+                let summaries = historySummaries(kind)
+                List {
+                    if summaries.isEmpty { Text("記録はありません").foregroundStyle(.secondary) }
+                    ForEach(summaries.indices.reversed(), id: \.self) { index in
+                        Button { pendingDeletion = index } label: {
+                            HStack {
+                                Text(summaries[index]).foregroundStyle(Color.primary)
+                                Spacer()
+                                Text("削除").foregroundStyle(.red)
+                            }
+                        }
+                        .accessibilityIdentifier("\(kind.rawValue)-delete-\(index)")
+                    }
+                }
+                .navigationTitle(kind.title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .topBarTrailing) {
+                    Button("完了") { history = nil }.foregroundStyle(.orange)
+                } }
+                .alert("この記録を削除しますか？", isPresented: Binding(
+                    get: { pendingDeletion != nil },
+                    set: { if !$0 { pendingDeletion = nil } }
+                ), presenting: pendingDeletion) { index in
+                    Button("キャンセル", role: .cancel) { pendingDeletion = nil }
+                    Button("削除", role: .destructive) {
+                        deleteRecord(kind, index: index)
+                        pendingDeletion = nil
+                    }
+                } message: { index in
+                    if summaries.indices.contains(index) { Text(summaries[index]) }
+                }
+                .safeAreaInset(edge: .bottom) {
+                    if !notice.isEmpty { Text(notice).font(.footnote).padding(8).foregroundStyle(.orange) }
+                }
+            }
+        }
         .preferredColorScheme(.dark)
+    }
+
+    private func historySummaries(_ kind: LogKind) -> [String] {
+        switch kind {
+        case .mark:
+            return markRows.map { "\($0.mark_tag)  \($0.date) \($0.time)" }
+        case .wind:
+            return windRows.map { "\($0.time)  \($0.wind_from_deg)° / \($0.wind_speed_kn) kn" }
+        }
+    }
+
+    private func deleteRecord(_ kind: LogKind, index: Int) {
+        switch kind {
+        case .mark:
+            guard markRows.indices.contains(index) else { return }
+            var next = markRows
+            next.remove(at: index)
+            guard save(next, name: "mark-log.json") else { return }
+            markRows = next
+        case .wind:
+            guard windRows.indices.contains(index) else { return }
+            var next = windRows
+            next.remove(at: index)
+            guard save(next, name: "wind-log.json") else { return }
+            windRows = next
+        }
+        notice = "記録を削除しました"
     }
 
     private func saveMark() {

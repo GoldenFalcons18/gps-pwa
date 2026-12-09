@@ -14,6 +14,9 @@ mkdir -p parity-action-evidence
 case "$DATA" in */CoreSimulator/Devices/*/data/Containers/Data/Application/*) ;; *) exit 1 ;; esac
 rm -f "$DATA"/tmp/SailingGPS-waypoints-*.json "$DATA/tmp/parity-withhold-location"
 rm -rf "$DATA/Documents/tracks" "$DATA/Documents/active-track.txt" "$DATA/Documents/wind-mark-logs" "$DATA/tmp/shared-csv"
+mkdir -p "$DATA/Documents/wind-mark-logs"
+printf '%s' '[{"date":"2026-01-01","time":"10:15:00","mark_tag":"DELETE-MARK","latitude":0.01,"longitude":0.05}]' > "$DATA/Documents/wind-mark-logs/mark-log.json"
+printf '%s' '[{"time":"10:15:00","latitude":0.01,"longitude":0.05,"wind_from_deg":270,"wind_speed_kn":12}]' > "$DATA/Documents/wind-mark-logs/wind-log.json"
 # Feed real simulated Core Location fixes; pause once the endpoint test has
 # actually saved both initial points, then recover at a different coordinate.
 (
@@ -161,7 +164,12 @@ def rows(kind,header):
     return data
 mark=rows("mark","date,time,mark_tag,latitude,longitude".split(","))
 wind=rows("wind","time,latitude,longitude,wind_from_deg,wind_speed_kn".split(","))
-assert mark[-1]["mark_tag"]=="2S",mark
+assert len(mark)==1 and mark[0]["mark_tag"]=="2S",mark
+assert len(wind)==1,wind
+logs=container/"Documents/wind-mark-logs"
+assert [x["mark_tag"] for x in json.loads((logs/"mark-log.json").read_text())]==["2S"]
+assert [x["wind_speed_kn"] for x in json.loads((logs/"wind-log.json").read_text())]==[8.5]
+(out/"wind-mark-deletion.txt").write_text("PASS iPhone UI: cancel and confirm a mark/wind deletion; both kept rows match shared CSV and saved JSON; two tracks retained.\n")
 assert abs(float(mark[-1]["latitude"])-.020)<.002,mark
 assert float(wind[-1]["wind_from_deg"])==0 and float(wind[-1]["wind_speed_kn"])==8.5,wind
 (out/"csv.txt").write_text("PASS iPhone UI: synthetic mark and wind were recorded; sharing generated valid CSVs. No recipient selected.\n")
