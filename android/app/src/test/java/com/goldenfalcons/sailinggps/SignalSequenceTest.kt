@@ -6,6 +6,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SignalSequenceTest {
+    @Test fun internationalMastArtworkUsesTheBundledNames() {
+        assertEquals("November", SignalMastLayout.internationalArtworkName("N"))
+        assertEquals("Papa", SignalMastLayout.internationalArtworkName("P"))
+        assertEquals("X-Ray", SignalMastLayout.internationalArtworkName("X"))
+        assertEquals("First Substitute", SignalMastLayout.internationalArtworkName("第一代表"))
+        assertEquals("Sierra", SignalMastLayout.internationalArtworkName("intl:Sierra"))
+    }
+
+    @Test
+    fun scheduleRoundsDisplayedMinuteAndUsesTheConfiguredStartOffset() {
+        val minute = 600_000L
+        assertEquals(minute, SignalTiming.sequenceStartForSelection(minute + 40_000, 750, 0))
+        assertEquals(minute - 540_000, SignalTiming.sequenceStartForSelection(minute + 40_000, -750, 540))
+        assertEquals(minute + 60_000 - 300_000, SignalTiming.sequenceStartForSelection(minute + 40_000, 31_000, 300))
+    }
+
     @Test
     fun orangeFlagAlwaysUsesOrangePoleAndOtherFlagsUseDifferentPoles() {
         assertEquals(1, SignalMastLayout.poleIndex("橙", 0))

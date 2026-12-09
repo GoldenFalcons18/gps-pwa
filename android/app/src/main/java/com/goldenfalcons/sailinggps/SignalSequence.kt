@@ -52,6 +52,21 @@ data class SignalFlagState(
 )
 
 object SignalMastLayout {
+    fun internationalArtworkName(flagId: String): String = when (flagId) {
+        "P" -> "Papa"
+        "I" -> "India"
+        "U" -> "Uniform"
+        "N" -> "November"
+        "H" -> "Hotel"
+        "O" -> "Oscar"
+        "X" -> "X-Ray"
+        "Z" -> "Zulu"
+        "L" -> "Lima"
+        "AP" -> "Answering Pennant"
+        "第一代表", "first-sub" -> "First Substitute"
+        else -> flagId.removePrefix("intl:")
+    }
+
     fun poleIndex(flagId: String, otherFlagOrdinal: Int): Int = when {
         flagId == "橙" || flagId == "orange" -> 1
         flagId == "X" -> 0

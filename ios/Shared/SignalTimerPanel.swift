@@ -54,7 +54,8 @@ struct SignalTimerPanel: View {
     @State private var scheduleValidationMessage = ""
 
     private let durationMinutes = 20
-    private var configuredEvents: [SignalSequence.Event] {
+    private var configuredEvents: [SignalSequence.Event] { configurationEvents(skipFinal: skipFinalEvent) }
+    private func configurationEvents(skipFinal: Bool) -> [SignalSequence.Event] {
         let base = SignalSequence.events(durationMinutes: durationMinutes, profileID: flagProfile, classFlagID: classFlagID, prepFlagID: prepFlagID)
         let all = SignalSequence.configuredStartEvents(
             json: activeStartActionsJSON,
@@ -67,7 +68,7 @@ struct SignalTimerPanel: View {
             raceDelayEnabled: raceDelayEnabled,
             raceDelayMinutes: raceDelayMinutes
         ) ?? base
-        return skipFinalEvent && all.count > 1 ? Array(all.dropLast()) : all
+        return skipFinal && all.count > 1 ? Array(all.dropLast()) : all
     }
     private var events: [SignalSequence.Event] {
         if hasStarted, let data = runEventsJSON.data(using: .utf8),
@@ -240,6 +241,8 @@ struct SignalTimerPanel: View {
         startAt > 0 && elapsed(at: date) < Double(events.last?.secondsAfterStart ?? 1200)
     }
     private func startOrPause(at date: Date) {
+        // N must be lowered before restarting an abandoned sequence.
+        guard !abandonFlagUp else { return }
         let correctedNow = date.timeIntervalSince1970 + clockOffset
         let retryEnd = restartWarningAt + Double(recallRestartEvents.last?.secondsAfterStart ?? 300)
         if restartWarningAt > 0 && correctedNow >= retryEnd {
@@ -402,8 +405,11 @@ struct SignalTimerPanel: View {
             let orangeLowerIsNext = retryPending && postponementFlagUp && postponementLowerAt > correctedNow
             let nextSignalEvent = runBaseTime.flatMap { base in
                 sequenceEvents.first { event in
-                    event.id != SignalSequence.manualOrangeRaiseRecordEventID &&
-                    base + Double(event.secondsAfterStart) > correctedNow
+                    // The orange row at the restart anchor is state, not a signal.
+                    let orangeState = retryPending && event.secondsAfterStart == 0 &&
+                        event.raised && event.hornPulses.isEmpty && event.flags.first?.id == "orange"
+                    return event.id != SignalSequence.manualOrangeRaiseRecordEventID &&
+                        !orangeState && base + Double(event.secondsAfterStart) > correctedNow
                 }
             }
             let nextSignalTime = orangeLowerIsNext ? postponementLowerAt : nextSignalEvent.flatMap { event in runBaseTime.map { $0 + Double(event.secondsAfterStart) } }
@@ -448,10 +454,13 @@ struct SignalTimerPanel: View {
                 }
                 .font(.system(size: compact ? 12 : 16, weight: .medium))
                 HStack(spacing: 8) {
-                    Text(nextSignalEvent?.raised == true ? "↑" : "↓").font(.title3.bold()).foregroundStyle(.black)
-                    Text(nextSignalTitle).font(.caption).lineLimit(1)
+                    Text(!orangeLowerIsNext && nextSignalEvent?.raised == true ? "↑" : "↓")
+                        .font(.title3.bold()).foregroundStyle(.black)
+                        .accessibilityIdentifier("signal-next-direction")
+                    Text(nextSignalTitle).font(.caption).lineLimit(1).accessibilityIdentifier("signal-next-title")
                     Spacer()
                     Text(nextSignalCountdown ?? "--:--")
+                        .accessibilityIdentifier("signal-next-countdown")
                         .font(.system(size: compact ? 28 : 38, weight: .medium, design: .monospaced))
                         .monospacedDigit()
                     Circle().fill(Color.gray.opacity(0.65)).frame(width: compact ? 28 : 42, height: compact ? 28 : 42)
@@ -488,13 +497,13 @@ struct SignalTimerPanel: View {
                             .foregroundStyle(.gray)
                         Button("停止", role: .destructive) { reset() }
                     }
-                    let canStartSequence = !retryPending && !(useRetrySequence && !retrySequenceComplete) && !generalRecallFlagUp && !postponementFlagUp
+                    let canStartSequence = !retryPending && !(useRetrySequence && !retrySequenceComplete) && !generalRecallFlagUp && !postponementFlagUp && !abandonFlagUp
                     if canStartSequence {
                         Button(waitingForFirstSignal ? "クラス旗待ち（取消）" : (retrySequenceComplete ? "開始" : (isRunning ? "一時停止" : (hasStarted && spent < Double(events.last?.secondsAfterStart ?? 1200) ? "再開" : "開始")))) { startOrPause(at: now) }
                             .foregroundStyle(.blue).fontWeight(.semibold)
                     }
                     #if os(iOS)
-                    Button { scheduledDate = SignalSequence.defaultScheduledDate(); scheduleValidationMessage = ""; showSchedule = true } label: { Image(systemName: "clock").foregroundStyle(.blue) }
+                    Button { scheduledDate = SignalSequence.defaultScheduledDate(); scheduleValidationMessage = ""; showSchedule = true } label: { Image(systemName: "clock").foregroundStyle(.blue) }.accessibilityLabel("開始時刻を予約")
                     #else
                     Button { reset() } label: { Image(systemName: "stopwatch").foregroundStyle(.blue) }
                     #endif
@@ -528,10 +537,10 @@ struct SignalTimerPanel: View {
                     VStack(spacing: 4) {
                         DisclosureGroup("ホーン設定") {
                             Toggle("仮想ホーンを有効にする", isOn: $hornEnabled)
-                            signalSlider("音量", value: $hornVolume, range: 0...1, step: 0.05, format: "%.0f%%", scale: 100)
-                            signalSlider("短音", value: $shortHornSeconds, range: 0.1...10.0, step: 0.1, format: "%.1f秒", scale: 1)
-                            signalSlider("長音", value: $hornSeconds, range: 0.1...10.0, step: 0.1, format: "%.1f秒", scale: 1)
-                            signalSlider("連発間隔", value: $hornGapSeconds, range: 0.1...3.0, step: 0.1, format: "%.1f秒", scale: 1)
+                            signalSlider("音量", key: "volume", value: $hornVolume, range: 0...1, step: 0.05, format: "%.0f%%", scale: 100)
+                            signalSlider("短音", key: "short", value: $shortHornSeconds, range: 0.1...10.0, step: 0.1, format: "%.1f秒", scale: 1)
+                            signalSlider("長音", key: "long", value: $hornSeconds, range: 0.1...10.0, step: 0.1, format: "%.1f秒", scale: 1)
+                            signalSlider("連発間隔", key: "gap", value: $hornGapSeconds, range: 0.1...3.0, step: 0.1, format: "%.1f秒", scale: 1)
                         }
                         .font(.caption)
                     }
@@ -582,6 +591,13 @@ struct SignalTimerPanel: View {
                 processPostponementSchedule(at: current.timeIntervalSince1970 + clockOffset)
             }
             .onAppear {
+                #if DEBUG && os(iOS)
+                if ProcessInfo.processInfo.arguments.contains("--preview-signal-after-race-start") {
+                    reset()
+                    pausedAt = Date().timeIntervalSince1970 - 3600
+                    hasStarted = true
+                }
+                #endif
                 processPostponementSchedule(at: Date().timeIntervalSince1970 + clockOffset)
                 if !hornTimingPresetMigrated {
                     if abs(hornSeconds - 0.7) < 0.001 { hornSeconds = 5.1 }
@@ -630,11 +646,16 @@ struct SignalTimerPanel: View {
     }
 
     private func scheduleSignalStart() {
+        let timeline = configurationEvents(skipFinal: false)
+        let startOffset = SignalSequence.raceStartEventIndex(in: timeline).map { timeline[$0].secondsAfterStart }
         let scheduledStart = SignalSequence.scheduledSequenceStart(
             selectedDate: scheduledDate,
             clockOffset: clockOffset,
             scheduleAtRaceStart: scheduleMode == 1,
-            profileID: flagProfile
+            profileID: flagProfile,
+            orangeEnabled: orangeEnabled,
+            orangeDisplayedMinutes: orangeDisplayedMinutes,
+            actualStartOffsetSeconds: startOffset
         )
         guard scheduledStart.timeIntervalSince1970 > Date().timeIntervalSince1970 + clockOffset else {
             scheduleValidationMessage = "選択した時刻は過ぎているか、シーケンス開始に必要な先行時間がありません。未来の時刻を選んでください。"
@@ -653,15 +674,22 @@ struct SignalTimerPanel: View {
         abandonFlagUp = false
         orangeManualOverride = false
         orangeManualUp = false
+        orangeRaisedAt = 0
+        postponementLowerAt = 0
+        postponementWarningAt = 0
+        lastAnnouncedEventID = nil
         showSchedule = false
     }
 
-    private func signalSlider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double, format: String, scale: Double) -> some View {
+    private func signalSlider(_ title: String, key: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double, format: String, scale: Double) -> some View {
         HStack(spacing: 6) {
             Text(title).frame(width: 72, alignment: .leading)
             Slider(value: value, in: range, step: step)
+                .accessibilityLabel(title)
+                .accessibilityIdentifier("signal-horn-\(key)")
             Text(String(format: format, value.wrappedValue * scale))
                 .font(.system(.caption2, design: .monospaced)).frame(width: 54, alignment: .trailing)
+                .accessibilityIdentifier("signal-horn-\(key)-value")
         }
     }
 

@@ -19,6 +19,7 @@ private struct LegacyWindMarkPoint: Decodable {
 }
 
 private struct WindObservation: Codable {
+    var date: String? = nil
     var time: String
     var latitude: Double
     var longitude: Double
@@ -39,6 +40,10 @@ struct WindMarkLogView: View {
     @State private var markRows: [WindMarkPoint] = []
     @State private var windRows: [WindObservation] = []
     @State private var notice = ""
+    @State private var confirmClear = false
+    @State private var selectedDay = ""
+    @State private var deletingDay: String?
+    @FocusState private var editing: Bool
 
     var body: some View {
         NavigationStack {
@@ -53,42 +58,46 @@ struct WindMarkLogView: View {
                         Text("現在地: " + coordinateText(freshLocation?.coordinate))
                             .font(.footnote).foregroundColor(freshLocation == nil ? Color.orange : Color.secondary)
                         TextField("マーク名（例: 1, 2S, 2P）", text: $markTag)
-                            .textInputAutocapitalization(.characters)
+                            .textInputAutocapitalization(.characters).accessibilityIdentifier("mark-tag")
+                            .focused($editing)
                         Button("現在地のマークを記録", systemImage: "mappin.and.ellipse") { saveMark() }
                             .disabled(freshLocation == nil || markTag.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            .accessibilityIdentifier("record-mark")
                     }
                     Section("記録済み: \(markRows.count)件") {
-                        ShareLinkButton(title: "マークCSVを共有", export: exportMarks)
+                        ShareLinkButton(title: "マークCSVを共有", identifier: "share-marks", export: exportMarks)
                     }
                 } else {
                     Section("風の記録") {
-                        Text("記録位置: " + coordinateText(gps.location?.coordinate))
-                            .font(.footnote).foregroundStyle(gps.location == nil ? .orange : .secondary)
+                        Text("記録位置: " + coordinateText(freshLocation?.coordinate))
+                            .font(.footnote).foregroundStyle(freshLocation == nil ? .orange : .secondary)
                         HStack {
                             Text("風向（風上の方位）")
                             Spacer()
-                            TextField("0–359", text: $windDirection).keyboardType(.decimalPad)
+                            TextField("0–359", text: $windDirection).keyboardType(.decimalPad).accessibilityIdentifier("wind-direction")
                                 .multilineTextAlignment(.trailing).frame(width: 100)
                             Text("°")
                         }
                         HStack {
                             Text("風速")
                             Spacer()
-                            TextField("例 8.5", text: $windSpeed).keyboardType(.decimalPad)
+                            TextField("例 8.5", text: $windSpeed).keyboardType(.decimalPad).accessibilityIdentifier("wind-speed")
                                 .multilineTextAlignment(.trailing).frame(width: 100)
                             Text("kn")
                         }
                         Button("現在地で風を記録", systemImage: "wind") { saveWind() }
-                            .disabled(freshLocation == nil)
+                            .disabled(freshLocation == nil).accessibilityIdentifier("record-wind")
                     }
                     Section("記録済み: \(windRows.count)件") {
-                        ShareLinkButton(title: "風CSVを共有", export: exportWind)
+                        ShareLinkButton(title: "風CSVを共有", identifier: "share-wind", export: exportWind)
                     }
                 }
+                dateControls
                 if !notice.isEmpty {
                     Section { Text(notice).foregroundStyle(.orange) }
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle("風・マーク記録")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -96,9 +105,114 @@ struct WindMarkLogView: View {
                     Button("完了", action: onClose).foregroundStyle(.orange)
                 }
             }
-            .onAppear(perform: loadRows)
+            .onAppear {
+                loadRows()
+                #if DEBUG
+                if ProcessInfo.processInfo.arguments.contains("--preview-wind-tab") { selectedLog = 1 }
+                #endif
+            }
+        }
+        .alert(deletingDay == nil ? "風・マークの記録を全削除しますか？" : "選んだ日の記録を削除しますか？",
+               isPresented: $confirmClear) {
+            Button("キャンセル", role: .cancel) {}
+            Button(deletingDay == nil ? "全削除" : "削除", role: .destructive) {
+                if let day = deletingDay { deleteRecords(on: day) }
+                else { clearRecords() }
+            }
+        } message: {
+            Text(deletingDay.map { "\($0) の風とマークだけを削除します。他の日・日付不明の記録・GPS航跡は残ります。" }
+                 ?? "風とマークの記録をすべて削除します。保存済みのGPS航跡は残ります。")
         }
         .preferredColorScheme(.dark)
+    }
+
+    private var days: [String] {
+        Set(markRows.compactMap { recordDay($0.date, $0.time) }
+            + windRows.compactMap { recordDay($0.date, $0.time) }).sorted(by: >)
+    }
+
+    private var dateControls: some View {
+        Section("日付別の記録") {
+            Picker("日付", selection: $selectedDay) {
+                Text("日付を選択").tag("")
+                ForEach(days, id: \.self) { day in Text(day).tag(day) }
+            }
+            .pickerStyle(.menu)
+            .disabled(days.isEmpty)
+            .accessibilityIdentifier("wind-mark-day")
+            if !selectedDay.isEmpty {
+                let marks = markRows.filter { recordDay($0.date, $0.time) == selectedDay }.count
+                let winds = windRows.filter { recordDay($0.date, $0.time) == selectedDay }.count
+                Text("マーク \(marks)件・風 \(winds)件").foregroundStyle(.secondary)
+            }
+            if windRows.contains(where: { recordDay($0.date, $0.time) == nil })
+                || markRows.contains(where: { recordDay($0.date, $0.time) == nil }) {
+                Text("日付不明の記録は日付別削除の対象外です。")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            Button("選んだ日を削除", role: .destructive) {
+                deletingDay = selectedDay
+                confirmClear = true
+            }
+            .disabled(!days.contains(selectedDay))
+            .accessibilityIdentifier("delete-wind-mark-day")
+            Button("全削除", role: .destructive) {
+                deletingDay = nil
+                confirmClear = true
+            }
+            .disabled(markRows.isEmpty && windRows.isEmpty)
+            .accessibilityIdentifier("clear-wind-mark")
+        }
+    }
+
+    private func recordDay(_ date: String?, _ time: String) -> String? {
+        if let date, date.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil {
+            return date
+        }
+        let inferred = localDateTime(from: time).0
+        return inferred.isEmpty ? nil : inferred
+    }
+
+    private func deleteRecords(on day: String) {
+        guard days.contains(day), let directory = dataDirectory() else { return }
+        do {
+            let edits: [(URL, Data)] = try ["mark-log.json", "wind-log.json"].compactMap { name in
+                let url = directory.appendingPathComponent(name)
+                guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+                let data = try Data(contentsOf: url)
+                guard let rows = try JSONSerialization.jsonObject(with: data) as? [Any] else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                let kept = rows.filter { entry in
+                    guard let row = entry as? [String: Any] else { return true }
+                    return recordDay(row["date"] as? String, row["time"] as? String ?? "") != day
+                }
+                return kept.count == rows.count ? nil : (url, try JSONSerialization.data(withJSONObject: kept))
+            }
+            for (url, data) in edits { try data.write(to: url, options: .atomic) }
+            notice = "\(day) の記録を削除しました"
+        } catch {
+            notice = "日付別削除が完了しませんでした: \(error.localizedDescription)"
+        }
+        loadRows()
+        if !days.contains(selectedDay) { selectedDay = "" }
+    }
+
+    private func clearRecords() {
+        do {
+            guard let directory = dataDirectory() else { throw CocoaError(.fileNoSuchFile) }
+            let retired = directory.deletingLastPathComponent()
+                .appendingPathComponent(".deleted-wind-mark-\(UUID().uuidString)", isDirectory: true)
+            // Move the private log store as a unit, so the two logs never clear separately.
+            try FileManager.default.moveItem(at: directory, to: retired)
+            markRows = []
+            windRows = []
+            selectedDay = ""
+            notice = "風・マークの記録を全削除しました"
+            try? FileManager.default.removeItem(at: retired)
+        } catch {
+            notice = "全削除できませんでした: \(error.localizedDescription)"
+        }
     }
 
     private func saveMark() {
@@ -106,25 +220,28 @@ struct WindMarkLogView: View {
         let tag = markTag.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !tag.isEmpty else { notice = "マーク名を入力してください"; return }
         let (date, time) = markDateTime()
-        markRows.append(WindMarkPoint(date: date, time: time, mark_tag: tag,
-                                      latitude: location.coordinate.latitude, longitude: location.coordinate.longitude))
-        save(markRows, name: "mark-log.json")
-        markTag = ""
-        notice = "マーク位置を保存しました"
+        let next = markRows + [WindMarkPoint(date: date, time: time, mark_tag: tag,
+                                              latitude: location.coordinate.latitude, longitude: location.coordinate.longitude)]
+        if save(next, name: "mark-log.json") {
+            markRows = next
+            markTag = ""
+            editing = false
+            notice = "マーク位置を保存しました"
+        }
     }
 
     private func saveWind() {
         guard let location = freshLocation else { notice = "GPS位置を取得できません"; return }
         guard let direction = Double(windDirection), (0...360).contains(direction),
-              let speed = Double(windSpeed), speed >= 0 else {
+              let speed = Double(windSpeed), speed.isFinite, speed >= 0 else {
             notice = "風向は0〜360°、風速は0以上の数値を入力してください"
             return
         }
-        windRows.append(WindObservation(time: windTime(), latitude: location.coordinate.latitude,
-                                        longitude: location.coordinate.longitude, wind_from_deg: direction == 360 ? 0 : direction,
-                                        wind_speed_kn: speed))
-        save(windRows, name: "wind-log.json")
-        notice = "風を保存しました"
+        let (date, time) = markDateTime()
+        let next = windRows + [WindObservation(date: date, time: time, latitude: location.coordinate.latitude,
+                                              longitude: location.coordinate.longitude, wind_from_deg: direction == 360 ? 0 : direction,
+                                              wind_speed_kn: speed)]
+        if save(next, name: "wind-log.json") { windRows = next; notice = "風を保存しました" }
     }
 
     private func loadRows() {
@@ -143,9 +260,9 @@ struct WindMarkLogView: View {
             }
         } else { markRows = [] }
 
+        // Keep the stored timestamp intact when another row is added or removed.
+        // Legacy ISO timestamps are converted to local time only when rendered.
         windRows = load("wind-log.json", as: [WindObservation].self, empty: [WindObservation]())
-            .map { WindObservation(time: localTime(from: $0.time), latitude: $0.latitude, longitude: $0.longitude,
-                                   wind_from_deg: $0.wind_from_deg, wind_speed_kn: $0.wind_speed_kn) }
     }
 
     private var freshLocation: CLLocation? {
@@ -160,11 +277,15 @@ struct WindMarkLogView: View {
         return value
     }
 
-    private func save<T: Encodable>(_ value: T, name: String) {
+    private func save<T: Encodable>(_ value: T, name: String) -> Bool {
         do {
             guard let url = dataDirectory()?.appendingPathComponent(name) else { throw CocoaError(.fileNoSuchFile) }
             try JSONEncoder().encode(value).write(to: url, options: .atomic)
-        } catch { notice = "保存に失敗しました: \(error.localizedDescription)" }
+            return true
+        } catch {
+            notice = "保存に失敗しました: \(error.localizedDescription)"
+            return false
+        }
     }
 
     private func dataDirectory() -> URL? {
@@ -174,23 +295,25 @@ struct WindMarkLogView: View {
         return dir
     }
 
-    private func exportMarks() -> URL {
+    private func exportMarks() throws -> URL {
         let body = (["date,time,mark_tag,latitude,longitude"] + markRows.map {
             "\($0.date),\($0.time),\(csv($0.mark_tag)),\(number($0.latitude)),\(number($0.longitude))"
         }).joined(separator: "\n") + "\n"
-        return export(body, filename: "mark-log.csv")
+        return try export(body, filename: "mark-log.csv")
     }
 
-    private func exportWind() -> URL {
+    private func exportWind() throws -> URL {
         let body = (["time,latitude,longitude,wind_from_deg,wind_speed_kn"] + windRows.map {
-            "\($0.time),\(number($0.latitude)),\(number($0.longitude)),\(number($0.wind_from_deg)),\(number($0.wind_speed_kn))"
+            "\(localTime(from: $0.time)),\(number($0.latitude)),\(number($0.longitude)),\(number($0.wind_from_deg)),\(number($0.wind_speed_kn))"
         }).joined(separator: "\n") + "\n"
-        return export(body, filename: "wind-log.csv")
+        return try export(body, filename: "wind-log.csv")
     }
 
-    private func export(_ text: String, filename: String) -> URL {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
-        try? text.data(using: .utf8)?.write(to: url, options: .atomic)
+    private func export(_ text: String, filename: String) throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("shared-csv", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appendingPathComponent(filename)
+        try Data(text.utf8).write(to: url, options: .atomic)
         return url
     }
 
@@ -203,14 +326,6 @@ struct WindMarkLogView: View {
         let day = formatter.string(from: date)
         formatter.dateFormat = "HH:mm:ss"
         return (day, formatter.string(from: date))
-    }
-
-    private func windTime() -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = .current
-        formatter.dateFormat = "HH:mm:ss"
-        return formatter.string(from: Date())
     }
 
     private func localDateTime(from value: String) -> (String, String) {
@@ -252,17 +367,22 @@ struct WindMarkLogView: View {
 
 private struct ShareLinkButton: View {
     let title: String
-    let export: () -> URL
+    let identifier: String
+    let export: () throws -> URL
     @State private var file: ShareFile?
+    @State private var exportError = false
     private struct ShareFile: Identifiable { let id = UUID(); let url: URL }
 
     var body: some View {
         Button {
-            file = ShareFile(url: export())
+            do { file = ShareFile(url: try export()) }
+            catch { exportError = true }
         } label: {
             Label(title, systemImage: "square.and.arrow.up")
         }
         .foregroundStyle(.orange)
+        .accessibilityIdentifier(identifier)
+        .alert("CSVを共有できませんでした", isPresented: $exportError) { Button("OK", role: .cancel) {} }
         .sheet(item: $file) { item in
             WindMarkActivityView(items: [item.url])
         }

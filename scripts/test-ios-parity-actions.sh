@@ -1,0 +1,181 @@
+#!/usr/bin/env bash
+# Same disposable simulator and public synthetic GPS fixture as the screenshot run.
+set -euo pipefail
+cd ios
+APP=com.goldenfalcons.sailinggps
+DEVICE=$(xcrun simctl list devices booted --json | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["udid"] for key,v in d["devices"].items() if "iOS-" in key for x in v if x["state"]=="Booted" and x["name"].startswith("iPhone")))')
+xcrun simctl terminate "$DEVICE" "$APP" || true
+xcrun simctl privacy "$DEVICE" grant location-always "$APP"
+xcrun simctl location "$DEVICE" set "0.020,0.069"
+DATA=$(xcrun simctl get_app_container "$DEVICE" "$APP" data)
+export DATA
+mkdir -p parity-action-evidence
+# Only remove the simulator's test data. Do not run this against a physical device.
+case "$DATA" in */CoreSimulator/Devices/*/data/Containers/Data/Application/*) ;; *) exit 1 ;; esac
+rm -f "$DATA"/tmp/SailingGPS-waypoints-*.json "$DATA/tmp/parity-withhold-location"
+rm -rf "$DATA/Documents/tracks" "$DATA/Documents/active-track.txt" "$DATA/Documents/wind-mark-logs" "$DATA/tmp/shared-csv"
+mkdir -p "$DATA/Documents/wind-mark-logs"
+printf '%s' '[{"date":"2026-01-01","time":"10:15:00","mark_tag":"DELETE-MARK","latitude":0.01,"longitude":0.05}]' > "$DATA/Documents/wind-mark-logs/mark-log.json"
+printf '%s' '[{"date":"2026-01-01","time":"10:15:00","latitude":0.01,"longitude":0.05,"wind_from_deg":270,"wind_speed_kn":12},{"time":"2026-12-08T23:40:00Z","latitude":0.017,"longitude":0.061,"wind_from_deg":215,"wind_speed_kn":9.25},{"time":"17:38:00","latitude":0.018,"longitude":0.062,"wind_from_deg":14,"wind_speed_kn":7.25}]' > "$DATA/Documents/wind-mark-logs/wind-log.json"
+# Feed real simulated Core Location fixes; pause once the endpoint test has
+# actually saved both initial points, then recover at a different coordinate.
+(
+  fix=0
+  while :; do
+    case $fix in
+      0) xcrun simctl location "$DEVICE" set "0.020000,0.069000"; fix=1 ;;
+      1) xcrun simctl location "$DEVICE" set "0.020005,0.069000"; fix=0 ;;
+    esac
+    active_data=$(xcrun simctl get_app_container "$DEVICE" "$APP" data 2>/dev/null || true)
+    case "$active_data" in
+      */CoreSimulator/Devices/*/data/Containers/Data/Application/*) ;;
+      *) sleep 5; continue ;;
+    esac
+    if DATA="$active_data" python3 - <<'PYFIX'
+import json, os
+from pathlib import Path
+container = Path(os.environ["DATA"])
+try:
+    rows = json.loads((container/"Documents/map-library-v2.json").read_text())["waypoints"]
+except (OSError, KeyError, ValueError):
+    raise SystemExit(1)
+endpoints = {w["markSymbol"]:w["id"] for w in rows
+             if w.get("note") == "スタートライン基準点"
+             and w.get("markSymbol") in ("marine.buoy", "sailboat.fill")
+             and abs(w["latitude"]-.020)<.0001 and abs(w["longitude"]-.069)<.0001}
+if set(endpoints) != {"marine.buoy", "sailboat.fill"}:
+    raise SystemExit(1)
+Path("parity-action-evidence/timer-initial-endpoint-ids.json").write_text(json.dumps(endpoints))
+PYFIX
+    then
+      gate="$active_data/tmp/parity-withhold-location"
+      touch "$gate"
+      trap 'rm -f "$gate"' EXIT
+      printf '%s\n' 'Initial endpoint IDs captured; no fresh callbacks forwarded during the fixture.' |
+        tee parity-action-evidence/timer-fix-feed.txt
+      # Keep the simulator provider connected. Clearing it can leave locationd
+      # waiting to reacquire, independently of the app's stale-fix behavior.
+      sleep 34
+      rm -f "$gate"
+      printf '%s\n' 'Callback forwarding resumed; publishing a fresh synthetic fix.' |
+        tee -a parity-action-evidence/timer-fix-feed.txt
+      while :; do
+        xcrun simctl location "$DEVICE" set "0.020500,0.069000"
+        sleep 2
+        xcrun simctl location "$DEVICE" set "0.020510,0.069010"
+        sleep 2
+      done
+    fi
+    sleep 5
+  done
+) &
+FIX_FEED=$!
+trap 'kill "$FIX_FEED" 2>/dev/null || true' EXIT
+test_status=0
+xcodebuild -project SailingGPS.xcodeproj -scheme SailingGPS -destination "id=$DEVICE" \
+  -configuration Debug -derivedDataPath build -parallel-testing-enabled NO -resultBundlePath parity-actions.xcresult \
+  -only-testing:SailingGPSUITests/NativeParityActions CODE_SIGNING_ALLOWED=NO test || test_status=$?
+kill -0 "$FIX_FEED"
+DATA=$(xcrun simctl get_app_container "$DEVICE" "$APP" data)
+export DATA
+content_status=0
+python3 - <<'PY' || content_status=$?
+import csv,os
+from pathlib import Path
+container=Path(os.environ["DATA"])
+tracks=sorted((container/"Documents/tracks").glob("*.csv"))
+assert len(tracks)==2,tracks
+assert tracks[0].read_text().count("#session\n")==2,tracks[0]
+assert tracks[1].read_text().count("#session\n")==1,tracks[1]
+assert not (container/"Documents/active-track.txt").exists()
+out=Path("parity-action-evidence")
+import json
+archives=sorted((container/"tmp").glob("SailingGPS-waypoints-*.json"))
+assert len(archives)==2,archives
+expected_mixed = {
+    "PARITY EXISTING": ("00000000-0000-0000-0000-000000000101", 0.017, 0.061),
+    "PARITY NEW": ("00000000-0000-0000-0000-000000000102", 0.018, 0.062),
+}
+archives_by_group={}
+for source in archives:
+    archive=json.loads(source.read_text())
+    assert archive["format"]=="sailing-gps-waypoints",archive
+    rows=archive["waypoints"]
+    groups={w["group"] for w in rows}
+    assert len(groups)==1,archive
+    group=groups.pop()
+    assert group not in archives_by_group,archive
+    archives_by_group[group]=(source,rows)
+group_archive,group_rows=archives_by_group["デモ海域"]
+assert [w["name"] for w in group_rows]==["TEST A"],group_rows
+(out/"map-group-export.json").write_bytes(group_archive.read_bytes())
+(out/"map-group-export.txt").write_text("PASS iPhone: the generated share file contains only the selected group. No external destination selected.\n")
+source,mixed_rows=archives_by_group["取込検証"]
+def mixed_details(rows):
+    assert len(rows)==2,rows
+    return {w["name"]:(w["id"].lower(),w["latitude"],w["longitude"]) for w in rows}
+assert mixed_details(mixed_rows)==expected_mixed,mixed_rows
+sim_data=next(p/"data" for p in container.parents if p.parent.name=="Devices")
+copies=[]
+for root in (sim_data/"Containers",sim_data/"Media"):
+    for f in root.rglob(source.name):
+        folders=f.relative_to(sim_data).parts[:-1]
+        if f!=source and not {"tmp","Caches"}.intersection(folders) and f.is_file() and f.read_bytes()==source.read_bytes():
+            copies.append(f)
+assert copies, "No byte-identical local Files copy of the mixed archive"
+(out/"map-files-save.txt").write_text("PASS iPhone: the group export was saved to the simulator's local Files, byte-for-byte.\n")
+saved=json.loads((container/"Documents/map-library-v2.json").read_text())
+lib=saved["library"]
+kept=[w for w in saved["waypoints"] if w.get("group")=="取込検証"]
+assert mixed_details(kept)==expected_mixed,kept
+assert "取込検証" in lib["groups"],lib["groups"]
+(out/"map-files-mixed-library.json").write_text(json.dumps(kept, ensure_ascii=False))
+assert "デモ海域" not in lib["groups"],lib["groups"]
+assert {f["kind"] for f in lib["features"]}=={"area","circle","line"}
+assert all(f["group"]=="" for f in lib["features"])
+assert {"TEST A","TEST B","TEST C"}.issubset(w["name"] for w in saved["waypoints"])
+(out/"map-group.txt").write_text("PASS iPhone UI: group deletion keeps the library screen, waypoints and all three shapes; shapes were moved to the main folder.\n")
+import plistlib
+prefs=plistlib.loads((container/"Library/Preferences/com.goldenfalcons.sailinggps.plist").read_bytes())
+initial_ids=json.loads((out/"timer-initial-endpoint-ids.json").read_text())
+assert len(set(initial_ids.values()))==2,initial_ids
+for key,name,mark in [("outer","アウターマーク","marine.buoy"),("signal","シグナルボート","sailboat.fill")]:
+    rows=[w for w in saved["waypoints"] if w["name"]==name]
+    assert len(rows)==1,rows
+    w=rows[0]
+    assert w["id"].upper()==prefs["startLine."+key+".waypointID"].upper(), w
+    assert w["id"].upper()==initial_ids[mark].upper(),w
+    assert abs(w["latitude"]-.0205)<.00002 and abs(w["longitude"]-.069)<.00002,w
+    assert w["markSymbol"]==mark,w
+for endpoint in ("Outer","Signal"):
+    assert not prefs.get("startLine"+endpoint+"Set", False), endpoint
+    for axis in ("Lat","Lon"):
+        assert prefs.get("startLine"+endpoint+axis, 0)==0, (endpoint,axis)
+(out/"timer-line-reset.txt").write_text("PASS iPhone UI: explicit reset cleared both active line coordinates across relaunch and kept both saved waypoint IDs and coordinates.\n")
+(out/"timer-endpoints.txt").write_text("PASS iPhone UI: both endpoint actions became unavailable during GPS loss; a new fix updated both original waypoint IDs, with the new coordinates restored after relaunch.\n")
+(out/"recording.txt").write_text("PASS iPhone UI: first track has two start segments; next recording is a different track. No active marker after stop.\n")
+def rows(kind,header):
+    path=container/"tmp/shared-csv"/f"{kind}-log.csv"
+    with path.open(newline="") as f:
+        r=csv.DictReader(f)
+        assert r.fieldnames==header
+        data=list(r)
+    (out/f"ios-test-{kind}.csv").write_bytes(path.read_bytes())
+    return data
+mark=rows("mark","date,time,mark_tag,latitude,longitude".split(","))
+wind=rows("wind","time,latitude,longitude,wind_from_deg,wind_speed_kn".split(","))
+assert [row["mark_tag"] for row in mark]==["DELETE-MARK","2S"],mark
+assert [float(row["wind_speed_kn"]) for row in wind]==[12,9.25,7.25,8.5],wind
+import re
+assert re.fullmatch(r"\d{2}:\d{2}:\d{2}",wind[1]["time"]),wind
+logs=container/"Documents/wind-mark-logs"
+assert not (logs/"mark-log.json").exists(), "Mark rows returned after relaunch"
+assert not (logs/"wind-log.json").exists(), "Wind rows returned after relaunch"
+(out/"wind-mark-clear-all.txt").write_text("PASS iPhone UI: dated deletion removes only the selected day (other and undated rows remain across relaunch); all-delete still clears both logs; two saved tracks remain.\n")
+assert abs(float(mark[-1]["latitude"])-.020)<.002,mark
+assert float(wind[-1]["wind_from_deg"])==0 and float(wind[-1]["wind_speed_kn"])==8.5,wind
+(out/"csv.txt").write_text("PASS iPhone UI: synthetic mark and wind were recorded; sharing generated valid CSVs. No recipient selected.\n")
+PY
+
+if (( test_status != 0 )); then exit "$test_status"; fi
+exit "$content_status"

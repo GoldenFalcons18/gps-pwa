@@ -1,7 +1,8 @@
 import SwiftUI
+import CoreLocation
 
 struct StartTimerPanel: View {
-    let currentLocation: StartLineCoordinate?
+    let location: CLLocation?
     let metric: Bool
     var compact = false
     var onRegisterWaypoint: (String, StartLineCoordinate) -> Void = { _, _ in }
@@ -24,8 +25,14 @@ struct StartTimerPanel: View {
         let value = StartLineCoordinate(latitude: signalLatitude, longitude: signalLongitude)
         return signalSet && value.isValid ? value : nil
     }
+    private func freshLocation(at now: Date) -> StartLineCoordinate? {
+        guard let location, location.horizontalAccuracy.isFinite, location.horizontalAccuracy >= 0,
+              (0...15).contains(now.timeIntervalSince(location.timestamp)) else { return nil }
+        let point = StartLineCoordinate(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude)
+        return point.isValid ? point : nil
+    }
     private func assign(_ kind: String) -> StartLineCoordinate? {
-        guard let currentLocation, currentLocation.isValid else { return nil }
+        guard let currentLocation = freshLocation(at: Date()) else { return nil }
         if kind == "outer" { outerLatitude = currentLocation.latitude; outerLongitude = currentLocation.longitude; outerSet = true }
         else { signalLatitude = currentLocation.latitude; signalLongitude = currentLocation.longitude; signalSet = true }
         return currentLocation
@@ -39,12 +46,23 @@ struct StartTimerPanel: View {
             deadline = timestamp + remaining; pausedSeconds = 0
         }
     }
+    private func resetTimerAndLine() {
+        deadline = 0
+        pausedSeconds = 0
+        outerSet = false
+        signalSet = false
+        outerLatitude = 0
+        outerLongitude = 0
+        signalLatitude = 0
+        signalLongitude = 0
+        // Timer state is separate from the registered map waypoints.
+    }
     private func alignToMinute(at now: Date) {
         guard deadline > now.timeIntervalSince1970 else { return }
         let remaining = deadline - now.timeIntervalSince1970
         deadline = now.timeIntervalSince1970 + StartLineMath.alignRemainingToNearestMinute(remaining)
     }
-    private func distanceText() -> String {
+    private func distanceText(from currentLocation: StartLineCoordinate?) -> String {
         guard let currentLocation, let distance = StartLineMath.distanceMeters(from: currentLocation, outerMark: outer, signalBoat: signal) else { return "—" }
         return metric ? (distance < 1000 ? String(format: "%.0f m", distance) : String(format: "%.2f km", distance / 1000)) : String(format: "%.2f nm  ·  %.0f m", distance / 1852, distance)
     }
@@ -56,6 +74,7 @@ struct StartTimerPanel: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let now = context.date
+            let currentLocation = freshLocation(at: now)
             let running = deadline > now.timeIntervalSince1970
             let paused = !running && pausedSeconds > 0
             let finished = deadline > 0 && !running && !paused
@@ -69,17 +88,17 @@ struct StartTimerPanel: View {
                     .minimumScaleFactor(0.5).lineLimit(1)
                     .foregroundStyle(finished ? .orange : .green)
                     .accessibilityLabel(finished ? "スタート" : "残り " + StartLineMath.countdown(remain))
-                Text("スタートラインまで  " + distanceText())
+                Text("スタートラインまで  " + distanceText(from: currentLocation))
                     .font(compact ? .caption : .title2.bold())
                     .minimumScaleFactor(0.6).lineLimit(1)
                     .padding(.vertical, compact ? 2 : 8)
                 VStack(spacing: compact ? 3 : 6) {
                     Text("アウターマーク：\(endpointText(outer))").font(compact ? .caption2 : .subheadline).lineLimit(1).minimumScaleFactor(0.6)
                     Button("現在地をアウターマークに登録") { if let point = assign("outer") { onRegisterWaypoint("outer", point) } }
-                        .disabled(currentLocation?.isValid != true)
+                        .disabled(currentLocation == nil)
                     Text("シグナルボート：\(endpointText(signal))").font(compact ? .caption2 : .subheadline).lineLimit(1).minimumScaleFactor(0.6)
                     Button("現在地をシグナルボートに登録") { if let point = assign("signal") { onRegisterWaypoint("signal", point) } }
-                        .disabled(currentLocation?.isValid != true)
+                        .disabled(currentLocation == nil)
                     Text("登録地点は地図とウェイポイント一覧にも追加されます")
                         .font(compact ? .caption2 : .caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.65)
                 }.buttonStyle(.bordered).tint(.orange)
@@ -95,7 +114,7 @@ struct StartTimerPanel: View {
                         .buttonStyle(.borderedProminent).tint(.green)
                     Button("0秒合わせ") { alignToMinute(at: now) }
                         .disabled(!running).buttonStyle(.bordered).tint(.orange)
-                    Button("リセット") { deadline = 0; pausedSeconds = 0 }
+                    Button("リセット") { resetTimerAndLine() }
                         .buttonStyle(.bordered).tint(.orange)
                 }
             }

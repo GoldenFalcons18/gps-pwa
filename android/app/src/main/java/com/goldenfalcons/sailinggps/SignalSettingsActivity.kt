@@ -13,6 +13,9 @@ class SignalSettingsActivity : AppCompatActivity() {
     private val prefs by lazy { getSharedPreferences("display", Context.MODE_PRIVATE) }
     private lateinit var list: LinearLayout
     private lateinit var pageTitle: TextView
+    private lateinit var backButton: Button
+    private lateinit var scroll: ScrollView
+    private var activeGroup: LinearLayout? = null
     private data class Page(val id: String, val title: String, val fleet: String = "")
     private var currentPage = Page("root", "Settings")
     private val pageStack = mutableListOf<Page>()
@@ -21,25 +24,50 @@ class SignalSettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = 0xFF111111.toInt()
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(0xFF1C1C1E.toInt()) }
-        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(16, 8, 16, 8) }
-        header.addView(Button(this).apply { text = "‹"; textSize = 24f; setOnClickListener { goBack() } })
-        pageTitle = TextView(this).apply { text = currentPage.title; textSize = 22f; setTextColor(white); gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(0,-2,1f) }
-        header.addView(pageTitle)
-        header.addView(Button(this).apply { text = "完了"; setTextColor(orange); setOnClickListener { finish() } })
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(0xFF101012.toInt()) }
+        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), dp(4), dp(12), 0) }
+        fun action(label: String, click: () -> Unit) = Button(this).apply {
+            text = label; textSize = 16f; isAllCaps = false
+            background = null; minimumHeight = dp(44); setTextColor(orange)
+            setOnClickListener { click() }
+        }
+        backButton = action("‹ 戻る") { goBack() }.apply { visibility = View.GONE }
+        header.addView(backButton)
+        header.addView(View(this), LinearLayout.LayoutParams(0, dp(1), 1f))
+        header.addView(action("完了") { finish() })
         root.addView(header)
-        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(12, 0, 12, 20) }
-        root.addView(ScrollView(this).apply { addView(list) })
+        pageTitle = TextView(this).apply {
+            text = currentPage.title; textSize = 30f; setTextColor(white)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setPadding(dp(20), dp(2), dp(20), dp(7))
+        }
+        root.addView(pageTitle)
+        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), 0, dp(16), dp(24)) }
+        scroll = ScrollView(this).apply { addView(list); isFillViewport = true }
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        window.statusBarColor = 0xff101012.toInt()
+        window.navigationBarColor = 0xff101012.toInt()
         setContentView(root)
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val safe = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.displayCutout())
+            view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+            insets
+        }
+        androidx.core.view.ViewCompat.requestApplyInsets(root)
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { goBack() }
+        })
         build()
     }
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
     private fun navigate(next: Page) {
         pageStack.add(currentPage)
         currentPage = next
         pageTitle.text = next.title
         build()
+        scroll.scrollTo(0, 0)
     }
 
     private fun goBack() {
@@ -47,10 +75,13 @@ class SignalSettingsActivity : AppCompatActivity() {
         currentPage = pageStack.removeAt(pageStack.lastIndex)
         pageTitle.text = currentPage.title
         build()
+        scroll.scrollTo(0, 0)
     }
 
     private fun build() {
         list.removeAllViews()
+        activeGroup = null
+        backButton.visibility = if (pageStack.isEmpty()) View.GONE else View.VISIBLE
         when (currentPage.id) {
             "fleets" -> buildFleetList()
             "flags" -> buildFlagSettings()
@@ -60,10 +91,11 @@ class SignalSettingsActivity : AppCompatActivity() {
     }
 
     private fun buildRoot() {
-        section("Mode")
+        section("")
         valueRow("Mode", "Fleet")
         section("General Settings")
         row("次の分00秒までの最短時間", prefs.getInt("signalMinimumTimeToFirstAction", 15).toString() + "秒") { number("次の分00秒までの最短時間", "signalMinimumTimeToFirstAction", 15, 0, 120) }
+        help("開始ボタンから次の分00秒までに確保する最短間隔です。AP・N旗は時刻を固定せず手動で掲揚します。")
         row("Voice", prefs.getString("signalVoiceName", "Kyoko (Enhanced)") ?: "") { choose("Voice", listOf("Kyoko (Enhanced)", "Siri Japanese", "端末の標準音声"), "signalVoiceName") }
         row("Notifications", "Management (Radio)") { notifications() }
         valueRow("時刻サーバー", "ntp.nict.jp")
@@ -71,8 +103,9 @@ class SignalSettingsActivity : AppCompatActivity() {
         val syncStatus = if (clockOffsetMs == 0L) "未同期" else "同期済み（補正 %+.3f 秒）".format(clockOffsetMs / 1000.0)
         row(syncStatus, "今すぐ同期") { clockAlignment() }
         row("秒を00に合わせる", "アプリ時刻を基準") { alignClockZero() }
+        help("現在のアプリ時刻の秒を00に補正します。NICTへの問い合わせやシーケンス開始は行いません。")
         row("Horn", if (prefs.getBoolean("signalHornEnabled", true)) "Virtual" else "Disabled") { horn() }
-        switch("Remote Flags (alpha)", "signalRemoteFlagsEnabled", false)
+        switch("Remote Flags", "signalRemoteFlagsEnabled", false)
         switch("BuoyZoneと連携", "signalBuoyZoneLinked", false)
         switch("External Display", "signalExternalDisplayEnabled", true)
         row("Log", "記録設定") { simpleSwitch("Log", "signalLogEnabled", true) }
@@ -88,7 +121,7 @@ class SignalSettingsActivity : AppCompatActivity() {
         val names = prefs.getStringSet("signalFleetPresetNames", setOf("OP Au Bp")) ?: setOf("OP Au Bp")
         val activeFleet = prefs.getString("signalFleetStartName", "OP Au Bp") ?: "OP Au Bp"
         names.sorted().forEach { name -> fleetPresetRow(name, name == activeFleet) }
-        row("＋ Fleet Start", "追加") { addFleet() }
+        row("フリート手順を追加", "") { addFleet() }
     }
 
     private fun buildFlagSettings() {
@@ -97,23 +130,48 @@ class SignalSettingsActivity : AppCompatActivity() {
         row("国際信号旗", "一覧") { internationalFlags() }
     }
 
-    private fun valueRow(title: String, value: String) {
-        val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = 50; setPadding(6, 4, 4, 4) }
-        r.addView(TextView(this).apply { text = title; textSize = 15f; setTextColor(white); layoutParams = LinearLayout.LayoutParams(0, -2, 1f) })
-        r.addView(TextView(this).apply { text = value; textSize = 14f; setTextColor(orange) })
-        list.addView(r)
-        list.addView(View(this).apply { setBackgroundColor(0xFF444448.toInt()) }, LinearLayout.LayoutParams(-1, 1))
+    private fun grouped(): LinearLayout = activeGroup ?: LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = android.graphics.drawable.GradientDrawable().also { it.setColor(0xff1c1c1e.toInt()); it.cornerRadius = dp(12).toFloat() }
+        clipToOutline = true
+        list.addView(this, LinearLayout.LayoutParams(-1, -2))
+        activeGroup = this
     }
 
-    private fun section(title: String) {
-        list.addView(TextView(this).apply { text=title; textSize=17f; setTextColor(0xFFB0B0B5.toInt()); setPadding(6,20,4,8) })
+    private fun addRow(view: View) {
+        val group = grouped()
+        if (group.childCount > 0) group.addView(View(this).apply { setBackgroundColor(0xff3a3a3c.toInt()) },
+            LinearLayout.LayoutParams(-1, dp(1)).apply { marginStart = dp(14) })
+        group.addView(view, LinearLayout.LayoutParams(-1, -2))
     }
-    private fun row(title: String, value: String, click: () -> Unit) {
-        val r=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL; minimumHeight=50; setPadding(6,4,4,4) }
-        r.addView(TextView(this).apply { text=title; textSize=15f; setTextColor(white); layoutParams=LinearLayout.LayoutParams(0,-2,1f) })
-        r.addView(TextView(this).apply { text=value+"  ›"; textSize=14f; setTextColor(0xFFAAAAAA.toInt()) })
-        r.setOnClickListener { click() }; list.addView(r)
-        list.addView(View(this).apply { setBackgroundColor(0xFF444448.toInt()) },LinearLayout.LayoutParams(-1,1))
+
+    private fun valueRow(title: String, value: String) = settingRow(title, value, null)
+
+    private fun section(title: String) {
+        activeGroup = null
+        if (title.isNotBlank()) list.addView(TextView(this).apply {
+            text = title; textSize = 13f; setTextColor(0xFFB0B0B5.toInt()); setPadding(dp(8), dp(17), dp(8), dp(7))
+        })
+    }
+    private fun help(caption: String) = addRow(TextView(this).apply {
+        text = caption; textSize = 13f; setTextColor(0xFFB0B0B5.toInt()); setPadding(dp(14), dp(8), dp(14), dp(8))
+    })
+    private fun row(title: String, value: String, click: () -> Unit) = settingRow(title, value, click)
+
+    private fun settingRow(title: String, value: String, click: (() -> Unit)?) {
+        val line = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(48); setPadding(dp(14), dp(6), dp(14), dp(6))
+            addView(TextView(this@SignalSettingsActivity).apply {
+                text = title; textSize = 16f; setTextColor(white)
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(TextView(this@SignalSettingsActivity).apply {
+                text = if (click == null) value else if (value.isBlank()) "›" else "$value  ›"
+                textSize = 14f; setTextColor(0xffb3b3b7.toInt()); maxWidth = dp(146); gravity = Gravity.END
+            })
+            if (click != null) { isFocusable = true; setOnClickListener { click() } }
+        }
+        addRow(line)
     }
     private fun fleetPresetRow(name: String, active: Boolean) {
         val container = LinearLayout(this).apply {
@@ -137,8 +195,7 @@ class SignalSettingsActivity : AppCompatActivity() {
             minimumHeight = 56
             setOnClickListener { fleet(name) }
         })
-        list.addView(container)
-        list.addView(View(this).apply { setBackgroundColor(0xFF444448.toInt()) }, LinearLayout.LayoutParams(-1, 1))
+        addRow(container)
     }
 
     private fun selectFleet(name: String) {
@@ -152,12 +209,12 @@ class SignalSettingsActivity : AppCompatActivity() {
         Toast.makeText(this, "$name を選択しました", Toast.LENGTH_SHORT).show()
         build()
     }
-    private fun switch(title:String,key:String,default:Boolean) {
-        val r=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL; minimumHeight=50; setPadding(6,4,4,4) }
-        r.addView(TextView(this).apply { text=title; textSize=15f; setTextColor(white); layoutParams=LinearLayout.LayoutParams(0,-2,1f) })
-        r.addView(android.widget.Switch(this).apply { isChecked=prefs.getBoolean(key,default); setOnCheckedChangeListener { _,v -> prefs.edit().putBoolean(key,v).apply() } })
-        list.addView(r); list.addView(View(this).apply { setBackgroundColor(0xFF444448.toInt()) },LinearLayout.LayoutParams(-1,1))
-    }
+    private fun switch(title: String, key: String, default: Boolean) = addRow(androidx.appcompat.widget.SwitchCompat(this).apply {
+        text = title; textSize = 16f; setTextColor(white); minHeight = dp(49)
+        setPadding(dp(14), dp(6), dp(14), dp(6))
+        isChecked = prefs.getBoolean(key, default)
+        setOnCheckedChangeListener { _, value -> prefs.edit().putBoolean(key, value).apply() }
+    })
     private fun number(title:String,key:String,default:Int,min:Int,max:Int) {
         val input=EditText(this).apply { setText(prefs.getInt(key,default).toString()); inputType=2; setTextColor(white) }
         AlertDialog.Builder(this).setTitle(title).setView(input).setNegativeButton("キャンセル",null).setPositiveButton("保存") { _,_ ->

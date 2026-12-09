@@ -35,6 +35,7 @@ class GpsLoggingService : Service(), LocationListener {
         const val EXTRA_COUNT = "count"
         const val EXTRA_RUNNING = "running"
         const val EXTRA_PAUSED = "paused"
+        const val EXTRA_NEW_TRACK = "newTrack"
         const val EXTRA_GAP_SECONDS = "gapSeconds"
 
         fun sessionsDir(context: Context) = File(context.filesDir, "tracks").apply { mkdirs() }
@@ -56,6 +57,7 @@ class GpsLoggingService : Service(), LocationListener {
     private var wakeLock: PowerManager.WakeLock? = null
     private var count = 0
     private var previous: Location? = null
+    private var pausedByUser = false
     private var largestGapSeconds = 0L
 
     override fun onCreate() {
@@ -70,21 +72,39 @@ class GpsLoggingService : Service(), LocationListener {
         when (intent?.action) {
             ACTION_STOP -> stopLogging()
             ACTION_PAUSE -> pauseLogging()
-            else -> startLogging()
+            else -> startLogging(intent?.getBooleanExtra(EXTRA_NEW_TRACK, false) == true)
         }
         return START_STICKY
     }
 
-    private fun startLogging() {
+    private fun startLogging(newTrack: Boolean) {
         val active = activeSessionFile(this)
-        if (!active.exists()) {
-            val name = "track-${java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())}.csv"
-            File(sessionsDir(this), name).apply { createNewFile() }
-            active.writeText(name)
+        if (newTrack || !active.exists()) {
+            val prefix = java.text.SimpleDateFormat("yyyyMMdd-HHmmss-SSS", java.util.Locale.US)
+                .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date())
+            var sequence = 0
+            val folder = sessionsDir(this)
+            val name = try {
+                var candidate: File
+                do {
+                    candidate = File(folder, "track-$prefix-${(sequence++).toString().padStart(4, '0')}.csv")
+                } while (!candidate.createNewFile())
+                active.writeText(candidate.name)
+                candidate.name
+            } catch (error: java.io.IOException) {
+                debug("Cannot open GPS track: ${error.message}")
+                broadcastStatus(false, false)
+                stopSelf()
+                return
+            }
+            previous = null
             count = 0
             largestGapSeconds = 0L
+            if (newTrack) getSharedPreferences("tripCounter", Context.MODE_PRIVATE).edit()
+                .putString("distance", "0").putString("seconds", "0").apply()
+            debug("GPS track opened $name")
         }
-        if (previous == null) runCatching {
+        if (previous == null && !pausedByUser) runCatching {
             val last = trackFile(this).useLines { it.filter { line -> line.isNotBlank() }.lastOrNull() }
             val fields = last?.split(',') ?: emptyList()
             val timestamp = fields.getOrNull(0)?.toLongOrNull()
@@ -92,6 +112,7 @@ class GpsLoggingService : Service(), LocationListener {
             val lon = fields.getOrNull(2)?.toDoubleOrNull()
             if (timestamp != null && lat != null && lon != null) previous = Location("recovered").apply { time=timestamp;latitude=lat;longitude=lon }
         }.onFailure { debug("Previous GPS fix recovery failed: ${it.message}") }
+        pausedByUser = false
         startForeground(1001, notification("GPS記録中 / $count 点"))
 
         if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
@@ -119,6 +140,8 @@ class GpsLoggingService : Service(), LocationListener {
     }
 
     private fun pauseLogging() {
+        pausedByUser = true
+        previous = null
         try { locationManager.removeUpdates(this) } catch (_: Exception) {}
         if (wakeLock?.isHeld == true) wakeLock?.release()
         wakeLock = null
@@ -132,6 +155,7 @@ class GpsLoggingService : Service(), LocationListener {
         if (wakeLock?.isHeld == true) wakeLock?.release()
         wakeLock = null
         previous=null
+        pausedByUser = false
         activeSessionFile(this).delete()
         broadcastStatus(false, false)
         debug("GPS logging stopped")

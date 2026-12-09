@@ -9,13 +9,15 @@ adb shell run-as "$APP" mkdir -p shared_prefs
 python3 - <<'PY'
 import xml.etree.ElementTree as E, json
 root=E.Element('map')
-E.SubElement(root,'string',name='items').text=json.dumps([{'id':'test-a','name':'TEST A','lat':35.317433,'lon':139.4661},{'id':'test-b','name':'TEST B','lat':35.320,'lon':139.470}])
-E.SubElement(root,'string',name='activeId').text='test-a'
+E.SubElement(root,'string',name='items').text=json.dumps([{'id':'d50a25bb-f4ca-4367-86e8-85ada59d81d3','name':'TEST A','lat':0.017433,'lon':0.0661},{'id':'d50a25bb-f4ca-4367-86e8-85ada59d81d4','name':'TEST B','lat':0.020,'lon':0.070}])
+E.SubElement(root,'string',name='activeId').text='d50a25bb-f4ca-4367-86e8-85ada59d81d3'
 E.ElementTree(root).write('waypoints.xml',encoding='utf-8',xml_declaration=True)
 PY
 adb shell run-as "$APP" sh -c "'cat > shared_prefs/waypoints.xml'" < waypoints.xml
 mkdir -p screenshots
-adb emu geo fix 139.467 35.318
+# Keep crash evidence even when a screen or assertion is missing.
+trap 'rc=$?; adb logcat -d -b crash > screenshots/emulator-crash.log || true; exit "$rc"' EXIT
+adb emu geo fix 0.067 0.018
 adb shell am start -n "$APP/.MainActivity"
 sleep 5
 adb exec-out screencap -p > screenshots/Android-speed.png
@@ -31,10 +33,14 @@ if grep -q 'FATAL EXCEPTION' screenshots/runtime.log; then cat screenshots/runti
 # Open the wind/mark recording mode and verify the activity remains alive with its screen visible.
 adb shell am force-stop "$APP"
 adb logcat -c
-adb shell am start -n "$APP/.MainActivity" --ez previewWindMarkLog true
-sleep 4
+adb shell am start -W -n "$APP/.MainActivity" --ez previewWindMarkLog true
+for _ in {1..15}; do
+  adb logcat -d -s AndroidRuntime SailingGpsLogger > screenshots/wind-mark-log-runtime.log
+  grep -Fq 'Display mode=WIND_MARK_LOG' screenshots/wind-mark-log-runtime.log && break
+  sleep 1
+done
+sleep 1
 adb exec-out screencap -p > screenshots/Android-wind-mark-log.png
-adb logcat -d -s AndroidRuntime SailingGpsLogger > screenshots/wind-mark-log-runtime.log
 if grep -q 'FATAL EXCEPTION' screenshots/wind-mark-log-runtime.log; then cat screenshots/wind-mark-log-runtime.log; exit 1; fi
 if ! grep -q 'Display mode=WIND_MARK_LOG' screenshots/wind-mark-log-runtime.log; then cat screenshots/wind-mark-log-runtime.log; exit 1; fi
 if grep -q 'Wind/mark log screen failed' screenshots/wind-mark-log-runtime.log; then cat screenshots/wind-mark-log-runtime.log; exit 1; fi
@@ -42,10 +48,10 @@ if grep -q 'Wind/mark log screen failed' screenshots/wind-mark-log-runtime.log; 
 # Exercise the current-location action with recording stopped; verify persisted data.
 adb shell am force-stop com.android.launcher3
 # The debug-only launch hook invokes the visible button's real click listener.
-adb emu geo fix 139.467 35.318
+adb emu geo fix 0.067 0.018
 sleep 3
 for counter in 1 2 3 4 5; do
-  adb emu geo fix 139.467 35.318
+  adb emu geo fix 0.067 0.018
   sleep 1
 done
 adb logcat -d -s SailingGpsLogger > screenshots/one-tap-location.log
@@ -57,7 +63,7 @@ root=E.parse('quick-waypoints.xml').getroot()
 items=json.loads(next(n.text for n in root if n.get('name')=='items'))
 assert len(items)==3,items
 point=items[-1]
-assert abs(point['lat']-35.318)<0.0001 and abs(point['lon']-139.467)<0.0001,point
+assert abs(point['lat']-0.018)<0.0001 and abs(point['lon']-0.067)<0.0001,point
 assert next(n.text for n in root if n.get('name')=='activeId')==point['id']
 print('One-tap current waypoint saved and selected with recording stopped')
 PY
@@ -76,7 +82,7 @@ adb shell am force-stop "$APP"
 printf '%s' '<map><boolean name="navigator" value="false"/><boolean name="metricUnits" value="true"/></map>' | adb shell run-as "$APP" sh -c "'cat > shared_prefs/display.xml'"
 adb shell am start -n "$APP/.MainActivity"
 sleep 3
-adb emu geo fix 139.467 35.318
+adb emu geo fix 0.067 0.018
 sleep 2
 adb logcat -d -s SailingGpsLogger > screenshots/metric-units.log
 cat screenshots/metric-units.log
@@ -110,14 +116,45 @@ PYMAPOPS
 adb shell input tap "$CREATE_X" "$CREATE_Y"
 sleep 1
 adb exec-out screencap -p > screenshots/Android-map-create-dialog.png
-# Read actual dialog bounds rather than assuming an inset/keyboard configuration.
-adb logcat -d -s SailingUiBounds > screenshots/dialog-bounds.log
+# Read actual editor control bounds; layout reporting can lag the first frame.
+ready_waypoint_editor() {
+  awk -F"[=, ]+" '/DIALOG input=/ && $(NF-8)<$(NF-6) && $(NF-7)<$(NF-5) && $(NF-3)<$(NF-1) && $(NF-2)<$NF { found=1 } END { exit !found }' screenshots/dialog-bounds.log
+}
+for _ in {1..8}; do
+  adb logcat -d -s SailingUiBounds > screenshots/dialog-bounds.log
+  ready_waypoint_editor && break
+  sleep 1
+done
+if ! ready_waypoint_editor; then
+  # A live accessibility snapshot can still locate this editor if its debug
+  # log callback was missed. Do not use fixed screen coordinates.
+  timeout 12s adb shell uiautomator dump /sdcard/gps-parity-editor.xml || true
+  adb exec-out cat /sdcard/gps-parity-editor.xml > screenshots/map-create-editor.xml || true
+  adb shell rm -f /sdcard/gps-parity-editor.xml || true
+fi
 read -r INPUT_X INPUT_Y SAVE_X SAVE_Y < <(python3 - <<'PYBOUNDS'
-import pathlib,re
+import pathlib,re,xml.etree.ElementTree as ET
 records=re.findall(r'DIALOG input=(\d+),(\d+),(\d+),(\d+) save=(\d+),(\d+),(\d+),(\d+)',pathlib.Path('screenshots/dialog-bounds.log').read_text())
-assert records,'Map long press did not open the waypoint dialog'
-x1,y1,x2,y2,a,b,c,d=map(int,records[-1])
-print((x1+x2)//2,(y1+y2)//2,(a+c)//2,(b+d)//2)
+def valid(box):
+    a,b,c,d=box
+    return c>a and d>b
+boxes=[tuple(map(int,record)) for record in records]
+boxes=[(row[:4],row[4:]) for row in boxes if valid(row[:4]) and valid(row[4:])]
+if boxes:
+    field,save=boxes[-1]
+else:
+    snapshot=pathlib.Path('screenshots/map-create-editor.xml')
+    assert snapshot.is_file() and snapshot.stat().st_size, 'Waypoint editor did not report bounds'
+    nodes=ET.parse(snapshot).getroot().iter('node')
+    nodes=list(nodes)
+    fields=[n for n in nodes if n.get('class')=='android.widget.EditText' and n.get('content-desc')=='名前']
+    saves=[n for n in nodes if n.get('text')=='完了' and n.get('clickable')=='true']
+    assert len(fields)==1 and len(saves)==1, 'Waypoint editor name and done controls not found'
+    field,save=[tuple(map(int,re.findall(r'\d+',n.get('bounds','')))) for n in (fields[0],saves[0])]
+    assert valid(field) and valid(save), 'Waypoint editor has invalid bounds'
+a,b,c,d=field
+e,f,g,h=save
+print((a+c)//2,(b+d)//2,(e+g)//2,(f+h)//2)
 PYBOUNDS
 )
 adb shell input tap "$INPUT_X" "$INPUT_Y"
@@ -140,7 +177,7 @@ assert len(items)==4,items
 point=items[-1]
 assert point['name'].startswith('MAP_TE') and len(point['name'])>=6,point
 assert -90<=point['lat']<=90 and -180<=point['lon']<=180, f'Invalid map waypoint coordinate: {point!r}'
-assert abs(point['lat']-35.318)+abs(point['lon']-139.467)>0.0001,point
+assert abs(point['lat']-0.018)+abs(point['lon']-0.067)>0.0001,point
 assert next(n.text for n in root if n.get('name')=='activeId')!=point['id']
 print('Map long press saved a separate coordinate without changing the active target')
 PYVERIFY
@@ -155,7 +192,7 @@ adb emu sensor set acceleration 0:0:9.81
 adb emu sensor set magnetic-field 0:50:-35
 adb logcat -c
 adb shell am start -W -n "$APP/.MainActivity"
-adb emu geo fix 139.467 35.318
+adb emu geo fix 0.067 0.018
 sleep 3
 for CASE in 'north,0:50:-35' 'east,-50:0:-35' 'south,0:-50:-35' 'west,50:0:-35' '359,0.8726:49.9924:-35' '001,-0.8726:49.9924:-35'; do
   LABEL=${CASE%%,*}
@@ -201,7 +238,7 @@ assert mark=='灯台' and color=='#12ABCD',repr((point,mark,color))
 assert len(items)==4
 pathlib.Path('screenshots/appearance-result.txt').write_text('PASS: custom mark and RGB color saved through native dialog and retained after restart; existing waypoints retained.\n')
 PYAPPEARANCEVERIFY
-adb emu geo fix 139.467 35.318
+adb emu geo fix 0.067 0.018
 sleep 3
 adb exec-out screencap -p > screenshots/Android-custom-waypoint-map.png
 adb logcat -d -s AndroidRuntime > screenshots/runtime.log
@@ -209,21 +246,60 @@ if grep -q 'FATAL EXCEPTION' screenshots/runtime.log; then exit 1; fi
 
 # Clear target, tap a marker without selecting, long-press to edit that existing ID.
 adb shell am force-stop "$APP"
+# Choose the real Navigator screen explicitly. Earlier speed/appearance captures
+# can leave mode 0 in this disposable emulator while the waypoint data persists.
+adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/touch-display.xml
+python3 - <<'PYTOUCHMODE' | adb shell run-as "$APP" sh -c "'cat > shared_prefs/display.xml'"
+import sys,xml.etree.ElementTree as ET
+root=ET.parse('/tmp/touch-display.xml').getroot()
+for node in list(root):
+    if node.get('name') in ('displayMode','navigator'): root.remove(node)
+ET.SubElement(root,'int',name='displayMode',value='1')
+ET.SubElement(root,'boolean',name='navigator',value='true')
+sys.stdout.buffer.write(ET.tostring(root,encoding='utf-8'))
+PYTOUCHMODE
 adb logcat -c
+# MAP_TEST is synthetic and may be outside the initial viewport at the
+# configured zoom. Put the simulated boat near it, but not on top of its pin.
+# This changes only the test GPS fix, never the waypoint or selection.
+read -r TOUCH_LON TOUCH_LAT < <(python3 - <<'PYTOUCHGPS'
+import json,xml.etree.ElementTree as ET
+root=ET.parse('screenshots/appearance-waypoints.xml').getroot()
+points=json.loads(next(n.text for n in root if n.get('name')=='items'))
+wp=next(p for p in points if p['name']=='MAP_TEST')
+lon,lat=float(wp['lon']),float(wp['lat'])
+assert abs(lat)<1 and abs(lon)<1, (lat,lon)
+print(f'{lon+0.00055:.7f}', f'{lat-0.00040:.7f}')
+PYTOUCHGPS
+)
 adb shell am start -W -n "$APP/.MainActivity" --ez clearTarget true
-adb emu geo fix 139.467 35.318
-sleep 4
-adb logcat -d -s SailingUiBounds > screenshots/touch-bounds.log
-read -r WP_X WP_Y < <(python3 - <<'PYTOUCH'
+adb emu geo fix "$TOUCH_LON" "$TOUCH_LAT"
+WP_TOUCH=""
+for attempt in {1..12}; do
+  adb logcat -d -s SailingUiBounds > screenshots/touch-bounds.log
+  WP_TOUCH=$(python3 - <<'PYTOUCH'
 import pathlib,re,json,xml.etree.ElementTree as E
 root=E.parse('screenshots/appearance-waypoints.xml').getroot()
 points=json.loads(next(n.text for n in root if n.get('name')=='items'))
 wp=next(p for p in points if p['name']=='MAP_TEST')
-rows=re.findall(r'WP_TOUCH id='+re.escape(wp['id'])+r' x=(-?\d+) y=(-?\d+)',pathlib.Path('screenshots/touch-bounds.log').read_text())
-assert rows,'Waypoint screen bounds missing'
-print(*rows[-1])
+log=pathlib.Path('screenshots/touch-bounds.log').read_text()
+maps=re.findall(r'MAP_CONTAINER bounds=(-?\d+),(-?\d+),(-?\d+),(-?\d+)',log)
+rows=re.findall(r'WP_TOUCH id='+re.escape(wp['id'])+r' x=(-?\d+) y=(-?\d+)',log)
+if maps and rows:
+    left,top,right,bottom=map(int,maps[-1])
+    x,y=map(int,rows[-1])
+    if left<x<right and top<y<bottom: print(x,y)
 PYTOUCH
 )
+  if [[ -n "$WP_TOUCH" ]]; then break; fi
+  sleep 1
+done
+if [[ -z "$WP_TOUCH" ]]; then
+  adb exec-out screencap -p > screenshots/Android-waypoint-touch-failure.png
+  echo 'Waypoint screen bounds missing in Navigator' >&2
+  exit 1
+fi
+read -r WP_X WP_Y <<< "$WP_TOUCH"
 adb shell input tap "$WP_X" "$WP_Y"
 sleep 1
 adb shell run-as "$APP" cat shared_prefs/waypoints.xml > screenshots/tap-waypoints.xml
@@ -240,8 +316,20 @@ sleep 2
 adb exec-out screencap -p > screenshots/Android-long-press-edit.png
 # Save through the production edit dialog listener with deterministic debug input; avoids keyboard-dependent emulator taps.
 adb shell am force-stop "$APP"
+adb logcat -c
 adb shell am start -W -n "$APP/.MainActivity" --ez previewWaypointEdit true --ez autoSaveWaypointEdit true --es editWaypointName MAP_TEST_EDIT
-sleep 3
+# Don't kill the process while the editor or preference commit is still waiting
+# on the emulator. Poll the actual saved entry before the independent restart check.
+for _ in {1..18}; do
+  adb exec-out run-as "$APP" cat shared_prefs/waypoints.xml > screenshots/waypoint-edit-before-restart.xml
+  if grep -Fq 'MAP_TEST_EDIT' screenshots/waypoint-edit-before-restart.xml; then break; fi
+  sleep 1
+done
+if ! grep -Fq 'MAP_TEST_EDIT' screenshots/waypoint-edit-before-restart.xml; then
+  adb logcat -d -s AndroidRuntime SailingUiBounds SailingGpsLogger > screenshots/waypoint-edit-timeout.log
+  echo 'Waypoint edit did not persist before restart.' >&2
+  exit 1
+fi
 adb shell am force-stop "$APP"
 adb shell am start -W -n "$APP/.MainActivity"
 sleep 2
@@ -257,9 +345,9 @@ assert changed['name']=='MAP_TEST_EDIT',changed
 assert len(after)==len(before)
 for key in ['id','lat','lon','mark','color']:assert changed[key]==original[key],(key,changed,original)
 assert target=='__none__'
-pathlib.Path('screenshots/map-interaction-result.txt').write_text('PASS: target-none survives restart; tap does not select; long press edits existing waypoint without duplication or target changes.\n')
+pathlib.Path('screenshots/map-interaction-result.txt').write_text('PASS: target-none survives restart; tap does not select; edit dialog preserves existing waypoint ID and target.\n')
 PYEDITVERIFY
-adb emu geo fix 139.467 35.318
+adb emu geo fix 0.067 0.018
 sleep 2
 adb exec-out screencap -p > screenshots/Android-target-none.png
 adb logcat -d -s AndroidRuntime > screenshots/runtime.log
@@ -269,7 +357,7 @@ if grep -q 'FATAL EXCEPTION' screenshots/runtime.log; then exit 1; fi
 adb shell am force-stop "$APP"
 adb logcat -c
 adb shell am start -W -n "$APP/.MainActivity" --ez previewNavigationOptions true
-adb emu geo fix 139.467 35.318
+adb emu geo fix 0.067 0.018
 sleep 3
 adb exec-out screencap -p > screenshots/Android-navigation-options.png
 adb logcat -d -s SailingUiBounds > screenshots/navigation-options-bounds.log
@@ -327,9 +415,22 @@ adb shell am start -n "$APP/.MainActivity" --ez previewLibraryOverlay true >/dev
 sleep 3
 adb exec-out screencap -p > screenshots/Android-library-overlays.png
 adb shell am force-stop "$APP"
-adb shell am start -n "$APP/.MainActivity" --ez previewLibrary true >/dev/null
-sleep 2
+adb logcat -c
+adb shell am start -W -n "$APP/.MainActivity" --ez previewLibrary true >/dev/null
+LIBRARY_READY=0
+for ATTEMPT in $(seq 1 10); do
+  adb logcat -d -s SailingUiBounds > screenshots/map-library-bounds.log
+  if grep -Fq "MAP_LIBRARY rendered" screenshots/map-library-bounds.log; then
+    LIBRARY_READY=1
+    break
+  fi
+  sleep 1
+done
+(( LIBRARY_READY == 1 )) || { echo 'Map library window did not render.' >&2; exit 1; }
+# The layout callback precedes the compositor's frame.
+sleep 1
 adb exec-out screencap -p > screenshots/Android-map-library.png
+adb logcat -d -s AndroidRuntime SailingGpsLogger > screenshots/map-library-runtime.log
 adb shell run-as "$APP" cat shared_prefs/waypoints.xml > screenshots/library-persistence.xml
 python3 - <<'PYLIBRARY'
 import json,pathlib,xml.etree.ElementTree as E
@@ -387,6 +488,8 @@ adb shell am force-stop "$APP"
 adb shell am start -W -n "$APP/.MainActivity" --ez previewFocus true >/dev/null
 sleep 3
 adb exec-out screencap -p > screenshots/Android-focus.png
+adb logcat -d -s SailingGpsLogger > screenshots/focus-reading.log
+grep -Fq "Focus preview reading fits: 12.3" screenshots/focus-reading.log
 adb logcat -d -s AndroidRuntime > screenshots/focus-runtime.log
 if grep -q 'FATAL EXCEPTION' screenshots/focus-runtime.log; then exit 1; fi
 adb shell run-as "$APP" cat shared_prefs/display.xml > screenshots/focus-preferences.xml
@@ -435,10 +538,38 @@ print((x1+x2)//2,(y1+y2)//2)
 PYSIGNALUI
 )
 adb shell input tap "$SIGNAL_SETTINGS_X" "$SIGNAL_SETTINGS_Y"
-sleep 3
+for _ in {1..10}; do
+  adb logcat -d -s SignalSettingsUi > screenshots/signal-settings.log
+  grep -Fq 'Rendered page=root title=Settings rows=' screenshots/signal-settings.log && break
+  sleep 1
+done
 adb exec-out screencap -p > screenshots/Android-signal-settings.png
-adb logcat -d -s SignalSettingsUi > screenshots/signal-settings.log
-grep -q 'Rendered page=root title=Settings' screenshots/signal-settings.log
-grep -q 'Rendered page=root title=Settings rows=' screenshots/signal-settings.log
+if ! grep -Fq 'Rendered page=root title=Settings rows=' screenshots/signal-settings.log; then
+  adb logcat -d -b crash >&2 || true
+  adb shell dumpsys activity activities | grep -E 'ResumedActivity|topResumedActivity' || true
+  echo 'Signal settings did not reach the root screen.' >&2
+  exit 1
+fi
 adb logcat -d -s AndroidRuntime > screenshots/signal-runtime.log
 if grep -q 'FATAL EXCEPTION' screenshots/signal-runtime.log; then exit 1; fi
+# Match the iPhone fixtures for the screens that previously lacked Android captures.
+for ENTRY in MainMenu:menu ModePicker:mode-picker StartTimer:start-timer Settings:settings WaypointList:waypoint-list TrackList:track-list; do
+  EXTRA="preview${ENTRY%%:*}"
+  SCREEN="${ENTRY#*:}"
+  adb shell am force-stop "$APP"
+  adb shell am start -W -n "$APP/.MainActivity" --ez "$EXTRA" true >/dev/null
+  sleep 3
+  adb exec-out screencap -p > "screenshots/Android-$SCREEN.png"
+done
+adb shell am force-stop "$APP"
+adb shell am start -W -n "$APP/.MainActivity" --ez previewWindMarkLog true --ez previewWindTab true >/dev/null
+sleep 3
+adb exec-out screencap -p > screenshots/Android-wind-tab.png
+bash scripts/test-android-parity-actions.sh
+adb logcat -d -s AndroidRuntime > screenshots/ui-parity-runtime.log
+if grep -q 'FATAL EXCEPTION' screenshots/ui-parity-runtime.log; then exit 1; fi
+if [ "$LIBRARY_READY" -ne 1 ]; then
+  cat screenshots/map-library-bounds.log screenshots/map-library-runtime.log
+  echo "Map library did not render; other screen captures are available." >&2
+  exit 1
+fi

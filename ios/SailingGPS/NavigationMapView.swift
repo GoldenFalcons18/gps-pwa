@@ -261,9 +261,8 @@ struct AppleNavigationMapView: UIViewRepresentable {
                     }
                 }
                 map.removeOverlays(map.overlays.filter { (($0 as? MKPolyline)?.title ?? ($0 as? MKPolygon)?.title ?? "").hasPrefix("feature:") })
-                for f in p.library.features where f.visible && !p.library.hiddenGroups.contains(f.group) {
-                    let points = f.boundary(p.waypoints.map(\.archiveEntry)).map{CLLocationCoordinate2D(latitude:$0.latitude,longitude:$0.longitude)}
-                    guard points.count >= 2 else { continue }
+                for f in p.library.visibleGeometry(p.waypoints.map(\.archiveEntry)) {
+                    let points = f.points.map{CLLocationCoordinate2D(latitude:$0.latitude,longitude:$0.longitude)}
                     if f.kind == "line" { let line=MKPolyline(coordinates:points,count:points.count);line.title="feature:"+f.color;map.addOverlay(line) }
                     else { let area=MKPolygon(coordinates:points,count:points.count);area.title="feature:"+f.color;map.addOverlay(area) }
                 }

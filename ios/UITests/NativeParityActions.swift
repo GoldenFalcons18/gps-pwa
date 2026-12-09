@@ -1,0 +1,720 @@
+import XCTest
+
+final class NativeParityActions: XCTestCase {
+    override func setUp() {
+        continueAfterFailure = false
+    }
+
+    private func tap(_ app: XCUIApplication, _ label: String) {
+        let target = app.buttons[label].firstMatch
+        XCTAssertTrue(target.waitForExistence(timeout: 12), "Missing: \(label)")
+        target.tap()
+    }
+
+    func testDetailedSettingsPersist() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-displayMode", "0", "--preview-settings"]
+        app.launch()
+        let speedSettings = app.buttons["速度・座標・時刻"].firstMatch
+        if !speedSettings.isHittable { app.swipeUp() }
+        XCTAssertTrue(speedSettings.waitForExistence(timeout: 12))
+        speedSettings.tap()
+        let toggle = app.switches["settings-twelve-hour"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 12))
+        let initial = toggle.value as? String
+        XCTAssertNotNil(initial)
+        // Scroll the row well into view before touching the real control.
+        if !toggle.isHittable || toggle.frame.midY > app.frame.maxY - 100 { app.swipeUp() }
+        XCTAssertTrue(toggle.isHittable)
+        let expected = initial == "1" ? "0" : "1"
+        let nativeSwitch = toggle.switches.firstMatch
+        if nativeSwitch.exists && nativeSwitch.isHittable {
+            nativeSwitch.tap()
+        } else if toggle.frame.width <= 95 {
+            toggle.tap()
+        } else {
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.50)).tap()
+        }
+        func waitForFlip() -> Bool {
+            let flipped = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: toggle)
+            return XCTWaiter.wait(for: [flipped], timeout: 14) == .completed
+        }
+        if !waitForFlip() {
+            // On iOS 27 the wider accessibility element can be the switch's
+            // row. Try the neighboring part of its trailing control once.
+            XCTAssertEqual(toggle.value as? String, initial)
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.50)).tap()
+            XCTAssertTrue(waitForFlip(), toggle.debugDescription)
+        }
+        app.terminate()
+        app.launch()
+        let reopened = app.buttons["速度・座標・時刻"].firstMatch
+        if !reopened.isHittable { app.swipeUp() }
+        reopened.tap()
+        XCTAssertTrue(toggle.waitForExistence(timeout: 12))
+        XCTAssertEqual(toggle.value as? String, expected)
+    }
+
+    func testSignalAbandonFlagPreventsDirectResume() {
+        let app = XCUIApplication()
+        // Temporary argument-domain preferences simulate the N flag already up.
+        // Do not sound the horn or schedule a real start.
+        app.launchArguments = ["-displayMode", "4", "-signalVideoStarted", "YES",
+                               "-signalVideoStartAt", "0", "-signalVideoPausedSeconds", "120",
+                               "-signalRestartWarningAt", "0", "-signalAbandonFlagUp", "YES",
+                               "-signalHornEnabled", "NO"]
+        app.launch()
+        let lower = app.buttons["N旗 降下"].firstMatch
+        XCTAssertTrue(lower.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(app.buttons["停止"].firstMatch.exists, app.debugDescription)
+        for unsafe in ["開始", "再開", "一時停止", "クラス旗待ち（取消）"] {
+            XCTAssertFalse(app.buttons[unsafe].firstMatch.exists, app.debugDescription)
+        }
+    }
+
+    func testSignalAbandonRaiseLowerAndStop() {
+        let app = XCUIApplication()
+        // The fixture places a simulated start in the past. All flag changes
+        // and the restart cancellation must come from live screen controls.
+        app.launchArguments = ["-displayMode", "4", "--preview-signal-after-race-start",
+                               "-signalHornEnabled", "NO", "-signalClockOffset", "0"]
+        app.launch()
+        let raise = app.buttons["すべて中止 N旗"].firstMatch
+        let lower = app.buttons["N旗 降下"].firstMatch
+        let stop = app.buttons["停止"].firstMatch
+        let countdown = app.staticTexts["signal-next-countdown"].firstMatch
+        XCTAssertTrue(raise.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(countdown.waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertEqual(countdown.label, "--:--")
+        raise.tap()
+        XCTAssertTrue(lower.waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertFalse(app.buttons["再開"].firstMatch.exists)
+        lower.tap()
+        XCTAssertTrue(lower.waitForNonExistence(timeout: 12), app.debugDescription)
+        let pending = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label MATCHES %@", "(00|01):[0-5][0-9]|02:00"), object: countdown)
+        XCTAssertEqual(XCTWaiter.wait(for: [pending], timeout: 15), .completed, app.debugDescription)
+        let nextTitle = app.staticTexts["signal-next-title"].firstMatch
+        XCTAssertTrue(nextTitle.label.contains("再予告信号"), nextTitle.label)
+        XCTAssertFalse(app.buttons["開始"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["再開"].firstMatch.exists)
+        XCTAssertTrue(stop.isHittable, app.debugDescription)
+        stop.tap()
+        XCTAssertTrue(app.buttons["開始"].firstMatch.waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertEqual(countdown.label, "--:--")
+        XCTAssertFalse(stop.exists)
+        XCTAssertFalse(lower.exists)
+    }
+
+    func testSignalHornControlsPersist() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-displayMode", "4"]
+        app.launch()
+        func reveal(_ element: XCUIElement) {
+            for _ in 0..<4 {
+                if element.exists && element.isHittable && element.frame.midY < app.frame.maxY - 58 { break }
+                let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.77))
+                let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.44))
+                from.press(forDuration: 0.1, thenDragTo: to)
+            }
+            XCTAssertTrue(element.exists && element.isHittable, element.debugDescription)
+            XCTAssertLessThan(element.frame.midY, app.frame.maxY - 58)
+        }
+        func openControls() {
+            let disclosure = app.buttons["ホーン設定"].firstMatch
+            reveal(disclosure)
+            disclosure.tap()
+        }
+        openControls()
+        let mute = app.switches["仮想ホーンを有効にする"].firstMatch
+        reveal(mute)
+        if mute.value as? String == "1" {
+            let native = mute.switches.firstMatch
+            if native.exists && native.isHittable {
+                native.tap()
+            } else if mute.frame.width <= 95 {
+                mute.tap()
+            } else {
+                mute.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.50)).tap()
+            }
+        }
+        XCTAssertEqual(mute.value as? String, "0")
+        let fields = ["volume", "short", "long", "gap"]
+        var expected: [String: String] = [:]
+        for name in fields {
+            let slider = app.sliders["signal-horn-\(name)"].firstMatch
+            let display = app.staticTexts["signal-horn-\(name)-value"].firstMatch
+            reveal(slider)
+            XCTAssertTrue(display.exists)
+            let initial = display.label
+            slider.adjust(toNormalizedSliderPosition: 0.35)
+            if display.label == initial { slider.adjust(toNormalizedSliderPosition: 0.65) }
+            let updated = display.label
+            XCTAssertNotEqual(updated, initial)
+            if name == "volume" {
+                guard let percent = Int(updated.replacingOccurrences(of: "%", with: "")) else {
+                    return XCTFail("Invalid volume display: \(updated)")
+                }
+                XCTAssertTrue((0...100).contains(percent) && percent.isMultiple(of: 5))
+            } else {
+                guard let seconds = Double(updated.replacingOccurrences(of: "秒", with: "")) else {
+                    return XCTFail("Invalid duration display: \(updated)")
+                }
+                XCTAssertGreaterThanOrEqual(seconds, 0.1)
+                XCTAssertLessThanOrEqual(seconds, name == "gap" ? 3.0 : 10.0)
+                XCTAssertEqual(seconds * 10, (seconds * 10).rounded(), accuracy: 0.0001)
+            }
+            expected[name] = updated
+        }
+        let snapshot = XCTAttachment(screenshot: app.screenshot())
+        snapshot.name = "iPhone signal horn settings after four edits"
+        snapshot.lifetime = .keepAlways
+        add(snapshot)
+        app.terminate()
+        app.launch()
+        openControls()
+        reveal(mute)
+        XCTAssertEqual(mute.value as? String, "0")
+        for name in fields {
+            let slider = app.sliders["signal-horn-\(name)"].firstMatch
+            reveal(slider)
+            let display = app.staticTexts["signal-horn-\(name)-value"].firstMatch
+            XCTAssertTrue(display.exists)
+            XCTAssertEqual(display.label, expected[name])
+        }
+    }
+
+    func testSignalPostponementScheduleAndCancel() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-displayMode", "4", "-signalHornEnabled", "NO",
+                               "-signalOrangeEnabled", "YES", "-signalOrangeDisplayedMinutes", "5",
+                               "-signalClockOffset", "0"]
+        app.launch()
+        let raise = app.buttons["AP 掲揚"].firstMatch
+        let schedule = app.buttons["AP降下手順を開始"].firstMatch
+        let cancel = app.buttons["AP降下予約中（取消）"].firstMatch
+        let start = app.buttons["開始"].firstMatch
+        let title = app.staticTexts["signal-next-title"].firstMatch
+        let countdown = app.staticTexts["signal-next-countdown"].firstMatch
+        guard raise.waitForExistence(timeout: 18), raise.isHittable else {
+            return XCTFail(app.debugDescription)
+        }
+        raise.tap()
+        XCTAssertTrue(schedule.waitForExistence(timeout: 12))
+        XCTAssertFalse(start.exists)
+        schedule.tap()
+        XCTAssertTrue(cancel.waitForExistence(timeout: 12))
+        let pending = XCTNSPredicateExpectation(predicate: NSPredicate(
+            format: "label CONTAINS %@", "AP降下"), object: title)
+        XCTAssertEqual(XCTWaiter.wait(for: [pending], timeout: 12), .completed)
+        XCTAssertNotEqual(countdown.label, "--:--")
+        XCTAssertFalse(start.exists)
+        XCTAssertEqual(app.staticTexts["signal-next-direction"].firstMatch.label, "↓")
+        let capture = XCTAttachment(screenshot: app.screenshot())
+        capture.name = "iPhone AP pending lowering"
+        capture.lifetime = .keepAlways
+        add(capture)
+        cancel.tap()
+        XCTAssertTrue(schedule.waitForExistence(timeout: 12))
+        XCTAssertFalse(cancel.exists)
+        XCTAssertFalse(start.exists)
+        XCTAssertEqual(countdown.label, "--:--")
+        schedule.tap()
+        XCTAssertTrue(cancel.waitForExistence(timeout: 12))
+        tap(app, "停止")
+        XCTAssertTrue(raise.waitForExistence(timeout: 12))
+        XCTAssertTrue(start.exists)
+        XCTAssertEqual(countdown.label, "--:--")
+    }
+
+    func testSignalRecallFlagsAndRestart() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-displayMode", "4", "--preview-signal-after-race-start",
+                               "-signalCustomPrepFlag", "P", "-signalHornEnabled", "NO",
+                               "-signalClockOffset", "0"]
+        app.launch()
+        let xRaise = app.buttons["個別リコール X旗"].firstMatch
+        let xLower = app.buttons["X旗 降下"].firstMatch
+        let generalLower = app.buttons["第一代表旗 降下"].firstMatch
+        let title = app.staticTexts["signal-next-title"].firstMatch
+        let countdown = app.staticTexts["signal-next-countdown"].firstMatch
+        XCTAssertTrue(xRaise.waitForExistence(timeout: 18), app.debugDescription)
+        xRaise.tap()
+        XCTAssertTrue(xLower.waitForExistence(timeout: 12))
+        XCTAssertEqual(countdown.label, "--:--")
+        let x = XCTAttachment(screenshot: app.screenshot())
+        x.name = "iPhone individual recall X flag"
+        x.lifetime = .keepAlways
+        add(x)
+        xLower.tap()
+        XCTAssertTrue(xRaise.waitForExistence(timeout: 12))
+        XCTAssertEqual(countdown.label, "--:--")
+        xRaise.tap()
+        XCTAssertTrue(xLower.waitForExistence(timeout: 12))
+
+        tap(app, "ゼネラルリコール")
+        XCTAssertTrue(generalLower.waitForExistence(timeout: 12))
+        XCTAssertFalse(xLower.exists)
+        XCTAssertFalse(app.buttons["開始"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["再開"].firstMatch.exists)
+        let general = XCTAttachment(screenshot: app.screenshot())
+        general.name = "iPhone general recall first substitute"
+        general.lifetime = .keepAlways
+        add(general)
+        generalLower.tap()
+        XCTAssertTrue(generalLower.waitForNonExistence(timeout: 12))
+        let pending = XCTNSPredicateExpectation(predicate: NSPredicate(
+            format: "label CONTAINS %@", "再予告信号"), object: title)
+        XCTAssertEqual(XCTWaiter.wait(for: [pending], timeout: 12), .completed)
+        XCTAssertNotEqual(countdown.label, "--:--")
+        XCTAssertFalse(app.buttons["再開"].firstMatch.exists)
+        tap(app, "停止")
+        XCTAssertTrue(app.buttons["開始"].firstMatch.waitForExistence(timeout: 12))
+        XCTAssertEqual(countdown.label, "--:--")
+    }
+
+    func testSignalScheduleCancelAndCommit() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-displayMode", "4"]
+        app.launch()
+        tap(app, "開始時刻を予約")
+        XCTAssertTrue(app.navigationBars["開始時刻を予約"].waitForExistence(timeout: 8))
+        tap(app, "キャンセル")
+        XCTAssertFalse(app.navigationBars["開始時刻を予約"].exists)
+        tap(app, "開始時刻を予約")
+        tap(app, "予約")
+        XCTAssertTrue(app.buttons["クラス旗待ち（取消）"].firstMatch.waitForExistence(timeout: 8))
+        tap(app, "停止")
+    }
+
+    func testStartLineWaypointsFromSimulatorFix() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-displayMode", "3", "--test-start-line-fix-gap"]
+        app.launch()
+        let names = ["アウターマーク", "シグナルボート"]
+        let buttons = names.map { app.buttons["現在地を\($0)に登録"].firstMatch }
+
+        func waitForButtons(enabled: Bool, timeout: TimeInterval) -> Bool {
+            let check = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                buttons.allSatisfy { $0.exists && $0.isEnabled == enabled }
+            }, object: nil)
+            return XCTWaiter.wait(for: [check], timeout: timeout) == .completed
+        }
+        func readCoordinate(_ name: String, prefix: String) -> XCUIElement {
+            app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "\(name)：\(prefix)")).firstMatch
+        }
+
+        guard waitForButtons(enabled: true, timeout: 20) else {
+            return XCTFail("No initial fresh simulator fix: \(app.debugDescription)")
+        }
+        for (name, button) in zip(names, buttons) {
+            button.tap()
+            XCTAssertTrue(readCoordinate(name, prefix: "0.0200").waitForExistence(timeout: 12))
+        }
+        // The host now stops publishing fixes, then resumes at a different position.
+        guard waitForButtons(enabled: false, timeout: 39) else {
+            return XCTFail("The timer did not disable both endpoints without a fresh GPS fix: \(app.debugDescription)")
+        }
+        for name in names {
+            XCTAssertTrue(readCoordinate(name, prefix: "0.0200").exists, "GPS outage replaced \(name)")
+        }
+        let outage = XCTAttachment(screenshot: app.screenshot())
+        outage.name = "iPhone timer endpoints during GPS outage"
+        outage.lifetime = .keepAlways
+        add(outage)
+
+        guard waitForButtons(enabled: true, timeout: 45) else {
+            return XCTFail("Endpoint buttons did not recover with a new GPS fix: \(app.debugDescription)")
+        }
+        for (name, button) in zip(names, buttons) {
+            button.tap()
+            XCTAssertTrue(readCoordinate(name, prefix: "0.0205").waitForExistence(timeout: 12))
+        }
+        app.terminate()
+        app.launch()
+        for name in names {
+            XCTAssertTrue(readCoordinate(name, prefix: "0.0205").waitForExistence(timeout: 15))
+        }
+        let recovered = XCTAttachment(screenshot: app.screenshot())
+        recovered.name = "iPhone timer updated endpoints after relaunch"
+        recovered.lifetime = .keepAlways
+        add(recovered)
+        // Selecting a duration is not an explicit line reset.
+        tap(app, "3分")
+        for name in names {
+            XCTAssertTrue(readCoordinate(name, prefix: "0.0205").exists)
+        }
+        tap(app, "リセット")
+        func verifyLineIsCleared() {
+            for name in names {
+                XCTAssertTrue(readCoordinate(name, prefix: "未設定").waitForExistence(timeout: 12))
+                XCTAssertFalse(readCoordinate(name, prefix: "0.0205").exists)
+            }
+            let distance = app.staticTexts.matching(
+                NSPredicate(format: "label BEGINSWITH %@", "スタートラインまで")).firstMatch
+            XCTAssertTrue(distance.label.hasSuffix("—"), distance.label)
+        }
+        verifyLineIsCleared()
+        app.terminate()
+        app.launch()
+        verifyLineIsCleared()
+        let reset = XCTAttachment(screenshot: app.screenshot())
+        reset.name = "iPhone start line reset persists"
+        reset.lifetime = .keepAlways
+        add(reset)
+    }
+
+    func testStartTimerControls() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-displayMode", "3"]
+        app.launch()
+        for duration in ["1分", "3分", "5分", "10分", "1分"] { tap(app, duration) }
+        tap(app, "開始")
+        XCTAssertTrue(app.buttons["一時停止"].firstMatch.waitForExistence(timeout: 8))
+        tap(app, "0秒合わせ")
+        tap(app, "一時停止")
+        XCTAssertTrue(app.buttons["再開"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["0秒合わせ"].firstMatch.isEnabled)
+        tap(app, "再開")
+        tap(app, "リセット")
+        XCTAssertTrue(app.buttons["開始"].firstMatch.waitForExistence(timeout: 8))
+
+        // Let the real one-minute timer expire; no injected deadline or clock.
+        tap(app, "開始")
+        XCTAssertTrue(app.buttons["一時停止"].firstMatch.waitForExistence(timeout: 8))
+        let finished = app.staticTexts["スタート"].firstMatch
+        XCTAssertTrue(finished.waitForExistence(timeout: 75), "The timer did not reach START.")
+        XCTAssertFalse(app.buttons["0秒合わせ"].firstMatch.isEnabled)
+        let capture = XCTAttachment(screenshot: app.screenshot())
+        capture.name = "iPhone timer at START"
+        capture.lifetime = .keepAlways
+        add(capture)
+        tap(app, "リセット")
+        XCTAssertTrue(finished.waitForNonExistence(timeout: 8))
+    }
+
+    private func openGroupJSONShare(mixed: Bool = false) -> (XCUIApplication, XCUIElement)? {
+        let app = XCUIApplication()
+        app.launchArguments = ["-displayMode", "1", "--preview-library", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments += mixed ? ["--preview-mixed-import-export"] : ["--preview-library-overlays", "--preview-group-export"]
+        app.launch()
+        let scope = app.buttons["map-export-scope"].firstMatch
+        let groupOption = app.buttons["グループ"].firstMatch
+        let groupPicker = app.buttons["map-export-group"].firstMatch
+        func hittable(_ control: XCUIElement, timeout: TimeInterval) -> Bool {
+            let check = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                control.exists && control.isHittable
+            }, object: nil)
+            return XCTWaiter.wait(for: [check], timeout: timeout) == .completed
+        }
+        // A SwiftUI Picker item can exist before its menu accepts a tap.
+        // Repeat only while the expected group picker has not appeared.
+        for _ in 0..<2 {
+            if groupPicker.exists { break }
+            if !groupOption.isHittable {
+                guard hittable(scope, timeout: 18) else { break }
+                scope.tap()
+            }
+            guard hittable(groupOption, timeout: 12) else { break }
+            groupOption.tap()
+            if groupPicker.waitForExistence(timeout: 8) { break }
+        }
+        guard hittable(groupPicker, timeout: 12) else {
+            XCTFail("Export scope did not switch to group: \(app.debugDescription)")
+            return nil
+        }
+        groupPicker.tap()
+        tap(app, mixed ? "取込検証" : "デモ海域")
+        tap(app, "JSON・地点のみ")
+        // iOS presents the filename without its extension in the native caption.
+        // The .json file and its selected contents are checked separately on disk.
+        let preview = app.descendants(matching: .any)["LP.CaptionBar.TopCaption"].firstMatch
+        XCTAssertTrue(preview.waitForExistence(timeout: 35), app.debugDescription)
+        XCTAssertTrue(preview.label.hasPrefix("SailingGPS-waypoints-"), preview.label)
+        return (app, preview)
+    }
+
+    func testMapExportGroupShowsShareSheet() {
+        guard let (app, preview) = openGroupJSONShare() else { return }
+        let shareAttachment = XCTAttachment(screenshot: app.screenshot())
+        shareAttachment.name = "iPhone map group JSON ready to share"
+        shareAttachment.lifetime = .keepAlways
+        add(shareAttachment)
+        // Do not choose an external recipient. Return to the same map library.
+        let close = app.buttons["header.closeButton"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 20), app.debugDescription)
+        close.tap()
+        XCTAssertTrue(preview.waitForNonExistence(timeout: 18))
+        let library = app.buttons["map-library-import"].firstMatch
+        XCTAssertTrue(library.waitForExistence(timeout: 12))
+        XCTAssertTrue(library.isHittable)
+    }
+
+    func testMapFilesSaveImportNewAndRejectDuplicatesAfterRestart() {
+        guard let (app, preview) = openGroupJSONShare(mixed: true) else { return }
+        let filename = preview.label
+        print("Map Files fixture: \(filename)")
+        let saveAction = app.cells["Save to Files"].firstMatch
+        guard saveAction.waitForExistence(timeout: 25), saveAction.isHittable else {
+            XCTFail("Save to Files is not actionable: \(app.debugDescription)")
+            return
+        }
+        saveAction.tap()
+
+        // A remote action may register before the system share sheet has settled.
+        // Retry only when the same share sheet is still visible and actionable.
+        // Never pick a suggested destination or any external recipient.
+        let local = app.staticTexts["On My iPhone"].firstMatch
+        let browse = app.buttons["Browse"].firstMatch
+        if !local.waitForExistence(timeout: 12) {
+            if preview.exists && saveAction.exists && saveAction.isHittable {
+                saveAction.tap()
+                _ = local.waitForExistence(timeout: 12)
+            }
+            if !local.exists && browse.exists && browse.isHittable { browse.tap() }
+        }
+        guard local.waitForExistence(timeout: 25), local.isHittable else {
+            XCTFail("Local Files destination is not actionable: \(app.debugDescription)")
+            return
+        }
+        local.tap()
+        let save = app.buttons["Save"].firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 25), app.debugDescription)
+        save.tap()
+
+        // Both remote sheets must finish before asking XCTest to resolve the
+        // underlying control's activation point. A transient hit test can itself fail.
+        guard save.waitForNonExistence(timeout: 35), preview.waitForNonExistence(timeout: 25) else {
+            XCTFail("Save did not return to the library: \(app.debugDescription)")
+            return
+        }
+        let library = app.buttons["map-library-import"].firstMatch
+        guard library.waitForExistence(timeout: 20) else {
+            XCTFail("Original library did not return: \(app.debugDescription)")
+            return
+        }
+        app.terminate()
+        let normalLaunch = ["-displayMode", "1", "--preview-library", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments = normalLaunch + ["--preview-mixed-import-baseline"]
+        app.launch()
+        importLocalMapFile(filename, in: app, added: 1, skipped: 1)
+
+        // No fixture flag on restart: both points must come from the saved library.
+        app.terminate()
+        app.launchArguments = normalLaunch
+        app.launch()
+        importLocalMapFile(filename, in: app, added: 0, skipped: 2)
+    }
+
+    private func importLocalMapFile(_ filename: String, in app: XCUIApplication, added: Int, skipped: Int) {
+        let library = app.buttons["map-library-import"].firstMatch
+        let browse = app.buttons["Browse"].firstMatch
+        let file = app.descendants(matching: .any).matching(NSPredicate(format:
+            "label BEGINSWITH %@ OR identifier ENDSWITH %@", filename, filename + ".json")).firstMatch
+        func waitFor(_ timeout: TimeInterval, _ ready: @escaping () -> Bool) -> Bool {
+            let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in ready() }, object: nil)
+            return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
+        }
+        func pickerReady() -> Bool { browse.isHittable || file.isHittable }
+        // The button can exist while the library's entrance animation is still
+        // covering it. Require an actual hit target, not just a hierarchy entry.
+        guard waitFor(20, { library.isHittable }) else {
+            XCTFail("Library import is not hittable: \(app.debugDescription)")
+            return
+        }
+        library.tap()
+        if !waitFor(10, pickerReady), library.isHittable, !pickerReady() {
+            // Retry once only if the library is still the foreground sheet.
+            // Do not dismiss or replace a real picker that is already open.
+            library.tap()
+        }
+        guard waitFor(30, pickerReady) else {
+            XCTFail("Native file picker did not open: \(app.debugDescription)")
+            return
+        }
+        // Recents can omit a saved file, and the picker may also reopen at the
+        // prior destination with the exact file already visible.
+        if !file.isHittable { browse.tap() }
+        if !file.waitForExistence(timeout: 8) {
+            let localLocation = app.staticTexts["On My iPhone"].firstMatch
+            // Browse can reopen to its last subfolder. Return to Locations if needed.
+            if !localLocation.isHittable {
+                let back = app.navigationBars.buttons.matching(NSPredicate(format:
+                    "label == %@ OR label == %@", "Browse", "Locations")).firstMatch
+                if back.isHittable { back.tap() }
+            }
+            if localLocation.isHittable { localLocation.tap() }
+        }
+        guard file.waitForExistence(timeout: 30), file.isHittable else {
+            XCTFail("Saved local file not available in Browse: \(filename)\n\(app.debugDescription)")
+            return
+        }
+        file.tap()
+        let expected = "追加 \(added)件・重複 \(skipped)件"
+        let confirm = app.alerts["ウェイポイントを取り込みますか？"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 25), app.debugDescription)
+        XCTAssertTrue(confirm.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", expected)).firstMatch.exists,
+                      confirm.debugDescription)
+        let commit = confirm.buttons["追加する"].firstMatch
+        XCTAssertTrue(commit.isHittable)
+        commit.tap()
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 20))
+        let receipt = app.alerts["ウェイポイントの入出力"].firstMatch
+        XCTAssertTrue(receipt.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(receipt.staticTexts[expected].exists, receipt.debugDescription)
+        receipt.buttons["OK"].firstMatch.tap()
+        XCTAssertTrue(receipt.waitForNonExistence(timeout: 25), app.debugDescription)
+        XCTAssertTrue(library.waitForExistence(timeout: 20), app.debugDescription)
+        tap(app, "閉じる")
+    }
+
+    func testMapGroupDeleteCancelAndCommit() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-displayMode", "1", "--preview-library-overlays", "--preview-library"]
+        app.launch()
+        let close = app.buttons["閉じる"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 12))
+        let menu = app.descendants(matching: .any)["map-group-menu-デモ海域"].firstMatch
+        for _ in 0..<3 where !menu.isHittable { app.swipeUp() }
+        XCTAssertTrue(menu.isHittable)
+        menu.tap()
+        tap(app, "削除・地点はメインフォルダへ")
+        let confirm = app.alerts["グループを削除しますか？"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 12))
+        let cancel = confirm.buttons["キャンセル"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 8))
+        cancel.tap()
+        let returned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: menu)
+        XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 8), .completed,
+                       "Cancelling must preserve the group and return to the library.")
+        menu.tap()
+        tap(app, "削除・地点はメインフォルダへ")
+        let delete = confirm.buttons["グループを削除"].firstMatch
+        XCTAssertTrue(delete.waitForExistence(timeout: 8))
+        delete.tap()
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 25), app.debugDescription)
+        XCTAssertTrue(menu.waitForNonExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(close.waitForExistence(timeout: 15), app.debugDescription)
+        tap(app, "閉じる")
+    }
+
+    func testMapImportPickerCancelReturnsToLibrary() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-displayMode", "1", "--preview-library", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let importButton = app.buttons["map-library-import"].firstMatch
+        XCTAssertTrue(importButton.waitForExistence(timeout: 12))
+        importButton.tap()
+        // iOS exposes the picker as a remote view. Its native controls
+        // can arrive well after the library's tap animation has completed.
+        let browse = app.buttons["Browse"].firstMatch
+        XCTAssertTrue(browse.waitForExistence(timeout: 35), app.debugDescription)
+        let cancel = app.buttons["Cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 18), app.debugDescription)
+        cancel.tap()
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 18))
+        let returned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: importButton)
+        XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 8), .completed,
+                       "Cancelling the system file picker must return to the same library.")
+        XCTAssertFalse(app.alerts["ウェイポイントを取り込みますか？"].exists)
+        tap(app, "閉じる")
+    }
+
+    func testRecordingControls() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-displayMode", "0"]
+        app.launch()
+        tap(app, "新しいGPS記録を開始")
+        tap(app, "GPS記録を一時停止")
+        tap(app, "GPS記録を再開")
+        tap(app, "GPS記録を終了")
+        tap(app, "新しいGPS記録を開始")
+        tap(app, "GPS記録を終了")
+        XCTAssertTrue(app.buttons["新しいGPS記録を開始"].firstMatch.waitForExistence(timeout: 8))
+    }
+
+    func testWindAndMarkShare() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-displayMode", "0", "--preview-wind-mark-log"]
+        app.launch()
+        let tag = app.textFields["mark-tag"].firstMatch
+        XCTAssertTrue(tag.waitForExistence(timeout: 12))
+        tag.tap()
+        tag.typeText("2S")
+        let saveMark = app.buttons["record-mark"].firstMatch
+        let markEnabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: saveMark)
+        XCTAssertEqual(XCTWaiter.wait(for: [markEnabled], timeout: 12), .completed)
+        saveMark.tap()
+        tap(app, "share-marks")
+        sleep(2)
+
+        // Relaunch rather than choosing an external destination in the OS share sheet.
+        app.terminate()
+        app.launchArguments = ["-displayMode", "0", "--preview-wind-tab"]
+        app.launch()
+        let direction = app.textFields["wind-direction"].firstMatch
+        XCTAssertTrue(direction.waitForExistence(timeout: 12))
+        direction.tap()
+        direction.typeText("360")
+        let speed = app.textFields["wind-speed"].firstMatch
+        speed.tap()
+        speed.typeText("8.5")
+        app.swipeUp()
+        let saveWind = app.buttons["record-wind"].firstMatch
+        let windEnabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: saveWind)
+        XCTAssertEqual(XCTWaiter.wait(for: [windEnabled], timeout: 12), .completed)
+        saveWind.tap()
+        tap(app, "share-wind")
+        sleep(2)
+        app.terminate()
+        app.launch()
+        verifyWindMarkClearAll(app)
+    }
+
+    private func verifyWindMarkClearAll(_ app: XCUIApplication) {
+        let clear = app.buttons["clear-wind-mark"].firstMatch
+        let windBefore = app.staticTexts["記録済み: 4件"].firstMatch
+        let windCount = app.staticTexts["記録済み: 3件"].firstMatch
+        let markCount = app.staticTexts["記録済み: 1件"].firstMatch
+        XCTAssertTrue(windBefore.waitForExistence(timeout: 12))
+        if !app.buttons["wind-mark-day"].firstMatch.isHittable { app.swipeUp() }
+        tap(app, "wind-mark-day")
+        tap(app, "2026-01-01")
+        XCTAssertTrue(app.staticTexts["マーク 1件・風 1件"].firstMatch.waitForExistence(timeout: 12))
+        tap(app, "delete-wind-mark-day")
+        let dayAlert = app.alerts["選んだ日の記録を削除しますか？"].firstMatch
+        XCTAssertTrue(dayAlert.waitForExistence(timeout: 10))
+        dayAlert.buttons["キャンセル"].tap()
+        XCTAssertTrue(windBefore.waitForExistence(timeout: 12))
+        tap(app, "delete-wind-mark-day")
+        XCTAssertTrue(dayAlert.waitForExistence(timeout: 10))
+        dayAlert.buttons["削除"].tap()
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(windCount.waitForExistence(timeout: 12))
+        tap(app, "clear-wind-mark")
+        let alert = app.alerts["風・マークの記録を全削除しますか？"].firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 10))
+        alert.buttons["キャンセル"].tap()
+        XCTAssertTrue(windCount.waitForExistence(timeout: 12))
+        tap(app, "マーク")
+        XCTAssertTrue(markCount.waitForExistence(timeout: 12))
+        tap(app, "clear-wind-mark")
+        XCTAssertTrue(alert.waitForExistence(timeout: 10))
+        let confirmation = XCTAttachment(screenshot: app.screenshot())
+        confirmation.name = "iPhone wind and mark clear all confirmation"
+        confirmation.lifetime = .keepAlways
+        add(confirmation)
+        alert.buttons["全削除"].tap()
+        let empty = app.staticTexts["記録済み: 0件"].firstMatch
+        XCTAssertTrue(empty.waitForExistence(timeout: 12))
+        XCTAssertFalse(clear.isEnabled)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(empty.waitForExistence(timeout: 12))
+        XCTAssertFalse(clear.isEnabled)
+        tap(app, "マーク")
+        XCTAssertTrue(empty.waitForExistence(timeout: 12))
+        XCTAssertFalse(clear.isEnabled)
+    }
+}

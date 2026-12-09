@@ -91,7 +91,7 @@ class NavigationMapPanel(
         OpenFreeMapConfig.configure(context)
         MapLibre.getInstance(context)
         styleName = context.getSharedPreferences("display", Context.MODE_PRIVATE)
-            .getString("mapStyle", "liberty") ?: "liberty"
+            .getString("mapStyle", OpenFreeMapConfig.DEFAULT_STYLE) ?: OpenFreeMapConfig.DEFAULT_STYLE
         mapView = MapView(context)
         // Keep pan, pinch and long-press map gestures inside the map instead of
         // letting the dashboard ScrollView steal the touch sequence.
@@ -151,7 +151,7 @@ class NavigationMapPanel(
             gravity = Gravity.CENTER
         }
         listOf("＋" to "地図を拡大", "−" to "地図を縮小").forEachIndexed { index, entry ->
-            controls.addView(Button(context).apply {
+            controls.addView(androidx.appcompat.widget.AppCompatButton(context).apply {
                 text = entry.first
                 contentDescription = entry.second
                 textSize = 20f
@@ -159,8 +159,9 @@ class NavigationMapPanel(
                 setTextColor(Color.WHITE)
                 background = android.graphics.drawable.GradientDrawable().apply {
                     cornerRadius = 8 * context.resources.displayMetrics.density
-                    setColor(Color.argb(220, 20, 20, 20))
+                    setColor(0xffff9f0a.toInt())
                 }
+                backgroundTintList = null
                 setPadding(0, 0, 0, 0)
                 minWidth = 0
                 minHeight = 0
@@ -170,10 +171,12 @@ class NavigationMapPanel(
                 (40 * context.resources.displayMetrics.density).toInt()
             ).apply { bottomMargin = (4 * context.resources.displayMetrics.density).toInt() })
         }
-        container.addView(controls, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.CENTER_VERTICAL))
+        container.addView(controls, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.CENTER_VERTICAL).apply {
+            marginEnd = (8 * context.resources.displayMetrics.density).toInt()
+        })
 
         val density = context.resources.displayMetrics.density
-        val locate = Button(context).apply {
+        val locate = androidx.appcompat.widget.AppCompatButton(context).apply {
             text = "➤"
             textSize = 22f
             rotation = -45f
@@ -181,9 +184,10 @@ class NavigationMapPanel(
             isAllCaps = false
             contentDescription = "現在地へ追従"
             background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL
+                cornerRadius = 8 * density
                 setColor(Color.argb(230, 0, 0, 0))
             }
+            backgroundTintList = null
             setPadding(0, 0, 0, 0)
             setOnClickListener { followLocation() }
         }
@@ -233,7 +237,7 @@ class NavigationMapPanel(
             if (style.getSource(id) == null) style.addSource(GeoJsonSource(id, empty))
         }
         if (style.getLayer("features-fill") == null) style.addLayer(
-            FillLayer("features-fill", "features").withProperties(
+            FillLayer("features-fill", "features").withFilter(Expression.neq(Expression.get("kind"), Expression.literal("line"))).withProperties(
                 PropertyFactory.fillColor(Expression.get("color")),
                 PropertyFactory.fillOpacity(0.22f)
             )
@@ -393,7 +397,10 @@ class NavigationMapPanel(
             } else {
                 if (coords.size < 3) null else Polygon.fromLngLats(listOf(coords + coords.first()))
             } ?: return@mapNotNull null
-            Feature.fromGeometry(geometry).also { it.addStringProperty("color", feature.color) }
+            Feature.fromGeometry(geometry).also {
+                it.addStringProperty("color", feature.color)
+                it.addStringProperty("kind", feature.kind)
+            }
         }
         setSource("features", featureShapes)
         val boatFeatures = current?.let {

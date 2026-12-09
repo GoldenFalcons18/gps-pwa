@@ -14,7 +14,9 @@
             <Button android:id="@+id/btnFocusNorth" android:layout_width="46dp" android:layout_height="wrap_content" android:text="真北" android:textSize="11sp" android:minWidth="0dp" android:paddingLeft="1dp" android:paddingRight="1dp" android:visibility="gone" />
             <Button android:id="@+id/btnFocusMenu" android:layout_width="40dp" android:layout_height="42dp" android:background="@android:color/transparent" android:text="☰" android:textColor="#FFAA00" android:textSize="20sp" android:contentDescription="メニュー" android:minWidth="0dp" android:paddingLeft="0dp" android:paddingRight="0dp" android:visibility="gone" />
         </LinearLayout>
-        <LinearLayout android:id="@+id/topActionControls" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical|end" android:paddingStart="4dp" android:paddingEnd="4dp" android:visibility="gone" />
+        <LinearLayout android:id="@+id/topActionControls" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:paddingStart="6dp" android:paddingEnd="6dp" android:visibility="gone">
+            <TextView android:id="@+id/tvSpeedPanelUnit" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:text="knot" android:textColor="#FF9F0A" android:textSize="22sp" android:textStyle="bold" />
+        </LinearLayout>
         <LinearLayout android:id="@+id/modeChooser" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:visibility="gone">
             <Button android:id="@+id/btnSpeedMode" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:minWidth="0dp" android:paddingLeft="2dp" android:paddingRight="2dp" android:textSize="12sp" android:text="速度" />
                         <Button android:id="@+id/btnNavigatorMode" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:minWidth="0dp" android:paddingLeft="2dp" android:paddingRight="2dp" android:textSize="12sp" android:text="地図" />
@@ -23,25 +25,28 @@
                         <Button android:id="@+id/btnSignalMode" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:minWidth="0dp" android:paddingLeft="2dp" android:paddingRight="2dp" android:textSize="12sp" android:text="シグナル" />
         </LinearLayout>
         <LinearLayout android:id="@+id/focusPanel" android:layout_width="match_parent" android:layout_height="600dp" android:orientation="vertical" android:visibility="gone" />
-        <LinearLayout android:id="@+id/timerPanel" android:layout_width="match_parent" android:layout_height="600dp" android:minHeight="520dp" android:orientation="vertical" android:gravity="center" android:padding="16dp" android:visibility="gone">
+        <LinearLayout android:id="@+id/timerPanel" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center" android:padding="16dp" android:visibility="gone">
             <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="スタートタイマー" android:textColor="#FFAA00" android:textSize="28sp" android:gravity="center" />
-            <TextView android:id="@+id/tvStartCountdown" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="05:00" android:textColor="#00FF38" android:textSize="84sp" android:fontFamily="monospace" android:textStyle="bold" android:gravity="center" />
-            <TextView android:id="@+id/tvStartLineDistance" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="スタートラインまで --" android:textColor="#FFFFFF" android:textSize="26sp" android:gravity="center" android:padding="12dp" />
+            <TextView android:id="@+id/tvStartCountdown" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="05:00" android:textColor="#34C759" android:textSize="78sp" android:maxLines="1" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="36sp" android:autoSizeMaxTextSize="78sp" android:fontFamily="monospace" android:textStyle="bold" android:gravity="center" />
+            <TextView android:id="@+id/tvStartLineDistance" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="スタートラインまで --" android:textColor="#FFFFFF" android:textSize="24sp" android:textStyle="bold" android:gravity="center" android:padding="12dp" />
             <TextView android:id="@+id/tvOuterMark" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="アウターマーク：未設定" android:textColor="#BBBBBB" android:textSize="16sp" android:gravity="center" />
-            <Button android:id="@+id/btnCaptureOuterMark" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="現在地をアウターマークに登録" />
+            <androidx.appcompat.widget.AppCompatButton android:id="@+id/btnCaptureOuterMark" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginHorizontal="3dp" android:text="現在地をアウターマークに登録" />
             <TextView android:id="@+id/tvSignalBoat" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="シグナルボート：未設定" android:textColor="#BBBBBB" android:textSize="16sp" android:gravity="center" />
-            <Button android:id="@+id/btnCaptureSignalBoat" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="現在地をシグナルボートに登録" />
-            <Spinner android:id="@+id/startTimerPreset" android:layout_width="match_parent" android:layout_height="48dp" />
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
-                <Button android:id="@+id/btnAlignStartTimer" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="0秒合わせ" android:enabled="false" />
-                <Button android:id="@+id/btnStartTimer" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="開始／一時停止" />
-                <Button android:id="@+id/btnResetTimer" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="リセット" />
+            <androidx.appcompat.widget.AppCompatButton android:id="@+id/btnCaptureSignalBoat" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginHorizontal="3dp" android:text="現在地をシグナルボートに登録" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="登録地点は地図とウェイポイント一覧にも追加されます" android:textColor="#AAAAAA" android:textSize="12sp" android:gravity="center" android:paddingVertical="6dp" />
+            <Spinner android:id="@+id/startTimerPreset" android:layout_width="match_parent" android:layout_height="0dp" android:visibility="gone" />
+            <LinearLayout android:id="@+id/startTimerPresetButtons" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center" />
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center" android:layout_marginTop="8dp">
+                <androidx.appcompat.widget.AppCompatButton android:id="@+id/btnStartTimer" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginHorizontal="3dp" android:text="開始／一時停止" />
+                <androidx.appcompat.widget.AppCompatButton android:id="@+id/btnAlignStartTimer" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginHorizontal="3dp" android:text="0秒合わせ" android:enabled="false" />
+                <androidx.appcompat.widget.AppCompatButton android:id="@+id/btnResetTimer" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginHorizontal="3dp" android:text="リセット" />
             </LinearLayout>
         </LinearLayout>
-        <LinearLayout android:id="@+id/signalPanel" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="600dp" android:orientation="vertical" android:gravity="center_horizontal" android:padding="10dp" android:visibility="gone" android:background="#FFFFFF">
+        <LinearLayout android:id="@+id/signalPanel" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center_horizontal" android:padding="10dp" android:visibility="gone" android:background="#FFFFFF">
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
-                <TextView android:id="@+id/tvSignalClock" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="15:01:46" android:gravity="center" android:textColor="#111111" android:textSize="20sp" android:fontFamily="monospace" />
-                <Button android:id="@+id/btnSignalSettings" android:layout_width="42dp" android:layout_height="40dp" android:text="⚙" android:contentDescription="Signal settings" />
+                <TextView android:layout_width="42dp" android:layout_height="wrap_content" android:text="⚑" android:textSize="18sp" android:textColor="#8E44AD" android:gravity="start" />
+                <TextView android:id="@+id/tvSignalClock" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="15:01:46" android:gravity="center" android:textColor="#111111" android:textSize="22sp" android:fontFamily="monospace" />
+                <Button style="@style/PhoneSignalPlainButton" android:id="@+id/btnSignalSettings" android:layout_width="42dp" android:layout_height="40dp" android:text="⚙" android:contentDescription="シグナル設定" android:textColor="#FF9500" />
             </LinearLayout>
             <com.goldenfalcons.sailinggps.SignalMastView android:id="@+id/signalMast" android:layout_width="match_parent" android:layout_height="112dp" android:layout_marginTop="4dp" />
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:paddingTop="5dp" android:paddingBottom="5dp">
@@ -50,51 +55,56 @@
             </LinearLayout>
             <LinearLayout android:layout_width="match_parent" android:layout_height="66dp" android:orientation="horizontal" android:gravity="center_vertical">
                 <TextView android:id="@+id/tvSignalTitle" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:maxLines="2" android:textColor="#111111" android:textSize="12sp" />
-                <TextView android:id="@+id/tvSignalCountdown" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:text="--:--" android:gravity="center" android:textColor="#111111" android:textSize="42sp" android:fontFamily="monospace" />
+                <TextView android:id="@+id/tvSignalCountdown" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:text="--:--" android:gravity="center" android:textColor="#111111" android:textSize="38sp" android:fontFamily="monospace" />
                 <TextView android:id="@+id/tvSignalNextLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:visibility="gone" />
                 <ImageView android:layout_width="42dp" android:layout_height="42dp" android:src="@android:drawable/ic_lock_idle_alarm" android:tint="#999999" android:contentDescription="経過タイマー" />
             </LinearLayout>
             <LinearLayout android:id="@+id/signalSequenceContainer" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center_vertical" />
-            <Button android:id="@+id/btnSignalOrange" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="オレンジ旗を掲揚" android:textSize="12sp" />
-            <LinearLayout android:id="@+id/signalManualControls" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center">
-                <Button android:id="@+id/btnSignalIndividualRecall" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="個別リコール X旗" android:textSize="10sp" />
-                <Button android:id="@+id/btnSignalGeneralRecall" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="ゼネラルリコール" android:textSize="10sp" />
-                <Button android:id="@+id/btnSignalPostponement" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="AP掲揚" android:textSize="9sp" />
-                <Button android:id="@+id/btnSignalNFlag" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="N旗" android:textSize="9sp" />
-            </LinearLayout>
-            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="● 短音　━ 長音" android:gravity="center" android:textColor="#666666" android:textSize="10sp" />
-            <TextView android:id="@+id/tvNictStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="端末時刻を使用中" android:gravity="center" android:textColor="#666666" android:textSize="11sp" />
-                        <Button android:id="@+id/btnSignalHornSettingsToggle" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="ホーン設定 ▸" android:textSize="12sp" />
-            <LinearLayout android:id="@+id/signalHornSettingsContainer" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
-                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
-                <CheckBox android:id="@+id/signalHornEnabled" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="仮想ホーン" android:checked="true" android:textSize="11sp" />
-                </LinearLayout>
-                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
-                <TextView android:id="@+id/tvHornLength" android:layout_width="72dp" android:layout_height="wrap_content" android:text="長音 0.70秒" android:textColor="#333333" android:textSize="10sp" />
-                <SeekBar android:id="@+id/signalHornLength" android:layout_width="0dp" android:layout_height="30dp" android:layout_weight="1" android:max="49" android:progress="6" />
-                </LinearLayout>
-                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
-                <TextView android:id="@+id/tvSignalShortHorn" android:layout_width="72dp" android:layout_height="wrap_content" android:text="短音 0.22秒" android:textColor="#333333" android:textSize="10sp" />
-                <SeekBar android:id="@+id/signalShortHorn" android:layout_width="0dp" android:layout_height="30dp" android:layout_weight="1" android:max="18" android:progress="2" />
-                <TextView android:id="@+id/tvSignalGap" android:layout_width="82dp" android:layout_height="wrap_content" android:text="間隔 0.18秒" android:textColor="#333333" android:textSize="10sp" />
-                <SeekBar android:id="@+id/signalGap" android:layout_width="0dp" android:layout_height="30dp" android:layout_weight="1" android:max="38" android:progress="2" />
-                </LinearLayout>
-                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
-                <TextView android:id="@+id/tvSignalVolume" android:layout_width="72dp" android:layout_height="wrap_content" android:text="音量 80%" android:textColor="#333333" android:textSize="10sp" />
-                <SeekBar android:id="@+id/signalVolume" android:layout_width="0dp" android:layout_height="30dp" android:layout_weight="1" android:max="100" android:progress="80" />
-                </LinearLayout>
-            </LinearLayout>
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center">
-                <Button android:id="@+id/btnSignalInterrupt" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="中断…" android:enabled="false" />
-                <Button android:id="@+id/btnSignalStop" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="停止" android:visibility="gone" />
-                <Button android:id="@+id/btnSignalStart" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Start" />
-                <Button android:id="@+id/btnSignalZero" android:layout_width="48dp" android:layout_height="wrap_content" android:text="◴" />
-                <Button android:id="@+id/btnSignalReset" android:layout_width="48dp" android:layout_height="wrap_content" android:text="◷" android:contentDescription="開始時刻を予約" />
+                <Button style="@style/PhoneSignalPlainButton" android:id="@+id/btnSignalInterrupt" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="中断…" android:textColor="#666666" android:enabled="false" />
+                <Button style="@style/PhoneSignalPlainButton" android:id="@+id/btnSignalStop" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="停止" android:textColor="#D93025" android:visibility="gone" />
+                <Button style="@style/PhoneSignalPlainButton" android:id="@+id/btnSignalStart" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="開始" />
+                <Button style="@style/PhoneSignalPlainButton" android:id="@+id/btnSignalZero" android:layout_width="48dp" android:layout_height="wrap_content" android:text="◴" />
+                <Button style="@style/PhoneSignalPlainButton" android:id="@+id/btnSignalReset" android:layout_width="48dp" android:layout_height="wrap_content" android:text="◷" android:contentDescription="開始時刻を予約" />
+            </LinearLayout>
+            <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:fillViewport="true" android:scrollbars="none">
+            <LinearLayout android:id="@+id/signalManualControls" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center">
+                <androidx.appcompat.widget.AppCompatButton style="@style/PhoneSignalFlagButton" android:id="@+id/btnSignalOrange" android:layout_width="wrap_content" android:layout_marginHorizontal="4dp" android:layout_height="wrap_content" android:text="橙旗 掲揚" android:maxLines="2" android:textSize="12sp" />
+                <androidx.appcompat.widget.AppCompatButton style="@style/PhoneSignalFlagButton" android:id="@+id/btnSignalIndividualRecall" android:layout_width="wrap_content" android:layout_marginHorizontal="4dp" android:layout_height="wrap_content" android:text="個別リコール X旗" android:maxLines="2" android:textSize="10sp" />
+                <androidx.appcompat.widget.AppCompatButton style="@style/PhoneSignalFlagButton" android:id="@+id/btnSignalGeneralRecall" android:layout_width="wrap_content" android:layout_marginHorizontal="4dp" android:layout_height="wrap_content" android:text="ゼネラルリコール" android:maxLines="2" android:textSize="10sp" />
+                <androidx.appcompat.widget.AppCompatButton style="@style/PhoneSignalFlagButton" android:id="@+id/btnSignalPostponement" android:layout_width="wrap_content" android:layout_marginHorizontal="4dp" android:layout_height="wrap_content" android:text="AP掲揚" android:maxLines="2" android:textSize="9sp" />
+                <androidx.appcompat.widget.AppCompatButton style="@style/PhoneSignalFlagButton" android:id="@+id/btnSignalNFlag" android:layout_width="wrap_content" android:layout_marginHorizontal="4dp" android:layout_height="wrap_content" android:text="N旗" android:maxLines="2" android:textSize="9sp" />
+            </LinearLayout>
+            </HorizontalScrollView>
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:visibility="gone" android:text="● 短音　━ 長音" android:gravity="center" android:textColor="#666666" android:textSize="10sp" />
+            <TextView android:id="@+id/tvNictStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="端末時刻を使用中" android:gravity="center" android:textColor="#666666" android:textSize="11sp" />
+                        <Button style="@style/PhoneSignalPlainButton" android:id="@+id/btnSignalHornSettingsToggle" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="ホーン設定 ▸" android:gravity="start|center_vertical" android:textColor="#333333" android:textSize="12sp" />
+            <LinearLayout android:id="@+id/signalHornSettingsContainer" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone" android:paddingBottom="48dp">
+                <androidx.appcompat.widget.SwitchCompat android:id="@+id/signalHornEnabled" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="44dp" android:text="仮想ホーンを有効にする" android:checked="true" android:textColor="#333333" android:textSize="12sp" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+                    <TextView android:layout_width="72dp" android:layout_height="wrap_content" android:text="音量" android:textColor="#333333" android:textSize="12sp" android:labelFor="@id/signalVolume" />
+                    <SeekBar android:id="@+id/signalVolume" android:layout_width="0dp" android:layout_height="44dp" android:layout_weight="1" android:contentDescription="音量" />
+                    <TextView android:id="@+id/tvSignalVolume" android:layout_width="54dp" android:layout_height="wrap_content" android:text="80%" android:textColor="#333333" android:textSize="11sp" android:gravity="end" android:fontFamily="monospace" />
+                </LinearLayout>
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+                    <TextView android:layout_width="72dp" android:layout_height="wrap_content" android:text="短音" android:textColor="#333333" android:textSize="12sp" android:labelFor="@id/signalShortHorn" />
+                    <SeekBar android:id="@+id/signalShortHorn" android:layout_width="0dp" android:layout_height="44dp" android:layout_weight="1" android:contentDescription="短音" />
+                    <TextView android:id="@+id/tvSignalShortHorn" android:layout_width="54dp" android:layout_height="wrap_content" android:text="3.1秒" android:textColor="#333333" android:textSize="11sp" android:gravity="end" android:fontFamily="monospace" />
+                </LinearLayout>
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+                    <TextView android:layout_width="72dp" android:layout_height="wrap_content" android:text="長音" android:textColor="#333333" android:textSize="12sp" android:labelFor="@id/signalHornLength" />
+                    <SeekBar android:id="@+id/signalHornLength" android:layout_width="0dp" android:layout_height="44dp" android:layout_weight="1" android:contentDescription="長音" />
+                    <TextView android:id="@+id/tvHornLength" android:layout_width="54dp" android:layout_height="wrap_content" android:text="5.1秒" android:textColor="#333333" android:textSize="11sp" android:gravity="end" android:fontFamily="monospace" />
+                </LinearLayout>
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+                    <TextView android:layout_width="72dp" android:layout_height="wrap_content" android:text="連発間隔" android:textColor="#333333" android:textSize="12sp" android:labelFor="@id/signalGap" />
+                    <SeekBar android:id="@+id/signalGap" android:layout_width="0dp" android:layout_height="44dp" android:layout_weight="1" android:contentDescription="連発間隔" />
+                    <TextView android:id="@+id/tvSignalGap" android:layout_width="54dp" android:layout_height="wrap_content" android:text="1.1秒" android:textColor="#333333" android:textSize="11sp" android:gravity="end" android:fontFamily="monospace" />
+                </LinearLayout>
             </LinearLayout>
         </LinearLayout>
-        <LinearLayout android:id="@+id/speedPanel" android:layout_width="match_parent" android:layout_height="220dp" android:orientation="vertical" android:gravity="center">
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:id="@+id/tvSpeedPanelUnit" android:text="SOG · knot" android:textColor="#FFAA00" android:textSize="24sp" />
-            <com.goldenfalcons.sailinggps.SpeedDisplayView android:id="@+id/tvLargeSpeed" android:layout_width="match_parent" android:layout_height="175dp" android:gravity="center" android:text="--.-" android:textColor="#00FF38" android:textSize="130sp" android:textStyle="bold" android:fontFamily="monospace" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="48sp" android:autoSizeMaxTextSize="150sp" />
+        <LinearLayout android:id="@+id/speedPanel" android:layout_width="match_parent" android:layout_height="220dp" android:orientation="vertical" android:gravity="center" android:paddingHorizontal="6dp" android:paddingBottom="8dp">
+            <com.goldenfalcons.sailinggps.SpeedDisplayView android:id="@+id/tvLargeSpeed" android:layout_width="match_parent" android:layout_height="match_parent" />
         </LinearLayout>
         <LinearLayout android:id="@+id/navigatorPanel" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
             <FrameLayout android:id="@+id/mapContainer" android:layout_width="match_parent" android:layout_height="240dp" />

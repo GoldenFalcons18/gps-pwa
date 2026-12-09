@@ -33,13 +33,7 @@ class SignalMastView @JvmOverloads constructor(context: Context, attrs: Attribut
     }
 
     private fun drawInternationalArtwork(canvas: Canvas, state: SignalFlagState, bounds: RectF) {
-        val name = when (state.id) {
-            "AP" -> "Answering Pennant"
-            "第一代表" -> "First Substitute"
-            "Z" -> "Zulu"
-            "L" -> "Lima"
-            else -> state.id.removePrefix("intl:")
-        }
+        val name = SignalMastLayout.internationalArtworkName(state.id)
         val bitmap = SignalClassLogoAssets.internationalBitmap(context, name) ?: artworkCache.getOrPut(name) {
             val width = 300
             val height = 200
@@ -60,36 +54,36 @@ class SignalMastView @JvmOverloads constructor(context: Context, attrs: Attribut
         super.onDraw(canvas)
         val w = width.toFloat()
         val h = height.toFloat()
-        canvas.drawColor(0xff69cff2.toInt())
-
-        val poleXs = listOf(0.03f, 0.23f, 0.43f, 0.65f, 0.84f).map { w * it }
+        canvas.drawColor(0xff63c7f0.toInt())
+        val density = resources.displayMetrics.density
+        val inset = w * 0.04f
+        val polePitch = minOf(28f * density + w * 0.10f, (w - 2 * inset - 28f * density).coerceAtLeast(0f) / 4f)
+        val poleXs = (0 until 5).map { inset + it * polePitch + density }
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = (w * 0.012f).coerceAtLeast(2f)
+        paint.strokeWidth = 2f * density
         poleXs.forEachIndexed { index, x ->
-            paint.color = if (index == 1) 0xffff8800.toInt() else 0xff555555.toInt()
-            canvas.drawLine(x, h * 0.26f, x, h * 0.95f, paint)
+            paint.color = if (index == 1) 0xffff9500.toInt() else 0xff929294.toInt()
+            canvas.drawLine(x, 0f, x, h * 0.94f, paint)
         }
         paint.style = Paint.Style.FILL
-        paint.color = 0xff555555.toInt()
-        canvas.drawRect(w * 0.02f, h * 0.95f, w * 0.98f, h * 0.97f, paint)
 
         flags.forEachIndexed { index, state ->
             if (!state.raised && previous.getOrNull(index)?.raised != true) return@forEachIndexed
             val otherFlagOrdinal = flags.take(index).count { it.id != "橙" && it.id != "orange" }
             val poleIndex = SignalMastLayout.poleIndex(state.id, otherFlagOrdinal)
             val mastX = poleXs[poleIndex]
-            val flagWidth = w * 0.18f
-            val flagHeight = h * 0.24f
-            val topY = h * 0.28f
+            val flagWidth = 25f * density
+            val flagHeight = 18f * density
+            val topY = 8f * density
             val downY = h * 0.72f
             val poleStack = flags.take(index).mapIndexed { priorIndex, priorState ->
                 priorIndex to priorState
             }.count { (priorIndex, priorState) ->
                 (priorState.raised || previous.getOrNull(priorIndex)?.raised == true) &&
-                    SignalMastLayout.poleIndex(priorState.id, 0) == poleIndex
+                    SignalMastLayout.poleIndex(priorState.id, flags.take(priorIndex).count { it.id != "橙" && it.id != "orange" }) == poleIndex
             }
             val oldRaised = previous.getOrNull(index)?.raised ?: false
-            val stackOffset = poleStack * flagHeight * 0.72f
+            val stackOffset = poleStack * 13f * density
             val y = if (oldRaised == state.raised) {
                 if (state.raised) topY + stackOffset else downY + stackOffset
             } else if (state.raised) {

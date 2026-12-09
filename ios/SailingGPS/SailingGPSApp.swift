@@ -22,6 +22,20 @@ private struct TrackListView: View {
     var onExport: (URL) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var revision = 0
+    @State private var trackToDelete: URL?
+    @State private var confirmTrackDelete = false
+    @State private var trackDeleteError = false
+    private var activeTrackName: String? {
+        let marker = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("active-track.txt")
+        return (try? String(contentsOf: marker, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    private func removeSelectedTrack() {
+        guard let file = trackToDelete else { return }
+        trackToDelete = nil
+        guard file.lastPathComponent != activeTrackName else { trackDeleteError = true; return }
+        do { try FileManager.default.removeItem(at: file); revision += 1 }
+        catch { trackDeleteError = true }
+    }
     private struct Summary: Identifiable {
         var id: URL { file }; let file: URL; let date: Date?; let points: Int; let coordinates:[CLLocationCoordinate2D]; let distance: Double; let duration: TimeInterval; let average: Double?; let maximum: Double?
     }
@@ -45,11 +59,13 @@ private struct TrackListView: View {
         }.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
     }
     var body: some View {
+        let tracks = summaries
+        let activeName = activeTrackName
         NavigationStack {
             List {
-                ForEach(summaries) { s in
-                    let activeName=(try? String(contentsOf: FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0].appendingPathComponent("active-track.txt"),encoding:.utf8))?.trimmingCharacters(in:.whitespacesAndNewlines)
-                    let active=activeName == s.file.lastPathComponent
+                if tracks.isEmpty { Text("保存済みの航跡はありません").foregroundStyle(.secondary) }
+                ForEach(tracks) { s in
+                    let active = activeName == s.file.lastPathComponent
                     HStack(alignment:.top,spacing:10) {
                         TrackThumbnail(points:s.coordinates).frame(width:76,height:82).clipShape(RoundedRectangle(cornerRadius:5))
                         VStack(alignment:.leading,spacing:6) {
@@ -59,12 +75,22 @@ private struct TrackListView: View {
                             HStack {
                                 Button("地図") { onSelect(s.file);dismiss() }.buttonStyle(.bordered)
                                 Button("GPX") { onExport(s.file);dismiss() }.buttonStyle(.bordered)
-                                if !active { Button("削除",role:.destructive) { try? FileManager.default.removeItem(at:s.file);revision += 1 }.buttonStyle(.bordered) }
+                                if !active { Button("削除", role: .destructive) { trackToDelete = s.file; confirmTrackDelete = true }.buttonStyle(.bordered) }
                             }
                         }
                     }.padding(.vertical,5)
                 }
-            }.id(revision).navigationTitle("航跡一覧（\(summaries.count)件）").toolbar { ToolbarItem(placement: .cancellationAction) { Button("閉じる") { dismiss() } } }
+            }.id(revision).navigationTitle("航跡一覧（\(tracks.count)件）")
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("閉じる") { dismiss() } } }
+        }
+        .alert("航跡を削除", isPresented: $confirmTrackDelete) {
+            Button("キャンセル", role: .cancel) { trackToDelete = nil }
+            Button("削除", role: .destructive) { removeSelectedTrack() }
+        } message: {
+            if let file = trackToDelete { Text(file.deletingPathExtension().lastPathComponent) }
+        }
+        .alert("航跡を削除できませんでした", isPresented: $trackDeleteError) {
+            Button("OK", role: .cancel) {}
         }
     }
     private func durationText(_ value:TimeInterval)->String { let n=max(0,Int(value));return String(format:"%02d:%02d:%02d",n/3600,(n/60)%60,n%60) }
@@ -139,6 +165,7 @@ final class GPSRecorder: NSObject, ObservableObject, CLLocationManagerDelegate {
     private var waypointTimeout: Timer?
     private let manager = CLLocationManager()
     private var pendingStart = false
+    private var pendingNewTrack = false
     private var alwaysAuthorizationRequestAttempted = false
     private var handle: FileHandle?
     private let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -149,7 +176,11 @@ final class GPSRecorder: NSObject, ObservableObject, CLLocationManagerDelegate {
             return tracksDirectory.appendingPathComponent(name.trimmingCharacters(in: .whitespacesAndNewlines))
         }
         let files = (try? FileManager.default.contentsOfDirectory(at: tracksDirectory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-        return files.filter { $0.pathExtension == "csv" }.sorted { ($0.lastPathComponent) < ($1.lastPathComponent) }.last ?? directory.appendingPathComponent("track.csv")
+        return files.filter { $0.pathExtension == "csv" }.max { a, b in
+            let dateA = (try? a.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+            let dateB = (try? b.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+            return dateA == dateB ? a.lastPathComponent < b.lastPathComponent : dateA < dateB
+        } ?? directory.appendingPathComponent("track.csv")
     }
     private var waypointFile: URL { directory.appendingPathComponent("waypoints.json") }
 
@@ -199,13 +230,15 @@ final class GPSRecorder: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     func start(newTrack: Bool = false) {
-        guard !recording else { return }
+        guard !recording || newTrack else { return }
         if manager.authorizationStatus == .notDetermined {
+            pendingNewTrack = newTrack
             pendingStart = true
             manager.requestWhenInUseAuthorization()
             return
         }
         if manager.authorizationStatus == .authorizedWhenInUse {
+            pendingNewTrack = newTrack
             pendingStart = true
             alwaysAuthorizationRequestAttempted = false
             manager.requestAlwaysAuthorization()
@@ -219,10 +252,25 @@ final class GPSRecorder: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
         do {
             try FileManager.default.createDirectory(at: tracksDirectory, withIntermediateDirectories: true)
-            let resumedName = !newTrack ? (try? String(contentsOf: activeSessionFile, encoding: .utf8))?.trimmingCharacters(in:.whitespacesAndNewlines) : nil
-            let name = resumedName.flatMap { $0.isEmpty ? nil : $0 } ?? "track-\(ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "").replacingOccurrences(of: "-", with: "").replacingOccurrences(of: ".", with: "" )).csv"
+            let resumedName = !newTrack ? (try? String(contentsOf: activeSessionFile, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+            let name: String
+            if let resumedName, !resumedName.isEmpty {
+                name = resumedName
+            } else {
+                let clock = ISO8601DateFormatter()
+                clock.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+                let stamp = clock.string(from: Date()).replacingOccurrences(of: ":", with: "").replacingOccurrences(of: "-", with: "")
+                var sequence = 0
+                var candidate = "track-\(stamp)-0000.csv"
+                while FileManager.default.fileExists(atPath: tracksDirectory.appendingPathComponent(candidate).path) {
+                    sequence += 1
+                    candidate = "track-\(stamp)-\(String(format: "%04d", sequence)).csv"
+                }
+                name = candidate
+            }
             let sessionURL = tracksDirectory.appendingPathComponent(name)
             if !FileManager.default.fileExists(atPath: sessionURL.path) { try Data().write(to: sessionURL) }
+            if newTrack && (recording || recordingPaused) { stop() }
             try name.write(to: activeSessionFile, atomically: true, encoding: .utf8)
             let csv = sessionURL
             try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: csv.path)
@@ -293,6 +341,7 @@ final class GPSRecorder: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
     func stop() {
         pendingStart = false
+        pendingNewTrack = false
         manager.stopUpdatingLocation(); manager.stopUpdatingHeading()
         manager.stopMonitoringSignificantLocationChanges()
         manager.allowsBackgroundLocationUpdates = false
@@ -318,7 +367,9 @@ final class GPSRecorder: NSObject, ObservableObject, CLLocationManagerDelegate {
             case .authorizedAlways:
                 pendingStart = false
                 alwaysAuthorizationRequestAttempted = false
-                start()
+                let requestedNewTrack = pendingNewTrack
+                pendingNewTrack = false
+                start(newTrack: requestedNewTrack)
             case .authorizedWhenInUse:
                 if !alwaysAuthorizationRequestAttempted {
                     alwaysAuthorizationRequestAttempted = true
@@ -352,6 +403,13 @@ final class GPSRecorder: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
     }
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        #if DEBUG && targetEnvironment(simulator)
+        // A simulator may keep publishing a fix after simctl clears its override.
+        // In the endpoint UI test only, let a genuine previous fix age naturally.
+        if ProcessInfo.processInfo.arguments.contains("--test-start-line-fix-gap"),
+           FileManager.default.fileExists(atPath: FileManager.default.temporaryDirectory
+               .appendingPathComponent("parity-withhold-location").path) { return }
+        #endif
         for point in locations where point.horizontalAccuracy >= 0 && abs(point.timestamp.timeIntervalSinceNow) < 30 {
             location = point
             if let alert=ZoneAlerts.shared.check(point,library:library,waypoints:waypoints) { message=alert }
@@ -521,15 +579,10 @@ struct ContentView: View {
     @State private var exported: URL?
     @State private var sharing = false
     @State private var importingWaypoints = false
-    @State private var pendingWaypointImport = KmlArchive.Import()
     @State private var libraryPresented = false
-    @State private var importConfirmation = false
     @State private var updateNoticeMessage = ""
     @State private var showUpdateNotice = false
     @State private var updateNoticeCheckedVersion = ""
-    @State private var transferNotice = ""
-    @State private var showTransferNotice = false
-    @State private var importSummary = ""
     @State private var settings = false
     @State private var menuPresented = false
     @State private var modeSelectorPresented = false
@@ -902,8 +955,8 @@ struct ContentView: View {
             } else {
                 HStack(spacing: proxy.size.width * 0.12) {
                     VStack(spacing: 5) {
-                        menuTile("新規追跡", detail: "新しいカウンターで記録") { menuAction { if gps.recording { gps.stop() }; gps.start(newTrack: true) } }
-                        menuTile(gps.recording ? "カウンターを一時停止" : "カウンターを再開") { menuAction { gps.recording ? gps.stop() : gps.start() } }
+                        menuTile("新規追跡", detail: "新しいカウンターで記録") { menuAction { gps.start(newTrack: true) } }
+                        menuTile(gps.recording ? "カウンターを一時停止" : "カウンターを再開") { menuAction { gps.recording ? gps.pause() : gps.start() } }
                         menuTile("カウンターをリセット", detail: "保存した航跡は保持") { menuAction { gps.resetCounter() } }
                         menuTile("地点・グループ・エリア", detail: "入出力・円・囲み・直線") { menuAction { libraryPresented = true } }
                         menuTile("WPインポート", detail: "既存の地点を残して追加") { menuAction { importingWaypoints = true } }
@@ -1074,8 +1127,7 @@ struct ContentView: View {
                     .buttonStyle(.plain).foregroundStyle(.orange).accessibilityLabel("メニュー")
             }.font(.caption)
             StartTimerPanel(
-                currentLocation: gps.location.flatMap { Date().timeIntervalSince($0.timestamp) <= 15 && $0.horizontalAccuracy >= 0
-                    ? StartLineCoordinate(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude) : nil },
+                location: gps.location,
                 metric: metricUnits,
                 onRegisterWaypoint: { kind, coordinate in gps.upsertStartLineWaypoint(kind: kind, coordinate: coordinate) }
             )
@@ -1120,25 +1172,6 @@ struct ContentView: View {
             }.scrollIndicators(.hidden) }
         }.background(.black).foregroundStyle(.white).preferredColorScheme(.dark)
     }
-    private func reportTransfer(_ text: String) {
-        transferNotice = text; showTransferNotice = true
-    }
-    private func readWaypointImport(_ result: Result<[URL], Error>) {
-        do {
-            guard let url = try result.get().first else { return }
-            let access = url.startAccessingSecurityScopedResource()
-            defer { if access { url.stopAccessingSecurityScopedResource() } }
-            let handle = try FileHandle(forReadingFrom: url); defer { try? handle.close() }
-            let data = try handle.read(upToCount: KmlArchive.maxBytes + 1) ?? Data()
-            let archive: KmlArchive.Import
-            if String(decoding:data.prefix(40),as:UTF8.self).trimmingCharacters(in:.whitespacesAndNewlines).hasPrefix("{") { archive = .init(waypoints:try WaypointArchive.decode(data)) } else { archive = try KmlArchive.decode(data) }
-            let entries = archive.waypoints
-            let preview = try WaypointArchive.merge(existing: gps.waypoints.map(\.archiveEntry), incoming: entries)
-            pendingWaypointImport = archive
-            importSummary = "追加 \(preview.added)件・重複 \(preview.skipped)件・図形 \(archive.features.count)件\n\(archive.warnings.joined(separator:"\n"))\n既存の地点と選択中の目標は保持します。"
-            importConfirmation = true
-        } catch { gps.log("Waypoint import rejected: " + error.localizedDescription); reportTransfer("取り込みできませんでした。\n" + error.localizedDescription) }
-    }
     private var navigationDashboard: some View {
         ZStack {
             dashboard
@@ -1154,21 +1187,12 @@ struct ContentView: View {
     }
     private var transferDashboard: some View {
         navigationDashboard
-        .fileImporter(isPresented: $importingWaypoints, allowedContentTypes: [.json, .xml, .zip, .data, UTType(filenameExtension:"kmz") ?? .data, UTType(filenameExtension:"kml") ?? .xml], allowsMultipleSelection: false, onCompletion: readWaypointImport)
-        .confirmationDialog("ウェイポイントを取り込みますか？", isPresented: $importConfirmation, titleVisibility: .visible) {
-            Button("追加する") {
-                do { let counts = try gps.importWaypoints(pendingWaypointImport); reportTransfer("追加 \(counts.0)件・重複 \(counts.1)件") }
-                catch { gps.log("Waypoint import save failed: " + error.localizedDescription); reportTransfer("保存できませんでした。\n" + error.localizedDescription) }
-                pendingWaypointImport = KmlArchive.Import()
-            }
-            Button("キャンセル", role: .cancel) { pendingWaypointImport = KmlArchive.Import() }
-        } message: { Text(importSummary) }
-        .alert("ウェイポイントの入出力", isPresented: $showTransferNotice) { Button("OK", role: .cancel) {} } message: { Text(transferNotice) }
+        .modifier(MapImportPresentation(gps: gps, importingWaypoints: $importingWaypoints))
     }
     private var presentedDashboard: some View {
         transferDashboard
         .sheet(isPresented: $sharing) { if let exported { ShareView(url: exported) } }
-        .sheet(isPresented: $libraryPresented) { MapLibraryView(gps:gps,export:exportLibrary,importFile:beginLibraryImport) }
+        .sheet(isPresented: $libraryPresented) { MapLibraryView(gps: gps) }
         .sheet(isPresented: $settings) { waypointEditor }
         .sheet(isPresented: $waypointListPresented) { waypointList.onAppear { waypointFolder=mainWaypointFolder } }
         .sheet(isPresented: $trackListPresented) {
@@ -1181,12 +1205,6 @@ struct ContentView: View {
             }
         }
     }
-    private func exportLibrary(_ items:[Waypoint], _ features:[MapFeature], _ format:String) {
-        do { exported=try gps.exportWaypoints(items,features:features,format:format);libraryPresented=false
-            DispatchQueue.main.asyncAfter(deadline:.now()+0.5){sharing=true}
-        } catch { reportTransfer(error.localizedDescription) }
-    }
-    private func beginLibraryImport() { libraryPresented=false;DispatchQueue.main.asyncAfter(deadline:.now()+0.5){importingWaypoints=true} }
     private var previewDashboard: some View {
         presentedDashboard.onChange(of: scenePhase) { _, phase in gps.preview(phase == ScenePhase.active) }
         .onAppear {
@@ -1202,10 +1220,31 @@ struct ContentView: View {
             }
             #endif
             #if DEBUG
+            // Isolated simulator fixture: the archive has two points, while the
+            // import starts with only the existing point. No release code uses it.
+            let mixedExportFixture = ProcessInfo.processInfo.arguments.contains("--preview-mixed-import-export")
+            let mixedBaselineFixture = ProcessInfo.processInfo.arguments.contains("--preview-mixed-import-baseline")
+            if mixedExportFixture || mixedBaselineFixture,
+               let existing = UUID(uuidString: "00000000-0000-0000-0000-000000000101"),
+               let new = UUID(uuidString: "00000000-0000-0000-0000-000000000102") {
+                let section = "取込検証"
+                var points = gps.waypoints.filter { $0.id != existing && $0.id != new }
+                points.append(Waypoint(id: existing, name: "PARITY EXISTING", latitude: 0.017, longitude: 0.061, group: section))
+                if mixedExportFixture {
+                    points.append(Waypoint(id: new, name: "PARITY NEW", latitude: 0.018, longitude: 0.062, group: section))
+                }
+                var library = gps.library
+                if !library.groups.contains(section) { library.groups.append(section) }
+                try? gps.saveLibrary(points, library)
+            }
             if ProcessInfo.processInfo.arguments.contains("--preview-library-overlays") {
                 var items=gps.waypoints
-                if items.count<3 { items.append(Waypoint(name:"TEST C",latitude:35.316,longitude:139.468)) }
+                if items.count<3 { items.append(Waypoint(name:"TEST C",latitude:0.016,longitude:0.068)) }
                 if items.count>=3 {
+                    if ProcessInfo.processInfo.arguments.contains("--preview-group-export"),
+                       let first = items.firstIndex(where: { $0.name == "TEST A" }) {
+                        items[first].group = "デモ海域"
+                    }
                     var circle=MapFeature(name:"半径200m",kind:"circle");circle.waypointIDs=[items[0].id];circle.group="デモ海域"
                     var area=MapFeature(name:"囲みエリア",kind:"area");area.waypointIDs=Array(items.prefix(3)).map(\.id);area.color="#CC44AA";area.group="デモ海域"
                     var line=MapFeature(name:"地点間の直線",kind:"line");line.waypointIDs=Array(items.prefix(2)).map(\.id);line.color="#FFFF00";line.group="デモ海域"
@@ -1213,15 +1252,22 @@ struct ContentView: View {
                 }
             }
             if ProcessInfo.processInfo.arguments.contains("--preview-library") || ProcessInfo.processInfo.arguments.contains("--preview-circle-editor") { libraryPresented=true }
-            if ProcessInfo.processInfo.arguments.contains("--preview-map-operations") { mapOperationsCoordinate = .init(latitude: 35.318, longitude: 139.467); mapOperationsPresented = true }
+            if ProcessInfo.processInfo.arguments.contains("--preview-map-operations") { mapOperationsCoordinate = .init(latitude: 0.018, longitude: 0.067); mapOperationsPresented = true }
             if ProcessInfo.processInfo.arguments.contains("--preview-navigation-options") { navigationOptionsPresented = true }
             if ProcessInfo.processInfo.arguments.contains("--preview-focus") { mode=2 }
             if ProcessInfo.processInfo.arguments.contains("--preview-settings") { settings=true }
             if ProcessInfo.processInfo.arguments.contains("--preview-menu") { menuPresented = true }
+            if ProcessInfo.processInfo.arguments.contains("--preview-mode-picker") {
+                modeSelectorPresented = true
+                menuPresented = true
+            }
+            if ProcessInfo.processInfo.arguments.contains("--preview-wind-mark-log") || ProcessInfo.processInfo.arguments.contains("--preview-wind-tab") { mode = 5 }
+            if ProcessInfo.processInfo.arguments.contains("--preview-waypoint-list") { waypointListPresented = true }
+            if ProcessInfo.processInfo.arguments.contains("--preview-track-list") { trackListPresented = true }
             if ProcessInfo.processInfo.arguments.contains("--preview-waypoint") {
                 gps.library.groups=Array(Set(gps.library.groups+["港一覧","デモ海域"])).sorted()
                 savedMainWaypointFolder="港一覧"
-                editorDraft = Waypoint(name: "新規ウェイポイント", latitude: 35 + 19.528/60, longitude: 139 + 27.130/60, colorName: "#12ABCD", markSymbol: "marine.harbor", group:"港一覧")
+                editorDraft = Waypoint(name: "新規ウェイポイント", latitude: 0.019528, longitude: 0.027130, colorName: "#12ABCD", markSymbol: "marine.harbor", group:"港一覧")
             }
             #endif
             selected = savedTarget == "__none__" ? nil : (gps.waypoints.first { $0.id.uuidString == savedTarget }?.id ?? gps.waypoints.first?.id)
