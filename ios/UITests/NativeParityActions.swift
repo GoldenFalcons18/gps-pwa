@@ -650,17 +650,35 @@ final class NativeParityActions: XCTestCase {
             return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
         }
         func pickerReady() -> Bool { browse.isHittable || file.isHittable }
-        // The button can exist while the library's entrance animation is still
-        // covering it. Require an actual hit target, not just a hierarchy entry.
-        guard waitFor(20, { library.isHittable }) else {
-            XCTFail("Library import is not hittable: \(app.debugDescription)")
+        func tapLibraryImport() -> Bool {
+            guard library.exists, library.isEnabled && !app.alerts.firstMatch.exists else { return false }
+            if library.isHittable {
+                library.tap()
+                return true
+            }
+            // XCTest can misclassify the SwiftUI Form button during modal
+            // presentation. Touch its real on-screen position only after
+            // confirming the foreground library and the entire row's bounds.
+            let navigation = app.navigationBars["地点・グループ・エリア"].firstMatch
+            let appFrame = app.frame
+            let row = library.frame
+            guard navigation.exists, !row.isEmpty, appFrame.contains(row),
+                  row.minY >= navigation.frame.maxY, !pickerReady() else { return false }
+            print("Library import XCTest hit test was unavailable; touching the visible row at \(row).")
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: row.midX - appFrame.minX, dy: row.midY - appFrame.minY)).tap()
+            return true
+        }
+        guard library.waitForExistence(timeout: 20) else {
+            XCTFail("Library import was not visible: \(app.debugDescription)")
             return
         }
-        library.tap()
-        if !waitFor(10, pickerReady), library.isHittable, !pickerReady() {
-            // Retry once only if the library is still the foreground sheet.
-            // Do not dismiss or replace a real picker that is already open.
-            library.tap()
+        if !pickerReady() {
+            _ = tapLibraryImport()
+            if !waitFor(12, pickerReady) {
+                // Retry only while the real picker is still not actionable.
+                _ = tapLibraryImport()
+            }
         }
         guard waitFor(30, pickerReady) else {
             XCTFail("Native file picker did not open: \(app.debugDescription)")
