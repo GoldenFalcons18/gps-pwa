@@ -458,22 +458,45 @@ final class NativeParityActions: XCTestCase {
         // row, then send a physical long press in two distinct map positions.
         let left = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: width * 0.27, dy: mapButtonRow - app.frame.minY))
         let middle = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: width * 0.58, dy: mapButtonRow - app.frame.minY))
-        var observed: [String] = []
-        for point in [left, middle] {
+        func readPressedCoordinate(_ point: XCUICoordinate, name: String) -> String {
             XCTAssertFalse(action.exists)
             point.press(forDuration: 1.2)
             XCTAssertTrue(action.waitForExistence(timeout: 15), app.debugDescription)
             XCTAssertTrue(coordinateLabel.waitForExistence(timeout: 8), app.debugDescription)
-            observed.append(coordinateLabel.label)
+            let label = coordinateLabel.label
             let screenshot = XCTAttachment(screenshot: app.screenshot())
-            screenshot.name = "OpenFreeMap real long press \(observed.count)"
+            screenshot.name = name
             screenshot.lifetime = .keepAlways
             add(screenshot)
             XCTAssertTrue(copy.isHittable)
             copy.tap()
             XCTAssertTrue(action.waitForNonExistence(timeout: 8))
+            return label
         }
-        XCTAssertNotEqual(observed[0], observed[1], "Separate map presses must report different coordinates.")
+        let before = readPressedCoordinate(left, name: "OpenFreeMap before drag")
+        let secondPosition = readPressedCoordinate(middle, name: "OpenFreeMap second point")
+        XCTAssertNotEqual(before, secondPosition, "Separate map presses must report different coordinates.")
+
+        // A real swipe, not the preview hook, must move the coordinate under
+        // the same screen position by more than sub-meter GPS fixture jitter.
+        left.press(forDuration: 0.08, thenDragTo: middle)
+        let after = readPressedCoordinate(left, name: "OpenFreeMap after drag")
+        func degrees(_ label: String) -> [Double] {
+            label.components(separatedBy: ", ").compactMap { axis in
+                let pieces = axis.split(whereSeparator: { $0 == "°" || $0 == "′" })
+                guard pieces.count == 3, let d = Double(pieces[0]), let m = Double(pieces[1]) else { return nil }
+                let sign: Double = pieces[2] == "S" || pieces[2] == "W" ? -1 : 1
+                return sign * (d + m / 60)
+            }
+        }
+        let prior = degrees(before), current = degrees(after)
+        guard prior.count == 2, current.count == 2 else {
+            XCTFail("Could not parse map readings before/after drag: \(before), \(after)")
+            return
+        }
+        XCTAssertGreaterThan(hypot(prior[0] - current[0], prior[1] - current[1]), 0.00004,
+                             "The same screen point did not move far enough after the drag: \(before), \(after)")
+        print("Live OpenFreeMap drag shifted the pressed coordinate: \(before) -> \(after)")
     }
 
     func testMapExportGroupShowsShareSheet() {
