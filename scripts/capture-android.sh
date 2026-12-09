@@ -274,15 +274,17 @@ PYTOUCHGPS
 )
 adb shell am start -W -n "$APP/.MainActivity" --ez clearTarget true
 adb emu geo fix "$TOUCH_LON" "$TOUCH_LAT"
-WP_TOUCH=""
+locate_test_pin() {
+local WP_TOUCH="" attempt
+local log_path="$1"
 for attempt in {1..12}; do
-  adb logcat -d -s SailingUiBounds > screenshots/touch-bounds.log
-  WP_TOUCH=$(python3 - <<'PYTOUCH'
-import pathlib,re,json,xml.etree.ElementTree as E
+  adb logcat -d -s SailingUiBounds > "$log_path"
+  WP_TOUCH=$(python3 - "$log_path" <<'PYTOUCH'
+import pathlib,re,json,sys,xml.etree.ElementTree as E
 root=E.parse('screenshots/appearance-waypoints.xml').getroot()
 points=json.loads(next(n.text for n in root if n.get('name')=='items'))
 wp=next(p for p in points if p['name']=='MAP_TEST')
-log=pathlib.Path('screenshots/touch-bounds.log').read_text()
+log=pathlib.Path(sys.argv[1]).read_text()
 maps=re.findall(r'MAP_CONTAINER bounds=(-?\d+),(-?\d+),(-?\d+),(-?\d+)',log)
 rows=re.findall(r'WP_TOUCH id='+re.escape(wp['id'])+r' x=(-?\d+) y=(-?\d+)',log)
 if maps and rows:
@@ -297,8 +299,11 @@ done
 if [[ -z "$WP_TOUCH" ]]; then
   adb exec-out screencap -p > screenshots/Android-waypoint-touch-failure.png
   echo 'Waypoint screen bounds missing in Navigator' >&2
-  exit 1
+  return 1
 fi
+printf '%s\n' "$WP_TOUCH"
+}
+WP_TOUCH=$(locate_test_pin screenshots/touch-bounds.log)
 read -r WP_X WP_Y <<< "$WP_TOUCH"
 adb shell input tap "$WP_X" "$WP_Y"
 sleep 1
@@ -328,6 +333,42 @@ adb shell input keyevent KEYCODE_BACK
 adb shell run-as "$APP" cat shared_prefs/waypoints.xml > screenshots/waypoint-long-press-after-cancel.xml
 cmp screenshots/tap-waypoints.xml screenshots/waypoint-long-press-after-cancel.xml
 printf '%s\n' 'PASS: real OpenFreeMap long press opened the pin editor; Back preserved the waypoint library and selected target.' > screenshots/android-live-map-gesture.txt
+# With the same saved pin hidden, resolve its fresh projected position on
+# restart. The real long press there must open generic map actions, not edit.
+adb shell am force-stop "$APP"
+adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/gps-map-visible-display.xml
+python3 - <<'PYHIDE' | adb shell run-as "$APP" sh -c "'cat > shared_prefs/display.xml && rm -f shared_prefs/display.xml.bak'"
+import sys,xml.etree.ElementTree as ET
+root=ET.parse('/tmp/gps-map-visible-display.xml').getroot()
+for node in list(root):
+    if node.get('name')=='showWaypoints': root.remove(node)
+ET.SubElement(root,'boolean',name='showWaypoints',value='false')
+sys.stdout.buffer.write(ET.tostring(root,encoding='utf-8'))
+PYHIDE
+adb logcat -c
+adb shell am start -W -n "$APP/.MainActivity"
+adb emu geo fix "$TOUCH_LON" "$TOUCH_LAT"
+WP_TOUCH=$(locate_test_pin screenshots/hidden-waypoint-touch-bounds.log)
+read -r WP_X WP_Y <<< "$WP_TOUCH"
+adb logcat -c
+adb shell input swipe "$WP_X" "$WP_Y" "$WP_X" "$WP_Y" 1000
+for _ in {1..10}; do
+  adb logcat -d -s SailingUiBounds > screenshots/hidden-waypoint-long-press.log
+  grep -Fq 'MAPOPS create=' screenshots/hidden-waypoint-long-press.log && break
+  sleep 1
+done
+adb exec-out screencap -p > screenshots/Android-long-press-hidden-pin.png
+grep -Fq 'MAPOPS create=' screenshots/hidden-waypoint-long-press.log
+if grep -Fq 'EDIT input=' screenshots/hidden-waypoint-long-press.log; then
+  echo 'A hidden pin opened its editor instead of generic map actions.' >&2
+  exit 1
+fi
+adb shell input keyevent KEYCODE_BACK
+adb shell run-as "$APP" cat shared_prefs/waypoints.xml > screenshots/hidden-waypoint-after-cancel.xml
+cmp screenshots/tap-waypoints.xml screenshots/hidden-waypoint-after-cancel.xml
+printf '%s\n' 'PASS: long-pressing the projected hidden pin offered generic map actions and did not edit or change the pin.' >> screenshots/android-live-map-gesture.txt
+adb shell am force-stop "$APP"
+adb shell run-as "$APP" sh -c "'cat > shared_prefs/display.xml && rm -f shared_prefs/display.xml.bak'" < /tmp/gps-map-visible-display.xml
 # Save through the production edit dialog listener with deterministic debug input; avoids keyboard-dependent emulator taps.
 adb shell am force-stop "$APP"
 adb logcat -c
