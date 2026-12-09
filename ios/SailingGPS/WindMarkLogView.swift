@@ -165,7 +165,7 @@ struct WindMarkLogView: View {
         case .mark:
             return markRows.map { "\($0.mark_tag)  \($0.date) \($0.time)" }
         case .wind:
-            return windRows.map { "\($0.time)  \($0.wind_from_deg)° / \($0.wind_speed_kn) kn" }
+            return windRows.map { "\(localTime(from: $0.time))  \($0.wind_from_deg)° / \($0.wind_speed_kn) kn" }
         }
     }
 
@@ -231,9 +231,9 @@ struct WindMarkLogView: View {
             }
         } else { markRows = [] }
 
+        // Keep the stored timestamp intact when another row is added or removed.
+        // Legacy ISO timestamps are converted to local time only when rendered.
         windRows = load("wind-log.json", as: [WindObservation].self, empty: [WindObservation]())
-            .map { WindObservation(time: localTime(from: $0.time), latitude: $0.latitude, longitude: $0.longitude,
-                                   wind_from_deg: $0.wind_from_deg, wind_speed_kn: $0.wind_speed_kn) }
     }
 
     private var freshLocation: CLLocation? {
@@ -275,7 +275,7 @@ struct WindMarkLogView: View {
 
     private func exportWind() throws -> URL {
         let body = (["time,latitude,longitude,wind_from_deg,wind_speed_kn"] + windRows.map {
-            "\($0.time),\(number($0.latitude)),\(number($0.longitude)),\(number($0.wind_from_deg)),\(number($0.wind_speed_kn))"
+            "\(localTime(from: $0.time)),\(number($0.latitude)),\(number($0.longitude)),\(number($0.wind_from_deg)),\(number($0.wind_speed_kn))"
         }).joined(separator: "\n") + "\n"
         return try export(body, filename: "wind-log.csv")
     }

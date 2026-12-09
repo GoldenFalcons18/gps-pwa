@@ -648,8 +648,9 @@ final class NativeParityActions: XCTestCase {
         XCTAssertTrue(dialog.waitForExistence(timeout: 10))
         dialog.buttons["削除"].tap()
         let remaining = app.buttons["\(kind)-delete-0"].firstMatch
-        let oldSecond = app.buttons["\(kind)-delete-1"].firstMatch
-        XCTAssertTrue(oldSecond.waitForNonExistence(timeout: 10))
+        let formerLastIndex = kind == "wind" ? 2 : 1
+        let formerLast = app.buttons["\(kind)-delete-\(formerLastIndex)"].firstMatch
+        XCTAssertTrue(formerLast.waitForNonExistence(timeout: 10))
         XCTAssertTrue(remaining.exists)
         XCTAssertFalse(remaining.label.contains(kind == "mark" ? "DELETE-MARK" : "270.0"))
         bar.buttons["完了"].tap()
@@ -688,6 +689,15 @@ final class NativeParityActions: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [windEnabled], timeout: 12), .completed)
         saveWind.tap()
         deleteSeededWindMark(app, kind: "wind", title: "風の記録一覧")
+        app.terminate()
+        app.launch()
+        tap(app, "wind-history")
+        let windHistory = app.navigationBars["風の記録一覧"].firstMatch
+        XCTAssertTrue(windHistory.waitForExistence(timeout: 12))
+        XCTAssertTrue(app.buttons["wind-delete-0"].firstMatch.label.contains("215.0"))
+        XCTAssertTrue(app.buttons["wind-delete-1"].firstMatch.label.contains("8.5"))
+        XCTAssertFalse(app.buttons["wind-delete-2"].firstMatch.exists)
+        windHistory.buttons["完了"].tap()
         tap(app, "share-wind")
     }
 }
