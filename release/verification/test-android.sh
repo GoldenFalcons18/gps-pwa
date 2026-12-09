@@ -41,10 +41,14 @@ if kind=="tap":
     print((x+X)//2,(y+Y)//2)
 PY
   ); then
-   if [[ -n "$xy" ]]; then adb shell input tap $xy; fi
+   if [[ -n "$xy" ]]; then
+    printf 'Tapping %s at %s\n' "$label" "$xy"
+    adb shell input tap $xy
+   fi
    return
   fi
   if [[ "$label" == 全削除 || "$label" == 日付を選択 ]]; then adb shell input swipe 540 1710 540 1120 280; fi
+  if [[ "$label" == 記録済み:* ]]; then adb shell input swipe 540 1120 540 1710 280; fi
  done
  adb exec-out screencap -p > evidence/android-record-failed.png
  return 1
@@ -63,7 +67,12 @@ logsum > /tmp/cancel-day
 cmp /tmp/before-day /tmp/cancel-day
 ui 選んだ日を削除
 ui '選んだ日の記録を削除しますか？' present
+# Wait for the UI and both on-disk writes before force-stopping the app.
 ui 削除
+ui '記録済み: 1件' present
+for kind in mark wind; do
+ adb exec-out run-as "$APP" cat "files/wind-mark-logs/$kind-log.json" > "evidence/android-day-before-relaunch-$kind.json"
+done
 adb shell am force-stop "$APP"
 open_mode
 ui '記録済み: 1件' present
@@ -76,6 +85,9 @@ from pathlib import Path
 read=lambda name: json.loads(Path(f"evidence/android-day-{name}.json").read_text())
 assert [(x["date"],x["markTag"]) for x in read("mark")]==[("2026-01-02","Keep")]
 assert [x["time"] for x in read("wind")]==["2026-01-02T12:00:00Z","18:00:00"]
+for kind in ("mark","wind"):
+    live=Path(f"evidence/android-day-before-relaunch-{kind}.json").read_bytes()
+    assert live==Path(f"evidence/android-day-{kind}.json").read_bytes()
 PY
 logsum > /tmp/before-all
 ui 全削除
@@ -86,6 +98,7 @@ cmp /tmp/before-all /tmp/cancel-all
 ui 全削除
 ui '風・マークの記録を全削除しますか？' present
 ui 全削除
+ui '記録済み: 0件' present
 adb shell am force-stop "$APP"
 open_mode
 ui '記録済み: 0件' present

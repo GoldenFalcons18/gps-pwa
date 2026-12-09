@@ -69,6 +69,9 @@ final class RecordModeVerification: XCTestCase {
         XCTAssertTrue(empty.waitForExistence(timeout: 12))
         hit(app, "風")
         XCTAssertTrue(empty.waitForExistence(timeout: 12))
-        XCTAssertFalse(app.buttons["clear-wind-mark"].firstMatch.isEnabled)
+        let disabledClear = app.buttons["clear-wind-mark"].firstMatch
+        for _ in 0..<3 where !disabledClear.exists { app.swipeUp() }
+        XCTAssertTrue(disabledClear.waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertFalse(disabledClear.isEnabled)
     }
 }

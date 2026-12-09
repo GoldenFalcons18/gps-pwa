@@ -24,11 +24,20 @@ p.write_text(s+'''
 PY
 xcodegen generate
 DEVICE=$(xcrun simctl list devices available --json | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(v["udid"] for k in sorted(d,reverse=True) if "iOS-" in k for v in d[k] if v["name"].startswith("iPhone")))')
-xcrun simctl boot "$DEVICE" || xcrun simctl list devices booted | grep -F "$DEVICE"
-xcrun simctl bootstatus "$DEVICE" -b
 APP=com.goldenfalcons.sailinggps
 xcodebuild -project SailingGPS.xcodeproj -scheme SailingGPS -destination "id=$DEVICE" -configuration Debug -derivedDataPath record-build CODE_SIGNING_ALLOWED=NO build-for-testing > ../evidence/ios-build.log 2>&1
-xcrun simctl install "$DEVICE" record-build/Build/Products/Debug-iphonesimulator/SailingGPS.app
+install_app() {
+  if ! xcrun simctl list devices booted | grep -Fq "$DEVICE"; then xcrun simctl boot "$DEVICE" || return; fi
+  xcrun simctl bootstatus "$DEVICE" -b || return
+  xcrun simctl install "$DEVICE" record-build/Build/Products/Debug-iphonesimulator/SailingGPS.app
+}
+if ! install_app > ../evidence/ios-install.log 2>&1; then
+  if ! grep -Fq 'Unable to lookup in current state: Shutdown' ../evidence/ios-install.log; then
+    cat ../evidence/ios-install.log
+    exit 1
+  fi
+  install_app >> ../evidence/ios-install.log 2>&1
+fi
 xcrun simctl privacy "$DEVICE" grant location-always "$APP"
 DATA=$(xcrun simctl get_app_container "$DEVICE" "$APP" data)
 export DATA
