@@ -14,12 +14,41 @@ mkdir -p parity-action-evidence
 case "$DATA" in */CoreSimulator/Devices/*/data/Containers/Data/Application/*) ;; *) exit 1 ;; esac
 rm -f "$DATA"/tmp/SailingGPS-waypoints-*.json
 rm -rf "$DATA/Documents/tracks" "$DATA/Documents/active-track.txt" "$DATA/Documents/wind-mark-logs" "$DATA/tmp/shared-csv"
-# Feed recent positions to CoreLocation across all tests, including after relaunch.
+# Feed real simulated Core Location fixes; pause once the endpoint test has
+# actually saved both initial points, then recover at a different coordinate.
 (
+  fix=0
   while :; do
-    xcrun simctl location "$DEVICE" set "0.020000,0.069000"
-    sleep 5
-    xcrun simctl location "$DEVICE" set "0.020005,0.069000"
+    case $fix in
+      0) xcrun simctl location "$DEVICE" set "0.020000,0.069000"; fix=1 ;;
+      1) xcrun simctl location "$DEVICE" set "0.020005,0.069000"; fix=0 ;;
+    esac
+    if python3 - <<'PYFIX'
+import json, os
+from pathlib import Path
+container = Path(os.environ["DATA"])
+try:
+    rows = json.loads((container/"Documents/map-library-v2.json").read_text())["waypoints"]
+except (OSError, KeyError, ValueError):
+    raise SystemExit(1)
+endpoints = {w["markSymbol"]:w["id"] for w in rows
+             if w.get("note") == "スタートライン基準点"
+             and w.get("markSymbol") in ("marine.buoy", "sailboat.fill")
+             and abs(w["latitude"]-.020)<.0001 and abs(w["longitude"]-.069)<.0001}
+if set(endpoints) != {"marine.buoy", "sailboat.fill"}:
+    raise SystemExit(1)
+Path("parity-action-evidence/timer-initial-endpoint-ids.json").write_text(json.dumps(endpoints))
+PYFIX
+    then
+      xcrun simctl location "$DEVICE" clear
+      sleep 28
+      while :; do
+        xcrun simctl location "$DEVICE" set "0.020500,0.069000"
+        sleep 5
+        xcrun simctl location "$DEVICE" set "0.020505,0.069000"
+        sleep 5
+      done
+    fi
     sleep 5
   done
 ) &
@@ -91,14 +120,17 @@ assert {"TEST A","TEST B","TEST C"}.issubset(w["name"] for w in saved["waypoints
 (out/"map-group.txt").write_text("PASS iPhone UI: group deletion keeps the library screen, waypoints and all three shapes; shapes were moved to the main folder.\n")
 import plistlib
 prefs=plistlib.loads((container/"Library/Preferences/com.goldenfalcons.sailinggps.plist").read_bytes())
+initial_ids=json.loads((out/"timer-initial-endpoint-ids.json").read_text())
+assert len(set(initial_ids.values()))==2,initial_ids
 for key,name,mark in [("outer","アウターマーク","marine.buoy"),("signal","シグナルボート","sailboat.fill")]:
     rows=[w for w in saved["waypoints"] if w["name"]==name]
     assert len(rows)==1,rows
     w=rows[0]
     assert w["id"].upper()==prefs["startLine."+key+".waypointID"].upper(), w
-    assert abs(w["latitude"]-.020)<.0001 and abs(w["longitude"]-.069)<.0001,w
+    assert w["id"].upper()==initial_ids[mark].upper(),w
+    assert abs(w["latitude"]-.0205)<.00002 and abs(w["longitude"]-.069)<.00002,w
     assert w["markSymbol"]==mark,w
-(out/"timer-endpoints.txt").write_text("PASS iPhone UI: each live simulator endpoint was registered twice and restored after relaunch, with one persisted waypoint per endpoint.\n")
+(out/"timer-endpoints.txt").write_text("PASS iPhone UI: both endpoint actions became unavailable during GPS loss; a new fix updated both original waypoint IDs, with the new coordinates restored after relaunch.\n")
 (out/"recording.txt").write_text("PASS iPhone UI: first track has two start segments; next recording is a different track. No active marker after stop.\n")
 def rows(kind,header):
     path=container/"tmp/shared-csv"/f"{kind}-log.csv"

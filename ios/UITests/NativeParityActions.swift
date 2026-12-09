@@ -203,23 +203,53 @@ final class NativeParityActions: XCTestCase {
         app.launchArguments = ["-displayMode", "3"]
         app.launch()
         let names = ["アウターマーク", "シグナルボート"]
-        for _ in 0..<2 {
-            for name in names {
-                let button = app.buttons["現在地を\(name)に登録"].firstMatch
-                XCTAssertTrue(button.waitForExistence(timeout: 15))
-                let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: button)
-                XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed, "No fresh simulator fix for \(name)")
-                button.tap()
-                let coordinate = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "\(name)：0.02")).firstMatch
-                XCTAssertTrue(coordinate.waitForExistence(timeout: 12))
-            }
+        let buttons = names.map { app.buttons["現在地を\($0)に登録"].firstMatch }
+
+        func waitForButtons(enabled: Bool, timeout: TimeInterval) -> Bool {
+            let check = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                buttons.allSatisfy { $0.exists && $0.isEnabled == enabled }
+            }, object: nil)
+            return XCTWaiter.wait(for: [check], timeout: timeout) == .completed
+        }
+        func readCoordinate(_ name: String, prefix: String) -> XCUIElement {
+            app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "\(name)：\(prefix)")).firstMatch
+        }
+
+        guard waitForButtons(enabled: true, timeout: 20) else {
+            return XCTFail("No initial fresh simulator fix: \(app.debugDescription)")
+        }
+        for (name, button) in zip(names, buttons) {
+            button.tap()
+            XCTAssertTrue(readCoordinate(name, prefix: "0.0200").waitForExistence(timeout: 12))
+        }
+        // The host now stops publishing fixes, then resumes at a different position.
+        guard waitForButtons(enabled: false, timeout: 27) else {
+            return XCTFail("The timer did not disable both endpoints without a fresh GPS fix: \(app.debugDescription)")
+        }
+        for name in names {
+            XCTAssertTrue(readCoordinate(name, prefix: "0.0200").exists, "GPS outage replaced \(name)")
+        }
+        let outage = XCTAttachment(screenshot: app.screenshot())
+        outage.name = "iPhone timer endpoints during GPS outage"
+        outage.lifetime = .keepAlways
+        add(outage)
+
+        guard waitForButtons(enabled: true, timeout: 26) else {
+            return XCTFail("Endpoint buttons did not recover with a new GPS fix: \(app.debugDescription)")
+        }
+        for (name, button) in zip(names, buttons) {
+            button.tap()
+            XCTAssertTrue(readCoordinate(name, prefix: "0.0205").waitForExistence(timeout: 12))
         }
         app.terminate()
         app.launch()
         for name in names {
-            let coordinate = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "\(name)：0.02")).firstMatch
-            XCTAssertTrue(coordinate.waitForExistence(timeout: 15))
+            XCTAssertTrue(readCoordinate(name, prefix: "0.0205").waitForExistence(timeout: 15))
         }
+        let recovered = XCTAttachment(screenshot: app.screenshot())
+        recovered.name = "iPhone timer updated endpoints after relaunch"
+        recovered.lifetime = .keepAlways
+        add(recovered)
     }
 
     func testStartTimerControls() {
