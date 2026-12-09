@@ -1,5 +1,6 @@
 package com.goldenfalcons.sailinggps
 
+import java.util.Locale
 import kotlin.math.*
 
 object NavigationUtils {
@@ -76,7 +77,11 @@ object NavigationUtils {
         return value
     }
 
+    // Match the iPhone OpenFreeMap long-press radius in map meters, not screen pixels.
+    fun isWaypointPressHit(distanceMeters: Double): Boolean = distanceMeters >= 0.0 && distanceMeters < 55.0
+
     fun formatDm(value: Double, isLat: Boolean): String {
+        if (!value.isFinite()) return "—"
         val absValue = abs(value)
         var degrees = floor(absValue).toInt()
         var minutes = (absValue - degrees) * 60.0
@@ -89,6 +94,6 @@ object NavigationUtils {
         } else {
             if (value >= 0) "E" else "W"
         }
-        return "%d°%.4f′%s".format(degrees, minutes, dir)
+        return String.format(Locale.US, "%d°%.4f′%s", degrees, minutes, dir)
     }
 }

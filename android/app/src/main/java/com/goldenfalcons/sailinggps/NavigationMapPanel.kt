@@ -44,7 +44,6 @@ import org.maplibre.geojson.Polygon
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.floor
-import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /** OpenFreeMap rendering with the same navigation overlays and GPS samples as the recorder. */
@@ -121,13 +120,15 @@ class NavigationMapPanel(
             }
             readyMap.addOnMapLongClickListener { location ->
                 setFollowing(false)
-                val clicked = readyMap.projection.toScreenLocation(location)
-                val hit = waypoints.asSequence()
+                val hit = if (showWaypoints) waypoints.asSequence()
                     .filter { (it.group ?: "") !in hiddenGroups }
-                    .map { wp -> wp to readyMap.projection.toScreenLocation(LatLng(wp.lat, wp.lon)) }
-                    .minByOrNull { (_, p) -> hypot((p.x - clicked.x).toDouble(), (p.y - clicked.y).toDouble()) }
-                    ?.takeIf { (_, p) -> hypot((p.x - clicked.x).toDouble(), (p.y - clicked.y).toDouble()) <= 48.0 * context.resources.displayMetrics.density }
+                    .mapNotNull { wp ->
+                        val meters = NavigationUtils.distanceMeters(location.latitude, location.longitude, wp.lat, wp.lon)
+                        if (NavigationUtils.isWaypointPressHit(meters)) wp to meters else null
+                    }
+                    .minByOrNull { (_, meters) -> meters }
                     ?.first
+                else null
                 if (hit != null) editWaypoint(hit) else createWaypoint(location.latitude, location.longitude)
                 true
             }
