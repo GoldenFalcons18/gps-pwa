@@ -33,8 +33,16 @@ jobs:
         working-directory: ios
 
       - name: Capture Watch navigation and speed previews
+        id: watch-capture
+        timeout-minutes: 18
+        continue-on-error: true
         working-directory: ios
         run: |
+          set -euo pipefail
+          script=$(mktemp)
+          log=$(mktemp)
+          trap 'rm -f "$script" "$log"' EXIT
+          cat > "$script" <<'WATCH_SCRIPT'
           set -euo pipefail
           DEVICE=$(xcrun simctl list devices available --json | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["udid"] for k,v in d["devices"].items() if "watchOS" in k for x in v if "Apple Watch" in x["name"]))')
           xcrun simctl boot "$DEVICE" || true
@@ -61,10 +69,27 @@ jobs:
           sleep 2
           xcrun simctl io "$DEVICE" screenshot screenshots/Watch-speed-compass.png
           xcrun simctl shutdown "$DEVICE"
+          WATCH_SCRIPT
+          if bash "$script" 2>&1 | tee "$log"; then
+            exit 0
+          else
+            result=${PIPESTATUS[0]}
+          fi
+          if { [[ "$result" == 149 ]] && grep -q 'SimError, code=405' "$log"; } ||
+             { [[ "$result" == 204 ]] && grep -q 'NSMachErrorDomain, code=-308' "$log"; }; then
+            echo "::warning::Watch simulator stopped; retrying once."
+            rm -f screenshots/Watch-*.png
+            sleep 8
+            bash "$script"
+          else
+            exit "$result"
+          fi
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: Watch-dashboard-screenshots
           path: ios/screenshots/Watch-*.png
+          if-no-files-found: ignore
       - name: Capture simulator dashboard screenshots
         timeout-minutes: 25
         run: |
@@ -104,3 +129,8 @@ jobs:
           name: iPhone-native-interaction-evidence
           path: ios/parity-action-evidence/
           if-no-files-found: ignore
+      - name: Report unsuccessful Watch capture after iPhone checks
+        if: ${{ always() && steps.watch-capture.outcome == 'failure' }}
+        run: |
+          echo "::error::Watch simulator capture failed; inspect its separate step and the iPhone checks."
+          exit 1

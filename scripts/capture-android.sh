@@ -116,14 +116,45 @@ PYMAPOPS
 adb shell input tap "$CREATE_X" "$CREATE_Y"
 sleep 1
 adb exec-out screencap -p > screenshots/Android-map-create-dialog.png
-# Read actual dialog bounds rather than assuming an inset/keyboard configuration.
-adb logcat -d -s SailingUiBounds > screenshots/dialog-bounds.log
+# Read actual editor control bounds; layout reporting can lag the first frame.
+ready_waypoint_editor() {
+  awk -F"[=, ]+" '/DIALOG input=/ && $(NF-8)<$(NF-6) && $(NF-7)<$(NF-5) && $(NF-3)<$(NF-1) && $(NF-2)<$NF { found=1 } END { exit !found }' screenshots/dialog-bounds.log
+}
+for _ in {1..8}; do
+  adb logcat -d -s SailingUiBounds > screenshots/dialog-bounds.log
+  ready_waypoint_editor && break
+  sleep 1
+done
+if ! ready_waypoint_editor; then
+  # A live accessibility snapshot can still locate this editor if its debug
+  # log callback was missed. Do not use fixed screen coordinates.
+  timeout 12s adb shell uiautomator dump /sdcard/gps-parity-editor.xml || true
+  adb exec-out cat /sdcard/gps-parity-editor.xml > screenshots/map-create-editor.xml || true
+  adb shell rm -f /sdcard/gps-parity-editor.xml || true
+fi
 read -r INPUT_X INPUT_Y SAVE_X SAVE_Y < <(python3 - <<'PYBOUNDS'
-import pathlib,re
+import pathlib,re,xml.etree.ElementTree as ET
 records=re.findall(r'DIALOG input=(\d+),(\d+),(\d+),(\d+) save=(\d+),(\d+),(\d+),(\d+)',pathlib.Path('screenshots/dialog-bounds.log').read_text())
-assert records,'Map long press did not open the waypoint dialog'
-x1,y1,x2,y2,a,b,c,d=map(int,records[-1])
-print((x1+x2)//2,(y1+y2)//2,(a+c)//2,(b+d)//2)
+def valid(box):
+    a,b,c,d=box
+    return c>a and d>b
+boxes=[tuple(map(int,record)) for record in records]
+boxes=[(row[:4],row[4:]) for row in boxes if valid(row[:4]) and valid(row[4:])]
+if boxes:
+    field,save=boxes[-1]
+else:
+    snapshot=pathlib.Path('screenshots/map-create-editor.xml')
+    assert snapshot.is_file() and snapshot.stat().st_size, 'Waypoint editor did not report bounds'
+    nodes=ET.parse(snapshot).getroot().iter('node')
+    nodes=list(nodes)
+    fields=[n for n in nodes if n.get('class')=='android.widget.EditText' and n.get('content-desc')=='名前']
+    saves=[n for n in nodes if n.get('text')=='完了' and n.get('clickable')=='true']
+    assert len(fields)==1 and len(saves)==1, 'Waypoint editor name and done controls not found'
+    field,save=[tuple(map(int,re.findall(r'\d+',n.get('bounds','')))) for n in (fields[0],saves[0])]
+    assert valid(field) and valid(save), 'Waypoint editor has invalid bounds'
+a,b,c,d=field
+e,f,g,h=save
+print((a+c)//2,(b+d)//2,(e+g)//2,(f+h)//2)
 PYBOUNDS
 )
 adb shell input tap "$INPUT_X" "$INPUT_Y"
