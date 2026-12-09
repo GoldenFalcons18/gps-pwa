@@ -1324,6 +1324,10 @@ struct ContentView: View {
     }
 
     private func checkForAppUpdate() {
+        #if DEBUG && targetEnvironment(simulator)
+        // Native parity tests run against a fixed app build, not the public release feed.
+        if ProcessInfo.processInfo.environment["SAILING_PARITY_ISOLATE_RELEASE_FEED"] == "1" { return }
+        #endif
         guard updateNoticeCheckedVersion.isEmpty else { return }
         guard let url = URL(string: "https://api.github.com/repos/GoldenFalcons18/gps-pwa/releases?per_page=100") else { return }
         URLSession.shared.dataTask(with: url) { data, _, _ in

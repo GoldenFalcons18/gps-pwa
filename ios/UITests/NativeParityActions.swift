@@ -5,6 +5,12 @@ final class NativeParityActions: XCTestCase {
         continueAfterFailure = false
     }
 
+    private func makeParityApp() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchEnvironment["SAILING_PARITY_ISOLATE_RELEASE_FEED"] = "1"
+        return app
+    }
+
     private func tap(_ app: XCUIApplication, _ label: String) {
         let target = app.buttons[label].firstMatch
         XCTAssertTrue(target.waitForExistence(timeout: 12), "Missing: \(label)")
@@ -12,7 +18,7 @@ final class NativeParityActions: XCTestCase {
     }
 
     func testDetailedSettingsPersist() {
-        let app = XCUIApplication()
+        let app = makeParityApp()
         app.launchArguments = ["-displayMode", "0", "--preview-settings"]
         app.launch()
         let speedSettings = app.buttons["速度・座標・時刻"].firstMatch
@@ -56,7 +62,7 @@ final class NativeParityActions: XCTestCase {
     }
 
     func testSignalAbandonFlagPreventsDirectResume() {
-        let app = XCUIApplication()
+        let app = makeParityApp()
         // Temporary argument-domain preferences simulate the N flag already up.
         // Do not sound the horn or schedule a real start.
         app.launchArguments = ["-displayMode", "4", "-signalVideoStarted", "YES",
@@ -73,7 +79,7 @@ final class NativeParityActions: XCTestCase {
     }
 
     func testSignalAbandonRaiseLowerAndStop() {
-        let app = XCUIApplication()
+        let app = makeParityApp()
         // The fixture places a simulated start in the past. All flag changes
         // and the restart cancellation must come from live screen controls.
         app.launchArguments = ["-displayMode", "4", "--preview-signal-after-race-start",
@@ -107,7 +113,7 @@ final class NativeParityActions: XCTestCase {
     }
 
     func testSignalHornControlsPersist() {
-        let app = XCUIApplication()
+        let app = makeParityApp()
         app.launchArguments = ["-displayMode", "4"]
         app.launch()
         func reveal(_ element: XCUIElement) {
@@ -185,7 +191,7 @@ final class NativeParityActions: XCTestCase {
     }
 
     func testSignalPostponementScheduleAndCancel() {
-        let app = XCUIApplication()
+        let app = makeParityApp()
         app.launchArguments = ["-displayMode", "4", "-signalHornEnabled", "NO",
                                "-signalOrangeEnabled", "YES", "-signalOrangeDisplayedMinutes", "5",
                                "-signalClockOffset", "0"]
@@ -228,7 +234,7 @@ final class NativeParityActions: XCTestCase {
     }
 
     func testSignalRecallFlagsAndRestart() {
-        let app = XCUIApplication()
+        let app = makeParityApp()
         app.launchArguments = ["-displayMode", "4", "--preview-signal-after-race-start",
                                "-signalCustomPrepFlag", "P", "-signalHornEnabled", "NO",
                                "-signalClockOffset", "0"]
@@ -274,7 +280,7 @@ final class NativeParityActions: XCTestCase {
     }
 
     func testSignalScheduleCancelAndCommit() {
-        let app = XCUIApplication()
+        let app = makeParityApp()
         app.launchArguments = ["-displayMode", "4"]
         app.launch()
         tap(app, "開始時刻を予約")
@@ -288,7 +294,7 @@ final class NativeParityActions: XCTestCase {
     }
 
     func testStartLineWaypointsFromSimulatorFix() {
-        let app = XCUIApplication()
+        let app = makeParityApp()
         app.launchArguments = ["-displayMode", "3", "--test-start-line-fix-gap"]
         app.launch()
         let names = ["アウターマーク", "シグナルボート"]
@@ -365,7 +371,7 @@ final class NativeParityActions: XCTestCase {
     }
 
     func testStartTimerControls() {
-        let app = XCUIApplication()
+        let app = makeParityApp()
         app.launchArguments = ["-displayMode", "3"]
         app.launch()
         for duration in ["1分", "3分", "5分", "10分", "1分"] { tap(app, duration) }
@@ -394,7 +400,7 @@ final class NativeParityActions: XCTestCase {
     }
 
     private func openGroupJSONShare(mixed: Bool = false) -> (XCUIApplication, XCUIElement)? {
-        let app = XCUIApplication()
+        let app = makeParityApp()
         app.launchArguments = ["-displayMode", "1", "--preview-library", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launchArguments += mixed ? ["--preview-mixed-import-export"] : ["--preview-library-overlays", "--preview-group-export"]
         app.launch()
@@ -435,7 +441,7 @@ final class NativeParityActions: XCTestCase {
     }
 
     func testOpenFreeMapLongPressOpensActionsAtPressedCoordinate() {
-        let app = XCUIApplication()
+        let app = makeParityApp()
         app.launchArguments = ["-displayMode", "1", "-mapProvider", "openfreemap", "-showMapWaypoints", "NO"]
         app.launch()
         let follow = app.buttons["現在地へ追従"].firstMatch
@@ -621,7 +627,7 @@ final class NativeParityActions: XCTestCase {
     }
 
     func testMapGroupDeleteCancelAndCommit() {
-        let app = XCUIApplication()
+        let app = makeParityApp()
         app.launchArguments = ["-displayMode", "1", "--preview-library-overlays", "--preview-library"]
         app.launch()
         let close = app.buttons["閉じる"].firstMatch
@@ -651,7 +657,7 @@ final class NativeParityActions: XCTestCase {
     }
 
     func testMapImportPickerCancelReturnsToLibrary() {
-        let app = XCUIApplication()
+        let app = makeParityApp()
         app.launchArguments = ["-displayMode", "1", "--preview-library", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         let importButton = app.buttons["map-library-import"].firstMatch
@@ -673,7 +679,7 @@ final class NativeParityActions: XCTestCase {
     }
 
     func testRecordingControls() {
-        let app = XCUIApplication()
+        let app = makeParityApp()
         app.launchArguments = ["-displayMode", "0"]
         app.launch()
         tap(app, "新しいGPS記録を開始")
@@ -686,7 +692,7 @@ final class NativeParityActions: XCTestCase {
     }
 
     func testWindAndMarkShare() {
-        let app = XCUIApplication()
+        let app = makeParityApp()
         app.launchArguments = ["-displayMode", "0", "--preview-wind-mark-log"]
         app.launch()
         let tag = app.textFields["mark-tag"].firstMatch
