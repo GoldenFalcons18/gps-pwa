@@ -228,8 +228,21 @@ ET.SubElement(root,'boolean',name='navigator',value='true')
 sys.stdout.buffer.write(ET.tostring(root,encoding='utf-8'))
 PYTOUCHMODE
 adb logcat -c
+# MAP_TEST is synthetic and may be outside the initial viewport at the
+# configured zoom. Put the simulated boat near it, but not on top of its pin.
+# This changes only the test GPS fix, never the waypoint or selection.
+read -r TOUCH_LON TOUCH_LAT < <(python3 - <<'PYTOUCHGPS'
+import json,xml.etree.ElementTree as ET
+root=ET.parse('screenshots/appearance-waypoints.xml').getroot()
+points=json.loads(next(n.text for n in root if n.get('name')=='items'))
+wp=next(p for p in points if p['name']=='MAP_TEST')
+lon,lat=float(wp['lon']),float(wp['lat'])
+assert abs(lat)<1 and abs(lon)<1, (lat,lon)
+print(f'{lon+0.00055:.7f}', f'{lat-0.00040:.7f}')
+PYTOUCHGPS
+)
 adb shell am start -W -n "$APP/.MainActivity" --ez clearTarget true
-adb emu geo fix 0.067 0.018
+adb emu geo fix "$TOUCH_LON" "$TOUCH_LAT"
 WP_TOUCH=""
 for attempt in {1..12}; do
   adb logcat -d -s SailingUiBounds > screenshots/touch-bounds.log
