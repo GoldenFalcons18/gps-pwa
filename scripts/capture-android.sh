@@ -375,10 +375,12 @@ python3 - "$TOUCH_LAT" "$TOUCH_LON" <<'PYCAMERA'
 import math,pathlib,re,subprocess,sys,time
 gps_lat,gps_lon=map(float,sys.argv[1:])
 root=pathlib.Path('screenshots')
-controls=dict((name,(x,y)) for name,x,y in re.findall(
-    r'QA_MAP_CONTROL (plus|minus|follow) x=(\d+) y=(\d+)',
-    (root/'android-live-map-pan.log').read_text()))
-assert set(controls)=={'plus','minus','follow'}, controls
+def latest_controls():
+    log=(root/'android-live-map-camera.log').read_text()
+    controls={name:(x,y) for name,x,y in re.findall(
+        r'QA_MAP_CONTROL (plus|minus|follow) x=(\d+) y=(\d+)',log)}
+    assert set(controls)=={'plus','minus','follow'}, controls
+    return controls
 camera=re.compile(r'QA_MAP_CAMERA zoom=([^ ]+) follow=(true|false) lat=([^ ]+) lon=(\S+)')
 def snapshots():
     log=subprocess.check_output(['adb','logcat','-d','-s','SailingUiBounds'],text=True)
@@ -386,7 +388,8 @@ def snapshots():
     return [(float(z), f=='true', float(lat), float(lon)) for z,f,lat,lon in camera.findall(log)]
 def after_tap(name,matches):
     before=len(snapshots())
-    subprocess.run(['adb','shell','input','tap',*controls[name]],check=True)
+    x,y=latest_controls()[name]
+    subprocess.run(['adb','shell','input','tap',x,y],check=True)
     deadline=time.monotonic()+15
     while time.monotonic()<deadline:
         rows=snapshots()
@@ -397,10 +400,12 @@ start=snapshots()[-1]
 assert not start[1], start
 closer=after_tap('plus', lambda q: not q[1] and math.isclose(q[0]-start[0],1.0,abs_tol=0.08))
 wider=after_tap('minus', lambda q: not q[1] and math.isclose(q[0],start[0],abs_tol=0.08))
+zoom_result=f'PASS: actual Zoom +/− changed {start[0]:.3f} → {closer[0]:.3f} → {wider[0]:.3f}.'
+(root/'android-live-map-zoom.txt').write_text(zoom_result+'\n')
 assert math.hypot(wider[2]-gps_lat,wider[3]-gps_lon)>0.00003, (wider,gps_lat,gps_lon)
 followed=after_tap('follow', lambda q: q[1] and math.hypot(q[2]-gps_lat,q[3]-gps_lon)<0.00003)
 (root/'android-live-map-camera.txt').write_text(
-    f'PASS: actual Zoom +/− changed {start[0]:.3f} → {closer[0]:.3f} → {wider[0]:.3f}; '
+    zoom_result+' '
     f'Follow restored the synthetic GPS center at ({followed[2]:.6f}, {followed[3]:.6f}).\n')
 PYCAMERA
 adb shell run-as "$APP" cat shared_prefs/waypoints.xml > screenshots/android-live-map-after-camera.xml

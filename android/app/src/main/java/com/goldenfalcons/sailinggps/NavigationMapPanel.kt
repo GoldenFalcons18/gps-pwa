@@ -223,8 +223,13 @@ class NavigationMapPanel(
         if (view.width > 0 && view.height > 0) {
             val xy = IntArray(2)
             view.getLocationOnScreen(xy)
-            android.util.Log.d("SailingUiBounds",
-                "QA_MAP_CONTROL $name x=${xy[0] + view.width / 2} y=${xy[1] + view.height / 2}")
+            // getLocationOnScreen includes the transformed origin, not the visible center.
+            // Transform the delta too (the Follow button is rotated).
+            val points = floatArrayOf(0f, 0f, view.width / 2f, view.height / 2f)
+            view.matrix.mapPoints(points)
+            val x = xy[0] + Math.round(points[2] - points[0])
+            val y = xy[1] + Math.round(points[3] - points[1])
+            android.util.Log.d("SailingUiBounds", "QA_MAP_CONTROL $name x=$x y=$y")
         }
     }
 
