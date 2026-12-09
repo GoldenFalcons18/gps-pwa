@@ -4,6 +4,9 @@ mkdir -p evidence
 APP=com.goldenfalcons.sailinggps
 adb install android/app/build/outputs/apk/debug/app-debug.apk
 adb shell pm grant "$APP" android.permission.ACCESS_FINE_LOCATION
+adb shell pm grant "$APP" android.permission.ACCESS_COARSE_LOCATION
+adb shell pm grant "$APP" android.permission.ACCESS_BACKGROUND_LOCATION
+adb shell pm grant "$APP" android.permission.POST_NOTIFICATIONS
 open_mode() {
   adb shell am start -W -n "$APP/.MainActivity" --ez previewWindMarkLog true >/dev/null
 }
