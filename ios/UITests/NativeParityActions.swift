@@ -200,7 +200,7 @@ final class NativeParityActions: XCTestCase {
 
     func testStartLineWaypointsFromSimulatorFix() {
         let app = XCUIApplication()
-        app.launchArguments = ["-displayMode", "3"]
+        app.launchArguments = ["-displayMode", "3", "--test-start-line-fix-gap"]
         app.launch()
         let names = ["アウターマーク", "シグナルボート"]
         let buttons = names.map { app.buttons["現在地を\($0)に登録"].firstMatch }
@@ -223,7 +223,7 @@ final class NativeParityActions: XCTestCase {
             XCTAssertTrue(readCoordinate(name, prefix: "0.0200").waitForExistence(timeout: 12))
         }
         // The host now stops publishing fixes, then resumes at a different position.
-        guard waitForButtons(enabled: false, timeout: 27) else {
+        guard waitForButtons(enabled: false, timeout: 39) else {
             return XCTFail("The timer did not disable both endpoints without a fresh GPS fix: \(app.debugDescription)")
         }
         for name in names {
@@ -281,14 +281,37 @@ final class NativeParityActions: XCTestCase {
         XCTAssertTrue(finished.waitForNonExistence(timeout: 8))
     }
 
-    private func openGroupJSONShare(mixed: Bool = false) -> (XCUIApplication, XCUIElement) {
+    private func openGroupJSONShare(mixed: Bool = false) -> (XCUIApplication, XCUIElement)? {
         let app = XCUIApplication()
         app.launchArguments = ["-displayMode", "1", "--preview-library", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launchArguments += mixed ? ["--preview-mixed-import-export"] : ["--preview-library-overlays", "--preview-group-export"]
         app.launch()
-        tap(app, "map-export-scope")
-        tap(app, "グループ")
-        tap(app, "map-export-group")
+        let scope = app.buttons["map-export-scope"].firstMatch
+        let groupOption = app.buttons["グループ"].firstMatch
+        let groupPicker = app.buttons["map-export-group"].firstMatch
+        func hittable(_ control: XCUIElement, timeout: TimeInterval) -> Bool {
+            let check = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                control.exists && control.isHittable
+            }, object: nil)
+            return XCTWaiter.wait(for: [check], timeout: timeout) == .completed
+        }
+        // A SwiftUI Picker item can exist before its menu accepts a tap.
+        // Repeat only while the expected group picker has not appeared.
+        for _ in 0..<2 {
+            if groupPicker.exists { break }
+            if !groupOption.isHittable {
+                guard hittable(scope, timeout: 18) else { break }
+                scope.tap()
+            }
+            guard hittable(groupOption, timeout: 12) else { break }
+            groupOption.tap()
+            if groupPicker.waitForExistence(timeout: 8) { break }
+        }
+        guard hittable(groupPicker, timeout: 12) else {
+            XCTFail("Export scope did not switch to group: \(app.debugDescription)")
+            return nil
+        }
+        groupPicker.tap()
         tap(app, mixed ? "取込検証" : "デモ海域")
         tap(app, "JSON・地点のみ")
         // iOS presents the filename without its extension in the native caption.
@@ -300,7 +323,7 @@ final class NativeParityActions: XCTestCase {
     }
 
     func testMapExportGroupShowsShareSheet() {
-        let (app, preview) = openGroupJSONShare()
+        guard let (app, preview) = openGroupJSONShare() else { return }
         let shareAttachment = XCTAttachment(screenshot: app.screenshot())
         shareAttachment.name = "iPhone map group JSON ready to share"
         shareAttachment.lifetime = .keepAlways
@@ -316,7 +339,7 @@ final class NativeParityActions: XCTestCase {
     }
 
     func testMapFilesSaveImportNewAndRejectDuplicatesAfterRestart() {
-        let (app, preview) = openGroupJSONShare(mixed: true)
+        guard let (app, preview) = openGroupJSONShare(mixed: true) else { return }
         let filename = preview.label
         print("Map Files fixture: \(filename)")
         let saveAction = app.cells["Save to Files"].firstMatch

@@ -12,7 +12,7 @@ export DATA
 mkdir -p parity-action-evidence
 # Only remove the simulator's test data. Do not run this against a physical device.
 case "$DATA" in */CoreSimulator/Devices/*/data/Containers/Data/Application/*) ;; *) exit 1 ;; esac
-rm -f "$DATA"/tmp/SailingGPS-waypoints-*.json
+rm -f "$DATA"/tmp/SailingGPS-waypoints-*.json "$DATA/tmp/parity-withhold-location"
 rm -rf "$DATA/Documents/tracks" "$DATA/Documents/active-track.txt" "$DATA/Documents/wind-mark-logs" "$DATA/tmp/shared-csv"
 # Feed real simulated Core Location fixes; pause once the endpoint test has
 # actually saved both initial points, then recover at a different coordinate.
@@ -23,7 +23,12 @@ rm -rf "$DATA/Documents/tracks" "$DATA/Documents/active-track.txt" "$DATA/Docume
       0) xcrun simctl location "$DEVICE" set "0.020000,0.069000"; fix=1 ;;
       1) xcrun simctl location "$DEVICE" set "0.020005,0.069000"; fix=0 ;;
     esac
-    if python3 - <<'PYFIX'
+    active_data=$(xcrun simctl get_app_container "$DEVICE" "$APP" data 2>/dev/null || true)
+    case "$active_data" in
+      */CoreSimulator/Devices/*/data/Containers/Data/Application/*) ;;
+      *) sleep 5; continue ;;
+    esac
+    if DATA="$active_data" python3 - <<'PYFIX'
 import json, os
 from pathlib import Path
 container = Path(os.environ["DATA"])
@@ -40,8 +45,17 @@ if set(endpoints) != {"marine.buoy", "sailboat.fill"}:
 Path("parity-action-evidence/timer-initial-endpoint-ids.json").write_text(json.dumps(endpoints))
 PYFIX
     then
+      gate="$active_data/tmp/parity-withhold-location"
+      touch "$gate"
+      trap 'rm -f "$gate"' EXIT
+      printf '%s\n' 'Initial endpoint IDs captured; no fresh callbacks forwarded during the fixture.' |
+        tee parity-action-evidence/timer-fix-feed.txt
       xcrun simctl location "$DEVICE" clear
-      sleep 28
+      sleep 34
+      xcrun simctl location "$DEVICE" set "0.020500,0.069000"
+      rm -f "$gate"
+      printf '%s\n' 'Forwarding resumed with a new simulated coordinate.' |
+        tee -a parity-action-evidence/timer-fix-feed.txt
       while :; do
         xcrun simctl location "$DEVICE" set "0.020500,0.069000"
         sleep 5

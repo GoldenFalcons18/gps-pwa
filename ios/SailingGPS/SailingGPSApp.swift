@@ -403,6 +403,13 @@ final class GPSRecorder: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
     }
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        #if DEBUG && targetEnvironment(simulator)
+        // A simulator may keep publishing a fix after simctl clears its override.
+        // In the endpoint UI test only, let a genuine previous fix age naturally.
+        if ProcessInfo.processInfo.arguments.contains("--test-start-line-fix-gap"),
+           FileManager.default.fileExists(atPath: FileManager.default.temporaryDirectory
+               .appendingPathComponent("parity-withhold-location").path) { return }
+        #endif
         for point in locations where point.horizontalAccuracy >= 0 && abs(point.timestamp.timeIntervalSinceNow) < 30 {
             location = point
             if let alert=ZoneAlerts.shared.check(point,library:library,waypoints:waypoints) { message=alert }
