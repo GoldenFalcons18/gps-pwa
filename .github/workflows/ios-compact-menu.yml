@@ -1,0 +1,80 @@
+name: iPhone compact menu check
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['ios/**', '.github/workflows/ios-compact-menu.yml']
+  push:
+    paths: ['ios/**', '.github/workflows/ios-compact-menu.yml']
+permissions:
+  contents: read
+jobs:
+  compact:
+    runs-on: xcode-27
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Require Xcode 27 and iOS 27 SDK
+        run: bash scripts/verify-ios-sdk.sh
+      - run: brew install xcodegen
+      - run: xcodegen generate
+        working-directory: ios
+      - name: Verify six-mode menu on a narrow iPhone with larger text
+        timeout-minutes: 22
+        working-directory: ios
+        run: |
+          set -euo pipefail
+          mkdir -p compact-parity-evidence
+          xcodebuild -version > compact-parity-evidence/xcode.txt
+          xcrun simctl list runtimes -j > compact-parity-evidence/runtimes.json
+          xcrun simctl list devicetypes -j > compact-parity-evidence/device-types.json
+          python3 - <<'PYSELECT' > compact-parity-evidence/candidates.tsv
+          import json, re
+          from pathlib import Path
+          directory = Path("compact-parity-evidence")
+          valid = []
+          for row in json.loads((directory / "runtimes.json").read_text())["runtimes"]:
+              if not row.get("isAvailable") or ".iOS-" not in row["identifier"]:
+                  continue
+              version = tuple(map(int, re.findall(r"\d+", row["version"])))
+              if version and version[0] >= 17:
+                  valid.append((version, row["identifier"]))
+          types = {row["name"]: row["identifier"] for row in
+                   json.loads((directory / "device-types.json").read_text())["devicetypes"]}
+          for _, runtime in sorted(valid, reverse=True):
+              for name in ("iPhone SE (3rd generation)", "iPhone 13 mini", "iPhone 12 mini",
+                           "iPhone 16e", "iPhone 17e", "iPhone 14", "iPhone 13", "iPhone 12"):
+                  if name in types:
+                      print(runtime, types[name], sep="\t")
+          PYSELECT
+          compact=
+          while IFS=$'\t' read -r runtime type; do
+            echo "Trying $type with $runtime"
+            if compact=$(xcrun simctl create Parity-Compact "$type" "$runtime" 2> compact-parity-evidence/last-create-error.txt); then
+              printf '%s\n%s\n' "$type" "$runtime" > compact-parity-evidence/device.txt
+              break
+            fi
+            cat compact-parity-evidence/last-create-error.txt
+          done < compact-parity-evidence/candidates.tsv
+          [[ -n "$compact" ]] || { echo 'No compatible narrow iPhone device type in the installed simulator runtime.' >&2; exit 1; }
+          trap 'xcrun simctl shutdown "$compact" || true; xcrun simctl delete "$compact" || true' EXIT
+          xcrun simctl boot "$compact"
+          xcrun simctl bootstatus "$compact" -b
+          xcrun simctl install "$compact" build/Build/Products/Debug-iphonesimulator/SailingGPS.app
+          xcrun simctl privacy "$compact" grant location-always com.goldenfalcons.sailinggps
+          xcrun simctl ui "$compact" content_size extra-extra-large
+          xcrun simctl ui "$compact" content_size | tee compact-parity-evidence/text-size.txt
+          grep -Eiq '(^|[[:space:]:])extra-extra-large([[:space:]]|$)' compact-parity-evidence/text-size.txt
+          xcodebuild -project SailingGPS.xcodeproj -scheme SailingGPS -destination "id=$compact" \
+            -configuration Debug -derivedDataPath build -parallel-testing-enabled NO \
+            -only-testing:SailingGPSUITests/NativeParityActions/testCompactModeMenuOpensAllSixModes \
+            -resultBundlePath compact-parity-evidence/compact-menu.xcresult CODE_SIGNING_ALLOWED=NO test |
+            tee compact-parity-evidence/compact-menu.log
+          grep -cF 'PASS iPhone compact menu mode:' compact-parity-evidence/compact-menu.log | grep -Fxq 6
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iPhone-compact-menu-evidence
+          path: ios/compact-parity-evidence/
+          if-no-files-found: ignore
