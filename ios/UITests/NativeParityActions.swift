@@ -604,6 +604,21 @@ final class NativeParityActions: XCTestCase {
         let noTarget = app.staticTexts["設定目標"].firstMatch
         XCTAssertTrue(noTarget.waitForExistence(timeout: 10), app.debugDescription)
 
+        func enterPinNameSuffix(_ suffix: String) {
+            let keyboard = app.keyboards.firstMatch
+            XCTAssertTrue(name.waitForExistence(timeout: 12), app.debugDescription)
+            name.tap()
+            if !keyboard.waitForExistence(timeout: 8) && name.isHittable {
+                // Tap the actual editable area once more if the sheet was still settling.
+                name.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5)).tap()
+            }
+            guard keyboard.waitForExistence(timeout: 15) else {
+                XCTFail("The waypoint name did not receive keyboard focus. \(app.debugDescription)")
+                return
+            }
+            name.typeText(suffix)
+        }
+
         // A genuine long press creates a disposable fixture at the same screen
         // point used later. This avoids an assumed pin location or a preview sheet.
         pinSpot.press(forDuration: 1.2)
@@ -617,8 +632,7 @@ final class NativeParityActions: XCTestCase {
         XCTAssertTrue(hide.isHittable)
         tap(app, "ここにウェイポイントを作成")
         XCTAssertTrue(name.waitForExistence(timeout: 12), app.debugDescription)
-        name.tap()
-        name.typeText(" MAP PIN QA")
+        enterPinNameSuffix(" MAP PIN QA")
         guard let savedName = name.value as? String, savedName.contains("MAP PIN QA") else {
             XCTFail("The synthetic pin name was not entered.")
             return
@@ -630,8 +644,7 @@ final class NativeParityActions: XCTestCase {
         XCTAssertTrue(name.waitForExistence(timeout: 12), app.debugDescription)
         XCTAssertEqual(name.value as? String, savedName)
         XCTAssertFalse(actions.isHittable)
-        name.tap()
-        name.typeText(" CANCEL")
+        enterPinNameSuffix(" CANCEL")
         XCTAssertNotEqual(name.value as? String, savedName)
         tap(app, "キャンセル")
         XCTAssertTrue(name.waitForNonExistence(timeout: 12))
