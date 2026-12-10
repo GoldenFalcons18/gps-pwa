@@ -59,6 +59,12 @@ jobs:
           done < compact-parity-evidence/candidates.tsv
           [[ -n "$compact" ]] || { echo 'No compatible narrow iPhone device type in the installed simulator runtime.' >&2; exit 1; }
           trap 'xcrun simctl shutdown "$compact" || true; xcrun simctl delete "$compact" || true' EXIT
+          echo 'Building the unsigned simulator application before install.'
+          xcodebuild -project SailingGPS.xcodeproj -scheme SailingGPS \
+            -destination 'generic/platform=iOS Simulator' -configuration Debug \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build |
+            tee compact-parity-evidence/compact-build.log
+          test -d build/Build/Products/Debug-iphonesimulator/SailingGPS.app
           xcrun simctl boot "$compact"
           xcrun simctl bootstatus "$compact" -b
           xcrun simctl install "$compact" build/Build/Products/Debug-iphonesimulator/SailingGPS.app
@@ -77,4 +83,4 @@ jobs:
         with:
           name: iPhone-compact-menu-evidence
           path: ios/compact-parity-evidence/
-          if-no-files-found: ignore
+          if-no-files-found: error
