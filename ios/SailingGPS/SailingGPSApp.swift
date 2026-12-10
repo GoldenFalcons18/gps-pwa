@@ -1035,8 +1035,7 @@ struct ContentView: View {
                         instrument(elapsed > 0 ? String(format: "%.1f", gps.recordedDistance / elapsed * (metricUnits ? 3.6 : 1.943844)) : "--", label: "平均速度 / " + speedUnit)
                         instrument(String(format: "%.1f", gps.maximumSpeed * (metricUnits ? 3.6 : 1.943844)), label: "MAX / " + speedUnit)
                     }
-                    Button { menuPresented = true } label: { Image(systemName: "line.3.horizontal").font(.title).foregroundStyle(.orange) }
-                        .accessibilityLabel("ウェイポイント・設定メニュー")
+                    dashboardMenuButton(label: "ウェイポイント・設定メニュー", font: .title)
                 }
                 HStack(alignment: .bottom, spacing: 4) {
                     instrument(gps.location.map { String(format: "%.0f", $0.altitude) } ?? "--", label: "高度 m")
@@ -1123,14 +1122,25 @@ struct ContentView: View {
             FocusDashboardView(speed:fresh ? speedText:"—",speedColor:speedColor,course:reading?.value,isCompass:reading?.compass ?? false,targetBearing:targetValue,targetRelativeAngle:targetValue.flatMap { bearing in reading.map { CoordinateInput.normalizeHeading(bearing - $0.value) } },targetDistance:distance,metricUnits:metricUnits,unit:speedUnit,mode:$mode,magnetic:$instrumentMagnetic,recording:gps.recording,recordingPaused:gps.recordingPaused,startRecording:{gps.start(newTrack:true)},pauseRecording:{gps.pause()},resumeRecording:{gps.start()},stopRecording:{gps.stop()},chooseTarget:{navigationOptionsPresented=true},openMenu:{menuPresented=true})
         }
     }
+    private func dashboardMenuButton(label: String = "メニュー", font: Font = .caption) -> some View {
+        Button { menuPresented = true } label: {
+            Image(systemName: "line.3.horizontal")
+                .font(font)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.orange)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier("dashboard-menu")
+    }
     private var startTimerDashboard: some View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
                 modeTitle
                 recordingControls
-                Button { menuPresented = true } label: { Image(systemName: "line.3.horizontal") }
-                    .buttonStyle(.plain).foregroundStyle(.orange).accessibilityLabel("メニュー")
+                dashboardMenuButton()
             }.font(.caption)
             StartTimerPanel(
                 location: gps.location,
@@ -1145,8 +1155,7 @@ struct ContentView: View {
                 Spacer(minLength: 0)
                 modeTitle
                 recordingControls
-                Button { menuPresented = true } label: { Image(systemName: "line.3.horizontal") }
-                    .buttonStyle(.plain).foregroundStyle(.orange).accessibilityLabel("メニュー")
+                dashboardMenuButton()
             }.font(.caption)
             SignalTimerPanel()
         }.padding(8).background(.black).preferredColorScheme(.dark)

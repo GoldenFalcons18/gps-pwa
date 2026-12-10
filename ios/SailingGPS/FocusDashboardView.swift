@@ -110,10 +110,14 @@ struct FocusDashboardView: View {
             .accessibilityElement(children: .combine)
             recordingControls
             Button(action: openMenu) {
-                Image(systemName: "line.3.horizontal").foregroundStyle(.orange)
+                Image(systemName: "line.3.horizontal")
+                    .foregroundStyle(.orange)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("メニュー")
+            .accessibilityIdentifier("dashboard-menu")
         }
     }
 

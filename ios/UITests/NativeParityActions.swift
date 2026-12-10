@@ -926,9 +926,7 @@ final class NativeParityActions: XCTestCase {
             print("Compact iPhone viewport: \(app.frame.width) x \(app.frame.height) points")
         }
         let modes = ["スピードメーター", "ナビゲーション", "セーリング", "タイマー", "シグナル", "風・マーク記録"]
-        let nav = app.buttons.matching(NSPredicate(
-            format: "label IN %@", ["メニュー", "ウェイポイント・設定メニュー"]
-        )).firstMatch
+        let nav = app.buttons["dashboard-menu"].firstMatch
         let modeTile = app.buttons.matching(NSPredicate(
             format: "label BEGINSWITH %@", "モード、現在のモード"
         )).firstMatch
@@ -944,9 +942,13 @@ final class NativeParityActions: XCTestCase {
             app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
         }
         func mainMenu() {
-            XCTAssertTrue(nav.waitForExistence(timeout: 12), app.debugDescription)
-            if !nav.isHittable { app.swipeUp() }
-            XCTAssertTrue(nav.isHittable, app.debugDescription)
+            let ready = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "exists == true AND hittable == true AND enabled == true"),
+                object: nav
+            )
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed, app.debugDescription)
+            XCTAssertGreaterThanOrEqual(nav.frame.width, 44)
+            XCTAssertGreaterThanOrEqual(nav.frame.height, 44)
             nav.tap()
         }
         func chooseMode() {
