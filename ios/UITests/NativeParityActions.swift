@@ -941,15 +941,40 @@ final class NativeParityActions: XCTestCase {
         func chooseButton(_ name: String) -> XCUIElement {
             app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
         }
+        func attachMenuEvidence(_ name: String) {
+            let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
         func mainMenu() {
-            let ready = XCTNSPredicateExpectation(
-                predicate: NSPredicate(format: "exists == true AND hittable == true AND enabled == true"),
+            let available = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "exists == true AND enabled == true"),
                 object: nav
             )
-            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed, app.debugDescription)
-            XCTAssertGreaterThanOrEqual(nav.frame.width, 44)
-            XCTAssertGreaterThanOrEqual(nav.frame.height, 44)
-            nav.tap()
+            XCTAssertEqual(XCTWaiter.wait(for: [available], timeout: 15), .completed, app.debugDescription)
+            let frame = nav.frame
+            XCTAssertGreaterThanOrEqual(frame.width, 44)
+            XCTAssertGreaterThanOrEqual(frame.height, 44)
+            if compact && !nav.isHittable {
+                // After Done the AX snapshot can report an on-screen button
+                // as not hittable. Test a real touch at the displayed target.
+                attachMenuEvidence("Compact-menu-before-direct-touch")
+                let window = app.frame
+                guard window.contains(frame), !modeTile.exists, !selector.exists, app.alerts.count == 0 else {
+                    XCTFail("Dashboard menu is covered or offscreen: \(app.debugDescription)")
+                    return
+                }
+                app.coordinate(withNormalizedOffset: .zero)
+                    .withOffset(CGVector(dx: frame.midX - window.minX, dy: frame.midY - window.minY)).tap()
+            } else {
+                XCTAssertTrue(nav.isHittable, app.debugDescription)
+                nav.tap()
+            }
+            if !modeTile.waitForExistence(timeout: 15) {
+                attachMenuEvidence("Dashboard-menu-did-not-open")
+                XCTFail("Tapping the dashboard menu did not open it: \(app.debugDescription)")
+            }
         }
         func chooseMode() {
             let tile = modeTile.exists ? modeTile : app.buttons.matching(NSPredicate(
