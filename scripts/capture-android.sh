@@ -212,16 +212,53 @@ adb logcat -c
 adb shell am start -W -n "$APP/.MainActivity" --ez previewAppearance true
 sleep 3
 adb exec-out screencap -p > screenshots/Android-waypoint-appearance.png
-adb logcat -d -s SailingUiBounds > screenshots/appearance-bounds.log
-read -r SAVE_X SAVE_Y < <(python3 - <<'PYAPPEARANCE'
-import re,pathlib
-rows=re.findall(r'APPEARANCE save=(\d+),(\d+),(\d+),(\d+)',pathlib.Path('screenshots/appearance-bounds.log').read_text())
-assert rows,'Appearance dialog not visible'
-a,b,c,d=map(int,rows[-1]);print((a+c)//2,(b+d)//2)
-PYAPPEARANCE
-)
-adb shell input tap "$SAVE_X" "$SAVE_Y"
-sleep 2
+# Match the live dialog button, not an earlier frame's logged coordinates.
+appearance_saved=false
+for _ in {1..8}; do
+  adb exec-out run-as "$APP" cat shared_prefs/waypoints.xml > screenshots/appearance-before-restart.xml
+  if python3 - <<'PYAPPEARANCESAVED'
+import json, sys, unicodedata, xml.etree.ElementTree as E
+root = E.parse('screenshots/appearance-before-restart.xml').getroot()
+items = json.loads(next(n.text for n in root if n.get('name') == 'items'))
+point = next(p for p in items if p['name'] == 'MAP_TEST')
+mark = ''.join(c for c in unicodedata.normalize('NFC', point['mark'])
+               if not unicodedata.category(c).startswith('M')).strip()
+sys.exit(0 if mark == '灯台' and point['color'].strip().upper() == '#12ABCD' else 1)
+PYAPPEARANCESAVED
+  then appearance_saved=true; break; fi
+  adb shell rm -f /sdcard/gps-appearance-dialog.xml
+  adb shell uiautomator dump /sdcard/gps-appearance-dialog.xml >/dev/null || true
+  adb exec-out cat /sdcard/gps-appearance-dialog.xml > screenshots/appearance-live-dialog.xml 2>/dev/null || true
+  if coords=$(python3 - <<'PYAPPEARANCEBUTTON'
+import re, sys, xml.etree.ElementTree as E
+try:
+    root = E.parse('screenshots/appearance-live-dialog.xml').getroot()
+    matches = [n for n in root.iter('node') if n.get('text') == '保存'
+               and n.get('resource-id') == 'android:id/button1'
+               and n.get('clickable') == 'true' and n.get('enabled') == 'true'
+               and n.get('package') == 'com.goldenfalcons.sailinggps']
+    if len(matches) != 1:
+        sys.exit(1)
+    a, b, c, d = map(int, re.findall(r'\d+', matches[0].attrib['bounds']))
+    if a >= c or b >= d:
+        sys.exit(1)
+    print((a + c) // 2, (b + d) // 2)
+except (E.ParseError, ValueError):
+    sys.exit(1)
+PYAPPEARANCEBUTTON
+  ); then
+    read -r SAVE_X SAVE_Y <<< "$coords"
+    adb shell input tap "$SAVE_X" "$SAVE_Y"
+  fi
+  sleep 1
+done
+adb shell rm -f /sdcard/gps-appearance-dialog.xml
+if [[ $appearance_saved != true ]]; then
+  adb exec-out screencap -p > screenshots/Android-waypoint-appearance-failed.png
+  adb logcat -d -s AndroidRuntime SailingUiBounds SailingGpsLogger > screenshots/appearance-failed.log
+  echo 'Appearance dialog did not save the expected mark and color before restart.' >&2
+  exit 1
+fi
 adb shell am force-stop "$APP"
 adb shell am start -W -n "$APP/.MainActivity"
 sleep 3
