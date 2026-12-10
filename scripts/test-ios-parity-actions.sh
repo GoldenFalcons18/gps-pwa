@@ -20,6 +20,20 @@ printf '%s\n' '# synthetic deletion fixture' > "$DATA/Documents/tracks/parity-sy
 printf '%s\n' '1700000000.123,0.011,0.021,7.5' '#session' '1700000123.456,0.013,0.024,8.5' > "$DATA/Documents/tracks/parity-gpx-selected.csv"
 printf '%s' '[{"date":"2026-01-01","time":"10:15:00","mark_tag":"DELETE-MARK","latitude":0.01,"longitude":0.05}]' > "$DATA/Documents/wind-mark-logs/mark-log.json"
 printf '%s' '[{"date":"2026-01-01","time":"10:15:00","latitude":0.01,"longitude":0.05,"wind_from_deg":270,"wind_speed_kn":12},{"time":"2026-12-08T23:40:00Z","latitude":0.017,"longitude":0.061,"wind_from_deg":215,"wind_speed_kn":9.25},{"time":"17:38:00","latitude":0.018,"longitude":0.062,"wind_from_deg":14,"wind_speed_kn":7.25}]' > "$DATA/Documents/wind-mark-logs/wind-log.json"
+# Ensure the simulator pasteboard is ready before the GPS producer starts.
+# Retry only this deterministic disposable-simulator operation, never XCTest.
+echo 'Preparing the simulator pasteboard.'
+copy_ready=false
+for attempt in 1 2 3; do
+  if printf '%s' 'SYNTHETIC COPY FIXTURE (not a coordinate)' | xcrun simctl pbcopy "$DEVICE"; then
+    copy_ready=true
+    break
+  fi
+  echo "Simulator pbcopy failed on attempt $attempt." >&2
+  sleep 2
+done
+[[ $copy_ready == true ]] || { echo 'Simulator pasteboard setup failed; XCTest did not run.' >&2; exit 1; }
+echo 'Starting the native interaction GPS fixture.'
 # Feed real simulated Core Location fixes; pause once the endpoint test has
 # actually saved both initial points, then recover at a different coordinate.
 (
@@ -85,8 +99,7 @@ PYFIX
 FIX_FEED=$!
 trap 'kill "$FIX_FEED" 2>/dev/null || true' EXIT
 test_status=0
-# Use only the disposable simulator's pasteboard, never the host clipboard.
-printf '%s' 'SYNTHETIC COPY FIXTURE (not a coordinate)' | xcrun simctl pbcopy "$DEVICE"
+echo "Starting XCTest on simulator $DEVICE."
 test_log="$(mktemp)"
 xcodebuild -project SailingGPS.xcodeproj -scheme SailingGPS -destination "id=$DEVICE" \
   -configuration Debug -derivedDataPath build -parallel-testing-enabled NO -resultBundlePath parity-actions.xcresult \

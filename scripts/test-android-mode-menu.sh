@@ -5,6 +5,7 @@ case "$(adb get-serialno)" in emulator-*) ;; *) exit 1 ;; esac
 app=com.goldenfalcons.sailinggps
 mkdir -p screenshots
 adb shell am force-stop "$app"
+adb emu geo fix 0.067 0.018 >/dev/null
 adb shell am start -W -n "$app/.MainActivity" >/dev/null
 python3 - "$app" <<'PYMODEMENU'
 import re, subprocess, sys, time, xml.etree.ElementTree as ET
@@ -21,10 +22,11 @@ def shell(*args):
 prefix = "android-mode-menu"
 
 def scan(stage, query, scroll=False):
-    for attempt in range(7 if scroll else 6):
+    for attempt in range(13 if scroll else 6):
         try:
             shell("uiautomator", "dump", remote)
             xml = adb("exec-out", "cat", remote)
+            Path("screenshots", f"{prefix}-{stage}-latest.xml").write_bytes(xml)
             result = query(ET.fromstring(xml))
             if result is not None:
                 Path("screenshots", f"{prefix}-{stage}.xml").write_bytes(xml)
@@ -32,8 +34,11 @@ def scan(stage, query, scroll=False):
         except (subprocess.SubprocessError, ET.ParseError):
             pass
         time.sleep(.5)
-        if scroll and attempt > 0:
-            shell("input", "swipe", 320, 880, 320, 480, 350)
+        if scroll and 0 < attempt < 12:
+            # Each half of the main menu is independently scrollable. Swipe
+            # inside both columns, not the central gap between their cards.
+            x = 160 if attempt <= 5 else 480 if attempt <= 10 else 320
+            shell("input", "swipe", x, 1040, x, 460, 400)
     raise AssertionError("No live UI match: " + stage)
 
 def match(root, predicate):
@@ -66,7 +71,7 @@ def open_main_mode_menu():
         n.get("resource-id") in (f"{app}:id/btnMenu", f"{app}:id/btnFocusMenu"))))
 
 def open_mode_picker(compact=False):
-    touch(scan("mode-tile", lambda root: mode_button(root, "モード")))
+    touch(scan("mode-tile", lambda root: mode_button(root, "モード"), scroll=compact))
     def picker(root):
         visible = [mode_label(n) for n in root.iter("node") if n.get("clickable") == "true" and mode_label(n) in names]
         return True if has_text(root, "モード選択") and (bool(visible) if compact else visible == names) else None
@@ -77,7 +82,7 @@ def open_mode_picker(compact=False):
 def exercise_mode_menu(compact=False):
     def action(stage, label):
         return scan(stage, lambda root: mode_button(root, label),
-                    scroll=compact and label in names)
+                    scroll=compact)
 
     previous = scan("mode-initial-title", mode_title).get("text")
     open_main_mode_menu()

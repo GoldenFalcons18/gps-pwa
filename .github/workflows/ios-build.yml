@@ -32,24 +32,9 @@ jobs:
         run: xcodebuild -project SailingGPS.xcodeproj -scheme SailingGPS -destination 'generic/platform=iOS' -configuration Release -derivedDataPath device-build CODE_SIGNING_ALLOWED=NO build
         working-directory: ios
 
-      - name: Prepare a fresh iPhone simulator for native interaction tests
-        timeout-minutes: 12
-        run: bash scripts/prepare-ios-native-parity.sh
-      - name: Verify native iPhone interactions
-        run: bash scripts/test-ios-parity-actions.sh
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: iPhone-native-interaction-results
-          path: ios/parity-actions.xcresult
-          if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: iPhone-native-interaction-evidence
-          path: ios/parity-action-evidence/
-          if-no-files-found: ignore
       - name: Verify six-mode menu on a narrow iPhone with larger text
+        id: compact-menu
+        continue-on-error: true
         timeout-minutes: 15
         working-directory: ios
         run: |
@@ -86,6 +71,23 @@ jobs:
         with:
           name: iPhone-compact-menu-evidence
           path: ios/compact-parity-evidence/
+          if-no-files-found: ignore
+      - name: Prepare a fresh iPhone simulator for native interaction tests
+        timeout-minutes: 12
+        run: bash scripts/prepare-ios-native-parity.sh
+      - name: Verify native iPhone interactions
+        run: bash scripts/test-ios-parity-actions.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iPhone-native-interaction-results
+          path: ios/parity-actions.xcresult
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iPhone-native-interaction-evidence
+          path: ios/parity-action-evidence/
           if-no-files-found: ignore
       - name: Capture Watch navigation and speed previews
         id: watch-capture
@@ -182,6 +184,9 @@ jobs:
           name: iPhone-dashboard-screenshots
           path: ios/screenshots/*.png
           if-no-files-found: ignore
+      - name: Report an unsuccessful compact iPhone menu check
+        if: ${{ !cancelled() && steps.compact-menu.outcome == 'failure' }}
+        run: exit 1
       - name: Report unsuccessful simulator captures after native iPhone checks
         if: ${{ always() && (steps.watch-capture.outcome == 'failure' || steps.iphone-capture.outcome == 'failure') }}
         run: |
