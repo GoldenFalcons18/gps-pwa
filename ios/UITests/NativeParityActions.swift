@@ -445,12 +445,46 @@ final class NativeParityActions: XCTestCase {
             XCTFail("Export scope did not switch to group: \(app.debugDescription)")
             return nil
         }
-        groupPicker.tap()
-        tap(app, mixed ? "取込検証" : "デモ海域")
-        tap(app, "JSON・地点のみ")
+        let groupName = mixed ? "取込検証" : "デモ海域"
+        let groupRow = app.buttons[groupName].firstMatch
+        func waitForChosenGroup() -> Bool {
+            let chosen = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                groupPicker.exists && groupPicker.label.contains(groupName) && !groupRow.isHittable
+            }, object: nil)
+            return XCTWaiter.wait(for: [chosen], timeout: 12) == .completed
+        }
+        var chosenGroup = false
+        for _ in 0..<2 {
+            if !groupRow.isHittable {
+                guard hittable(groupPicker, timeout: 12) else { break }
+                groupPicker.tap()
+            }
+            guard hittable(groupRow, timeout: 12) else { break }
+            groupRow.tap()
+            if waitForChosenGroup() { chosenGroup = true; break }
+        }
+        guard chosenGroup else {
+            XCTFail("Picker did not commit the selected group: \(app.debugDescription)")
+            return nil
+        }
+        let export = app.buttons["JSON・地点のみ"].firstMatch
+        let preview = app.descendants(matching: .any)["LP.CaptionBar.TopCaption"].firstMatch
+        guard hittable(export, timeout: 15) else {
+            XCTFail("Selected group is visible but JSON export is not ready: \(app.debugDescription)")
+            return nil
+        }
+        export.tap()
+        // XCTest may tap while the UIKit menu is still dismissing. If the
+        // same enabled export row is still visible, tap its actual center once.
+        if !preview.waitForExistence(timeout: 12) && export.exists && export.isEnabled &&
+            groupPicker.exists && groupPicker.label.contains(groupName) &&
+            app.frame.contains(export.frame) && !export.frame.isEmpty && !app.alerts.firstMatch.exists {
+            let frame = export.frame
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: frame.midX - app.frame.minX, dy: frame.midY - app.frame.minY)).tap()
+        }
         // iOS presents the filename without its extension in the native caption.
         // The .json file and its selected contents are checked separately on disk.
-        let preview = app.descendants(matching: .any)["LP.CaptionBar.TopCaption"].firstMatch
         XCTAssertTrue(preview.waitForExistence(timeout: 35), app.debugDescription)
         XCTAssertTrue(preview.label.hasPrefix("SailingGPS-waypoints-"), preview.label)
         return (app, preview)
@@ -858,7 +892,8 @@ final class NativeParityActions: XCTestCase {
 
     func testTrackListDeletionCancelConfirmAndRelaunch() {
         let app = makeParityApp()
-        app.launchArguments = ["-displayMode", "0"]
+        // The timer dashboard exposes the real, explicitly labelled menu.
+        app.launchArguments = ["-displayMode", "3"]
         app.launch()
         let menu = app.buttons["メニュー"].firstMatch
         let listTile = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "航跡一覧")).firstMatch
