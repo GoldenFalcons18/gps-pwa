@@ -552,6 +552,76 @@ final class NativeParityActions: XCTestCase {
         print("Live OpenFreeMap buttons: span \(pannedSpan) -> \(closerSpan) -> \(widerSpan); Follow restored \(recovered), span \(recoveredSpan)")
     }
 
+    func testOpenFreeMapVisiblePinEditsAndHiddenPinOpensMapActions() {
+        let app = makeParityApp()
+        app.launchArguments = ["-displayMode", "1", "-mapProvider", "openfreemap", "--target-none"]
+        app.launch()
+        let zoom = app.buttons["地図を拡大"].firstMatch
+        XCTAssertTrue(zoom.waitForExistence(timeout: 15), app.debugDescription)
+        let row = zoom.frame.midY - app.frame.minY
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let pinSpot = origin.withOffset(CGVector(dx: app.frame.width * 0.27, dy: row))
+        let emptySpot = origin.withOffset(CGVector(dx: app.frame.width * 0.58, dy: row))
+        let actions = app.staticTexts["地図の操作"].firstMatch
+        let show = app.buttons["ウェイポイントを表示"].firstMatch
+        let hide = app.buttons["ウェイポイントを非表示"].firstMatch
+        let name = app.textFields["waypointName"].firstMatch
+        let noTarget = app.staticTexts["設定目標"].firstMatch
+        XCTAssertTrue(noTarget.waitForExistence(timeout: 10), app.debugDescription)
+
+        // A genuine long press creates a disposable fixture at the same screen
+        // point used later. This avoids an assumed pin location or a preview sheet.
+        pinSpot.press(forDuration: 1.2)
+        XCTAssertTrue(actions.waitForExistence(timeout: 15), app.debugDescription)
+        if show.exists {
+            show.tap()
+            XCTAssertTrue(actions.waitForNonExistence(timeout: 8))
+            pinSpot.press(forDuration: 1.2)
+            XCTAssertTrue(actions.waitForExistence(timeout: 15))
+        }
+        XCTAssertTrue(hide.isHittable)
+        tap(app, "ここにウェイポイントを作成")
+        XCTAssertTrue(name.waitForExistence(timeout: 12), app.debugDescription)
+        name.tap()
+        name.typeText(" MAP PIN QA")
+        guard let savedName = name.value as? String, savedName.contains("MAP PIN QA") else {
+            XCTFail("The synthetic pin name was not entered.")
+            return
+        }
+        tap(app, "完了")
+        XCTAssertTrue(name.waitForNonExistence(timeout: 12))
+
+        pinSpot.press(forDuration: 1.2)
+        XCTAssertTrue(name.waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertEqual(name.value as? String, savedName)
+        XCTAssertFalse(actions.isHittable)
+        name.tap()
+        name.typeText(" CANCEL")
+        XCTAssertNotEqual(name.value as? String, savedName)
+        tap(app, "キャンセル")
+        XCTAssertTrue(name.waitForNonExistence(timeout: 12))
+
+        emptySpot.press(forDuration: 1.2)
+        XCTAssertTrue(actions.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(hide.isHittable)
+        hide.tap()
+        XCTAssertTrue(actions.waitForNonExistence(timeout: 8))
+        pinSpot.press(forDuration: 1.2)
+        XCTAssertTrue(actions.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertFalse(name.exists)
+        XCTAssertTrue(show.isHittable)
+        show.tap()
+        XCTAssertTrue(actions.waitForNonExistence(timeout: 8))
+
+        pinSpot.press(forDuration: 1.2)
+        XCTAssertTrue(name.waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertEqual(name.value as? String, savedName, "Cancel and visibility toggles must preserve the same saved pin.")
+        tap(app, "キャンセル")
+        XCTAssertTrue(name.waitForNonExistence(timeout: 12))
+        XCTAssertTrue(noTarget.isHittable, "Editing or hiding a waypoint must not change the active navigation target.")
+        print("Live OpenFreeMap pin: visible press edited the saved pin; hidden press opened map actions; cancelling preserved its name and target")
+    }
+
     func testMapExportGroupShowsShareSheet() {
         guard let (app, preview) = openGroupJSONShare() else { return }
         let shareAttachment = XCTAttachment(screenshot: app.screenshot())
