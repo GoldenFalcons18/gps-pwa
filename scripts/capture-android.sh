@@ -1,9 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 APP=com.goldenfalcons.sailinggps
+case "$(adb get-serialno)" in emulator-*) ;; *) exit 1 ;; esac
 # The emulator launcher can show a background ANR after cold boot. It is not the app under test.
 adb shell am force-stop com.android.launcher3
 adb uninstall "$APP" >/dev/null 2>&1 || true
+adb install -g apk/*.apk
+# Run compact menu coverage independently from later data-heavy scenarios.
+# Reinstall afterwards to leave the existing fixture suite a clean app state.
+mode_menu_status=0
+bash scripts/test-android-mode-menu.sh || mode_menu_status=$?
+case "$(adb get-serialno)" in emulator-*) ;; *) exit 1 ;; esac
+adb uninstall "$APP" >/dev/null
 adb install -g apk/*.apk
 adb shell run-as "$APP" mkdir -p shared_prefs
 python3 - <<'PY'
@@ -157,12 +165,30 @@ e,f,g,h=save
 print((a+c)//2,(b+d)//2,(e+g)//2,(f+h)//2)
 PYBOUNDS
 )
-adb shell input tap "$INPUT_X" "$INPUT_Y"
-sleep 1
-# Replace the generated default name deterministically before entering the test label.
-adb shell input keycombination 113 29
-adb shell input text MAP_TEST
-sleep 3
+# Verify every character arrived in the live editor before saving the fixture.
+# An overloaded emulator may drop the last key event from input text.
+name_ready=false
+for _ in {1..6}; do
+  adb shell input tap "$INPUT_X" "$INPUT_Y"
+  adb shell input keycombination 113 29
+  adb shell input text MAP_TEST
+  sleep 1
+  adb shell rm -f /sdcard/gps-parity-map-name.xml
+  adb shell uiautomator dump /sdcard/gps-parity-map-name.xml >/dev/null || true
+  adb exec-out cat /sdcard/gps-parity-map-name.xml > screenshots/waypoint-name-live.xml 2>/dev/null || true
+  if python3 - <<'PYMAPNAME'
+import sys, xml.etree.ElementTree as E
+try:
+    root = E.parse('screenshots/waypoint-name-live.xml')
+except E.ParseError:
+    sys.exit(1)
+sys.exit(0 if any(n.get('class') == 'android.widget.EditText'
+                  and n.get('text') == 'MAP_TEST' for n in root.iter('node')) else 1)
+PYMAPNAME
+  then name_ready=true; break; fi
+done
+adb shell rm -f /sdcard/gps-parity-map-name.xml
+[[ $name_ready == true ]] || { echo 'The waypoint editor did not receive the full MAP_TEST fixture name.' >&2; exit 1; }
 adb shell input keyevent 4
 sleep 1
 adb exec-out screencap -p > screenshots/Android-map-name-entered.png
@@ -175,7 +201,7 @@ root=E.parse('screenshots/map-waypoints.xml').getroot()
 items=json.loads(next(n.text for n in root if n.get('name')=='items'))
 assert len(items)==4,items
 point=items[-1]
-assert point['name'].startswith('MAP_TE') and len(point['name'])>=6,point
+assert point['name']=='MAP_TEST',point
 assert -90<=point['lat']<=90 and -180<=point['lon']<=180, f'Invalid map waypoint coordinate: {point!r}'
 assert abs(point['lat']-0.018)+abs(point['lon']-0.067)>0.0001,point
 assert next(n.text for n in root if n.get('name')=='activeId')!=point['id']
@@ -815,3 +841,5 @@ if [ "$LIBRARY_READY" -ne 1 ]; then
   echo "Map library did not render; other screen captures are available." >&2
   exit 1
 fi
+
+exit "$mode_menu_status"
