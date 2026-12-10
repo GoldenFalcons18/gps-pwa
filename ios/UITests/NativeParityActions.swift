@@ -991,8 +991,24 @@ final class NativeParityActions: XCTestCase {
             button.tap()
             XCTAssertTrue(selector.waitForNonExistence(timeout: 12))
             if name == "風・マーク記録" {
-                XCTAssertTrue(app.navigationBars[name].firstMatch.waitForExistence(timeout: 12))
-                tap(app, "完了")
+                let windBar = app.navigationBars[name].firstMatch
+                let done = windBar.buttons["完了"].firstMatch
+                let ready = XCTNSPredicateExpectation(
+                    predicate: NSPredicate(format: "exists == true AND hittable == true AND enabled == true"),
+                    object: done
+                )
+                XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed, app.debugDescription)
+                done.tap()
+                // Only retry the visible wind sheet's own toolbar control.
+                // Its animation can intercept the first automated tap.
+                if !windBar.waitForNonExistence(timeout: 8) && done.exists && done.isHittable && done.isEnabled {
+                    let frame = done.frame
+                    let window = app.frame
+                    XCTAssertTrue(window.contains(frame) && !frame.isEmpty, app.debugDescription)
+                    app.coordinate(withNormalizedOffset: .zero)
+                        .withOffset(CGVector(dx: frame.midX - window.minX, dy: frame.midY - window.minY)).tap()
+                }
+                XCTAssertTrue(windBar.waitForNonExistence(timeout: 15), "Wind/mark Done did not close its sheet")
                 confirmMode(modes[0])
             } else {
                 confirmMode(name)
