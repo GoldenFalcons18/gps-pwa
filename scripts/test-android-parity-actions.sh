@@ -247,18 +247,71 @@ adb shell am force-stop "$APP"
 printf '%s' '<map><int name="displayMode" value="0"/></map>' | adb shell run-as "$APP" sh -c "'cat > shared_prefs/display.xml'"
 adb logcat -c
 adb shell am start -W -n "$APP/.MainActivity" --ez previewSettings true >/dev/null
-tap '速度・座標・時刻'
-sleep 1
+# Read controls from the active dialog, not stale layout coordinates.
+tap_settings_control() {
+  local title=$1 stage=$2 coords x y
+  for _ in {1..7}; do
+    adb shell rm -f /sdcard/gps-parity-settings.xml
+    adb shell uiautomator dump /sdcard/gps-parity-settings.xml >/dev/null || true
+    adb exec-out cat /sdcard/gps-parity-settings.xml > "screenshots/android-settings-$stage.xml" 2>/dev/null || true
+    if coords=$(python3 - "$title" "screenshots/android-settings-$stage.xml" <<'PYSETTINGSUI'
+import re, sys, xml.etree.ElementTree as E
+title, path = sys.argv[1:]
+try:
+    root = E.parse(path).getroot()
+except E.ParseError:
+    sys.exit(1)
+parents = {c:p for p in root.iter() for c in p}
+for n in root.iter('node'):
+    if n.get('package') != 'com.goldenfalcons.sailinggps' or title not in (n.get('text'), n.get('content-desc')):
+        continue
+    while n.tag == 'node' and n.get('package') == 'com.goldenfalcons.sailinggps':
+        if n.get('clickable') == 'true' and n.get('enabled') == 'true':
+            coords = re.findall(r'\d+', n.get('bounds', ''))
+            if len(coords) == 4:
+                x1, y1, x2, y2 = map(int, coords)
+                if x2 > x1 and y2 > y1:
+                    print((x1+x2)//2, (y1+y2)//2)
+                    sys.exit(0)
+        if n not in parents:
+            break
+        n = parents[n]
+sys.exit(1)
+PYSETTINGSUI
+    ); then
+      read -r x y <<< "$coords"
+      adb shell input tap "$x" "$y"
+      return
+    fi
+    sleep 1
+  done
+  adb exec-out screencap -p > "screenshots/Android-settings-$stage-failed.png"
+  echo "Could not find a live settings control: $title" >&2
+  return 1
+}
+tap_settings_control '速度・座標・時刻' section
+tap_settings_control '12時間表示' twelve-hour
+settings_saved=false
+for _ in {1..10}; do
+  adb exec-out run-as "$APP" cat shared_prefs/display.xml > screenshots/android-settings-before-restart.xml
+  if grep -Eq 'name="twelveHourClock"[[:space:]]+value="true"' screenshots/android-settings-before-restart.xml; then
+    settings_saved=true
+    break
+  fi
+  sleep 1
+done
 adb exec-out screencap -p > screenshots/Android-detailed-settings.png
-tap '12時間表示'
-sleep 1
+[[ $settings_saved == true ]] || { echo '12-hour switch did not persist before restarting' >&2; exit 1; }
 adb shell am force-stop "$APP"
-adb exec-out run-as "$APP" cat shared_prefs/display.xml > /tmp/native-settings.xml
+adb shell am start -W -n "$APP/.MainActivity" >/dev/null
+adb exec-out run-as "$APP" cat shared_prefs/display.xml > screenshots/android-settings-after-restart.xml
 python3 - <<'PY'
 import xml.etree.ElementTree as ET
-prefs = ET.parse('/tmp/native-settings.xml').getroot()
+prefs = ET.parse('screenshots/android-settings-after-restart.xml').getroot()
 assert any(n.get('name') == 'twelveHourClock' and n.get('value') == 'true' for n in prefs)
 PY
+adb shell am force-stop "$APP"
+printf '%s\n' 'PASS Android settings: 12-hour switch saved and survived relaunch.' > screenshots/android-settings-actions.txt
 
 # In signal mode the same date/time form can be cancelled, or schedule a future exact minute.
 printf '%s' '<map><int name="displayMode" value="4"/><boolean name="signalHornEnabled" value="false"/></map>' | adb shell run-as "$APP" sh -c "'cat > shared_prefs/display.xml'"

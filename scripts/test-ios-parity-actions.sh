@@ -90,6 +90,7 @@ printf '%s' 'SYNTHETIC COPY FIXTURE (not a coordinate)' | xcrun simctl pbcopy "$
 test_log="$(mktemp)"
 xcodebuild -project SailingGPS.xcodeproj -scheme SailingGPS -destination "id=$DEVICE" \
   -configuration Debug -derivedDataPath build -parallel-testing-enabled NO -resultBundlePath parity-actions.xcresult \
+  -skip-testing:SailingGPSUITests/NativeParityActions/testCompactModeMenuOpensAllSixModes \
   -only-testing:SailingGPSUITests/NativeParityActions CODE_SIGNING_ALLOWED=NO test | tee "$test_log" || test_status=$?
 # XCTest captures the displayed value after each real button tap. Read the
 # independent system pasteboard, not the coordinate formatter or app state.

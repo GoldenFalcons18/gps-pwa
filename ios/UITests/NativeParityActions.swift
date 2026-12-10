@@ -908,9 +908,23 @@ final class NativeParityActions: XCTestCase {
     }
 
     func testMenuOpensAllSixModesAndCancelsWithoutChangingMode() {
+        verifyModeMenu(compact: false)
+    }
+
+    func testCompactModeMenuOpensAllSixModes() {
+        verifyModeMenu(compact: true)
+    }
+
+    private func verifyModeMenu(compact: Bool) {
         let app = makeParityApp()
         app.launchArguments = ["-displayMode", "3"]
         app.launch()
+        if compact {
+            XCTAssertGreaterThan(app.frame.width, 0)
+            XCTAssertLessThanOrEqual(app.frame.width, 390, "Expected a compact iPhone in portrait: \(app.frame)")
+            XCTAssertGreaterThan(app.frame.height, app.frame.width)
+            print("Compact iPhone viewport: \(app.frame.width) x \(app.frame.height) points")
+        }
         let modes = ["スピードメーター", "ナビゲーション", "セーリング", "タイマー", "シグナル", "風・マーク記録"]
         let nav = app.buttons.matching(NSPredicate(
             format: "label IN %@", ["メニュー", "ウェイポイント・設定メニュー"]
@@ -942,12 +956,20 @@ final class NativeParityActions: XCTestCase {
             XCTAssertTrue(tile.waitForExistence(timeout: 12), app.debugDescription)
             tile.tap()
             XCTAssertTrue(selector.waitForExistence(timeout: 12), app.debugDescription)
-            for name in modes {
-                XCTAssertTrue(chooseButton(name).exists, "Missing mode: \(name)")
+            if !compact {
+                for name in modes {
+                    XCTAssertTrue(chooseButton(name).exists, "Missing mode: \(name)")
+                }
             }
         }
         mainMenu()
         chooseMode()
+        if compact {
+            let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            attachment.name = "Compact-iPhone-mode-picker"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
         tap(app, "キャンセル")
         XCTAssertTrue(selector.waitForNonExistence(timeout: 12))
         chooseMode() // the parent menu must still be open
@@ -958,7 +980,15 @@ final class NativeParityActions: XCTestCase {
         for name in modes {
             mainMenu()
             chooseMode()
-            chooseButton(name).tap()
+            let button = chooseButton(name)
+            if compact {
+                for _ in 0..<5 {
+                    if button.exists && button.isHittable { break }
+                    app.swipeUp()
+                }
+                XCTAssertTrue(button.exists && button.isHittable, "Unreachable compact mode: \(name)")
+            }
+            button.tap()
             XCTAssertTrue(selector.waitForNonExistence(timeout: 12))
             if name == "風・マーク記録" {
                 XCTAssertTrue(app.navigationBars[name].firstMatch.waitForExistence(timeout: 12))
@@ -967,7 +997,7 @@ final class NativeParityActions: XCTestCase {
             } else {
                 confirmMode(name)
             }
-            print("PASS iPhone menu mode: \(name)")
+            print("PASS iPhone \(compact ? "compact " : "")menu mode: \(name)")
         }
     }
 

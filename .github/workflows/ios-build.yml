@@ -49,6 +49,44 @@ jobs:
           name: iPhone-native-interaction-evidence
           path: ios/parity-action-evidence/
           if-no-files-found: ignore
+      - name: Verify six-mode menu on a narrow iPhone with larger text
+        timeout-minutes: 15
+        working-directory: ios
+        run: |
+          set -euo pipefail
+          mkdir -p compact-parity-evidence
+          RUNTIME=$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; print(next(r["identifier"] for r in reversed(json.load(sys.stdin)["runtimes"]) if r["isAvailable"] and ".iOS-27" in r["identifier"]))')
+          types=$(xcrun simctl list devicetypes -j | python3 -c 'import json,sys; print("\n".join(t["identifier"] for t in json.load(sys.stdin)["devicetypes"]))')
+          compact=
+          for type in iPhone-SE-3rd-generation iPhone-13-mini iPhone-16e iPhone-17e; do
+            identifier="com.apple.CoreSimulator.SimDeviceType.$type"
+            grep -Fxq "$identifier" <<< "$types" || continue
+            if compact=$(xcrun simctl create Parity-Compact "$identifier" "$RUNTIME"); then
+              echo "$identifier" > compact-parity-evidence/device.txt
+              break
+            fi
+          done
+          [[ -n "$compact" ]] || { echo 'No compatible narrow iPhone device type in the installed simulator runtime.' >&2; exit 1; }
+          trap 'xcrun simctl shutdown "$compact" || true; xcrun simctl delete "$compact" || true' EXIT
+          xcrun simctl boot "$compact"
+          xcrun simctl bootstatus "$compact" -b
+          xcrun simctl install "$compact" build/Build/Products/Debug-iphonesimulator/SailingGPS.app
+          xcrun simctl privacy "$compact" grant location-always com.goldenfalcons.sailinggps
+          xcrun simctl ui "$compact" content_size extra-extra-large
+          xcrun simctl ui "$compact" content_size | tee compact-parity-evidence/text-size.txt
+          grep -Eiq '(^|[[:space:]:])extra-extra-large([[:space:]]|$)' compact-parity-evidence/text-size.txt
+          xcodebuild -project SailingGPS.xcodeproj -scheme SailingGPS -destination "id=$compact" \
+            -configuration Debug -derivedDataPath build -parallel-testing-enabled NO \
+            -only-testing:SailingGPSUITests/NativeParityActions/testCompactModeMenuOpensAllSixModes \
+            -resultBundlePath compact-parity-evidence/compact-menu.xcresult CODE_SIGNING_ALLOWED=NO test |
+            tee compact-parity-evidence/compact-menu.log
+          grep -cF 'PASS iPhone compact menu mode:' compact-parity-evidence/compact-menu.log | grep -Fxq 6
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iPhone-compact-menu-evidence
+          path: ios/compact-parity-evidence/
+          if-no-files-found: ignore
       - name: Capture Watch navigation and speed previews
         id: watch-capture
         if: ${{ !cancelled() }}
