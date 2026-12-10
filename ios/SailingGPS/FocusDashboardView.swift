@@ -98,6 +98,7 @@ struct FocusDashboardView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("モード切替")
+            .accessibilityValue(modeName)
             HStack(spacing: 4) {
                 Circle()
                     .fill(recording ? Color.green : (recordingPaused ? Color.orange : Color.gray))

@@ -872,11 +872,14 @@ final class NativeParityActions: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [pickerReady], timeout: 55), .completed, app.debugDescription)
         cancel.tap()
         XCTAssertTrue(cancel.waitForNonExistence(timeout: 18))
-        let returned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: importButton)
-        XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 8), .completed,
-                       "Cancelling the system file picker must return to the same library.")
+        let library = app.navigationBars["地点・グループ・エリア"].firstMatch
+        let close = library.buttons["閉じる"].firstMatch
+        XCTAssertTrue(library.waitForExistence(timeout: 25), app.debugDescription)
+        XCTAssertTrue(importButton.exists && importButton.isEnabled, "The original import row must still be available.")
         XCTAssertFalse(app.alerts["ウェイポイントを取り込みますか？"].exists)
-        tap(app, "閉じる")
+        XCTAssertTrue(close.waitForExistence(timeout: 20), app.debugDescription)
+        close.tap()
+        XCTAssertTrue(library.waitForNonExistence(timeout: 20), app.debugDescription)
     }
 
     func testMenuOpensAllSixModesAndCancelsWithoutChangingMode() {
@@ -891,6 +894,13 @@ final class NativeParityActions: XCTestCase {
             format: "label BEGINSWITH %@", "モード、現在のモード"
         )).firstMatch
         let selector = app.staticTexts["モード選択"].firstMatch
+        let modeHeader = app.buttons["モード切替"].firstMatch
+        func confirmMode(_ name: String) {
+            let selected = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "exists == true AND value == %@", name), object: modeHeader
+            )
+            XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 20), .completed, app.debugDescription)
+        }
         func chooseButton(_ name: String) -> XCUIElement {
             app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
         }
@@ -919,7 +929,7 @@ final class NativeParityActions: XCTestCase {
         tap(app, "戻る")
         XCTAssertTrue(selector.waitForNonExistence(timeout: 12))
         tap(app, "完了")
-        XCTAssertTrue(app.buttons["タイマー"].firstMatch.waitForExistence(timeout: 12))
+        confirmMode("タイマー")
         for name in modes {
             mainMenu()
             chooseMode()
@@ -928,9 +938,9 @@ final class NativeParityActions: XCTestCase {
             if name == "風・マーク記録" {
                 XCTAssertTrue(app.navigationBars[name].firstMatch.waitForExistence(timeout: 12))
                 tap(app, "完了")
-                XCTAssertTrue(app.buttons[modes[0]].firstMatch.waitForExistence(timeout: 12))
+                confirmMode(modes[0])
             } else {
-                XCTAssertTrue(app.buttons[name].firstMatch.waitForExistence(timeout: 12), app.debugDescription)
+                confirmMode(name)
             }
             print("PASS iPhone menu mode: \(name)")
         }

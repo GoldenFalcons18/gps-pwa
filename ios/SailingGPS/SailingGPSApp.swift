@@ -1055,6 +1055,7 @@ struct ContentView: View {
                 Text(["スピードメーター","ナビゲーション","セーリング","タイマー","シグナル","風・マーク記録"][min(max(mode, 0), 5)])
                     .font(.system(size: 29, weight: .medium)).minimumScaleFactor(0.6).lineLimit(1).foregroundStyle(.orange)
             }.buttonStyle(.plain).accessibilityLabel("モード切替")
+                .accessibilityValue(["スピードメーター","ナビゲーション","セーリング","タイマー","シグナル","風・マーク記録"][min(max(mode, 0), 5)])
             HStack(spacing: 4) {
                 Circle().fill(gps.recording ? Color.green : (gps.recordingPaused ? Color.orange : Color.gray)).frame(width: 8, height: 8)
                 Text(gps.recording ? "記録中" : (gps.recordingPaused ? "一時停止" : "停止中"))
