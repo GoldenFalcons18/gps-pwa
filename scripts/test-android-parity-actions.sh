@@ -1314,18 +1314,22 @@ def adb(*args):
 def shell(*args):
     return adb("shell", *args)
 
-def scan(stage, query):
-    for _ in range(6):
+prefix = "android-track-delete"
+
+def scan(stage, query, scroll=False):
+    for attempt in range(7 if scroll else 6):
         try:
             shell("uiautomator", "dump", remote)
             xml = adb("exec-out", "cat", remote)
             result = query(ET.fromstring(xml))
             if result is not None:
-                Path("screenshots", f"android-track-delete-{stage}.xml").write_bytes(xml)
+                Path("screenshots", f"{prefix}-{stage}.xml").write_bytes(xml)
                 return result
         except (subprocess.SubprocessError, ET.ParseError):
             pass
         time.sleep(.5)
+        if scroll and attempt > 0:
+            shell("input", "swipe", 320, 880, 320, 480, 350)
     raise AssertionError("No live UI match: " + stage)
 
 def match(root, predicate):
@@ -1458,33 +1462,67 @@ def open_main_mode_menu():
     touch(scan("mode-menu", lambda root: match(root, lambda n:
         n.get("resource-id") in (f"{app}:id/btnMenu", f"{app}:id/btnFocusMenu"))))
 
-def open_mode_picker():
+def open_mode_picker(compact=False):
     touch(scan("mode-tile", lambda root: mode_button(root, "モード")))
     def picker(root):
         visible = [mode_label(n) for n in root.iter("node") if n.get("clickable") == "true" and mode_label(n) in names]
-        return True if has_text(root, "モード選択") and visible == names else None
+        return True if has_text(root, "モード選択") and (bool(visible) if compact else visible == names) else None
     scan("mode-picker", picker)
 
-previous = scan("mode-initial-title", mode_title).get("text")
-open_main_mode_menu()
-open_mode_picker()
-touch(scan("mode-cancel", lambda root: mode_button(root, "キャンセル")))
-open_mode_picker()  # parent must still be open
-touch(scan("mode-back", lambda root: mode_button(root, "戻る")))
-touch(scan("mode-done", lambda root: mode_button(root, "完了")))
-scan("mode-unchanged", lambda root: mode_title(root, previous))
-for index, name in enumerate(names):
+def exercise_mode_menu(compact=False):
+    def action(stage, label):
+        return scan(stage, lambda root: mode_button(root, label),
+                    scroll=compact and label in names)
+
+    previous = scan("mode-initial-title", mode_title).get("text")
     open_main_mode_menu()
-    open_mode_picker()
-    touch(scan(f"mode-select-{index}", lambda root: mode_button(root, name)))
-    if index == 5:
-        scan("mode-wind-mark-screen", lambda root: True if
-             has_text(root, name) and mode_button(root, "完了") is not None else None)
-        touch(scan("mode-wind-mark-done", lambda root: mode_button(root, "完了")))
-        scan("mode-wind-return", lambda root: mode_title(root, names[0]))
-    else:
-        scan(f"mode-dashboard-{index}", lambda root: mode_title(root, name))
-    print("PASS Android menu mode: " + name)
+    open_mode_picker(compact)
+    touch(action("mode-cancel", "キャンセル"))
+    open_mode_picker(compact)  # parent must still be open
+    touch(action("mode-back", "戻る"))
+    touch(action("mode-done", "完了"))
+    scan("mode-unchanged", lambda root: mode_title(root, previous))
+    for index, name in enumerate(names):
+        open_main_mode_menu()
+        open_mode_picker(compact)
+        touch(action(f"mode-select-{index}", name))
+        if index == 5:
+            scan("mode-wind-mark-screen", lambda root: True if
+                 has_text(root, name) and mode_button(root, "完了") is not None else None)
+            touch(action("mode-wind-mark-done", "完了"))
+            scan("mode-wind-return", lambda root: mode_title(root, names[0]))
+        else:
+            scan(f"mode-dashboard-{index}", lambda root: mode_title(root, name))
+        print(("PASS Android compact menu mode: " if compact else "PASS Android menu mode: ") + name)
+
+exercise_mode_menu()
 Path("screenshots/android-mode-menu.txt").write_text("\n".join(names) + "\n")
+original = {
+    command: re.search(rb"Override \w+: (\S+)", shell("wm", command))
+    for command in ("size", "density")
+}
+font = shell("settings", "get", "system", "font_scale").decode().strip()
+try:
+    shell("am", "force-stop", app)
+    shell("wm", "size", "640x1280")
+    shell("wm", "density", "320")
+    shell("settings", "put", "system", "font_scale", "1.3")
+    assert b"Override size: 640x1280" in shell("wm", "size")
+    assert b"Override density: 320" in shell("wm", "density")
+    assert shell("settings", "get", "system", "font_scale").strip() == b"1.3"
+    shell("am", "start", "-W", "-n", f"{app}/.MainActivity")
+    prefix = "android-mode-compact"
+    exercise_mode_menu(compact=True)
+    Path("screenshots/android-mode-compact.txt").write_text(
+        "320 dp portrait; system font scale 1.3; six selections, Cancel, Back and Done passed.\n"
+        + "\n".join(names) + "\n")
+finally:
+    shell("am", "force-stop", app)
+    for command, match_override in original.items():
+        shell("wm", command, match_override.group(1).decode() if match_override else "reset")
+    if font and font != "null":
+        shell("settings", "put", "system", "font_scale", font)
+    else:
+        shell("settings", "delete", "system", "font_scale")
 shell("rm", "-f", remote)
 PYTRACKDELETE
