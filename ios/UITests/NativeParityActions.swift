@@ -856,6 +856,49 @@ final class NativeParityActions: XCTestCase {
         XCTAssertTrue(app.buttons["新しいGPS記録を開始"].firstMatch.waitForExistence(timeout: 8))
     }
 
+    func testTrackListDeletionCancelConfirmAndRelaunch() {
+        let app = makeParityApp()
+        app.launchArguments = ["-displayMode", "0"]
+        app.launch()
+        let menu = app.buttons["メニュー"].firstMatch
+        let listTile = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "航跡一覧")).firstMatch
+        let title = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "航跡一覧（")).firstMatch
+        let target = app.buttons["track-delete-parity-synthetic-track.csv"].firstMatch
+        let confirm = app.alerts["航跡を削除"].firstMatch
+        func openTrackList() {
+            XCTAssertTrue(menu.waitForExistence(timeout: 12), app.debugDescription)
+            menu.tap()
+            XCTAssertTrue(listTile.waitForExistence(timeout: 12), app.debugDescription)
+            listTile.tap()
+            XCTAssertTrue(title.waitForExistence(timeout: 12), app.debugDescription)
+        }
+        openTrackList()
+        let countBefore = title.label
+        if !target.isHittable { app.swipeUp() }
+        XCTAssertTrue(target.isHittable, app.debugDescription)
+        target.tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertTrue(confirm.staticTexts["parity-synthetic-track"].exists, confirm.debugDescription)
+        confirm.buttons["キャンセル"].tap()
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 12))
+        XCTAssertEqual(title.label, countBefore)
+        XCTAssertTrue(target.isHittable)
+        target.tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertTrue(confirm.staticTexts["parity-synthetic-track"].exists)
+        confirm.buttons["削除"].tap()
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 12))
+        XCTAssertTrue(target.waitForNonExistence(timeout: 12))
+        let countAfter = title.label
+        XCTAssertNotEqual(countAfter, countBefore)
+        app.terminate()
+        app.launch()
+        openTrackList()
+        XCTAssertEqual(title.label, countAfter)
+        XCTAssertFalse(target.exists)
+        print("Track deletion: cancel kept the selected disposable track; confirm removed it across app restart")
+    }
+
     func testWindAndMarkShare() {
         let app = makeParityApp()
         app.launchArguments = ["-displayMode", "0", "--preview-wind-mark-log"]

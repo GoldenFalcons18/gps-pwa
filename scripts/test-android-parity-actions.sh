@@ -1290,3 +1290,104 @@ assert saved['format'] == 'sailing-gps-waypoints'
 assert [p['name'] for p in saved['waypoints']] == ['PARITY IMPORT A'], saved
 PYMAPTRANSFER
 printf '%s\n' 'PASS Android UI: real file selection, confirmation cancellation, import, duplicate suppression and group-scoped file save.' > screenshots/android-map-transfer.txt
+
+trap - EXIT
+
+# Exercise single-track removal through the real list, after checking the two
+# tracks produced by the recording test. Only the third synthetic row may go.
+TRACK_FIXTURE=files/tracks/parity-synthetic-track.csv
+case "$(adb get-serialno)" in emulator-*) ;; *) exit 1 ;; esac
+adb shell am force-stop "$APP"
+printf '%s\n' '# synthetic deletion fixture' | adb shell run-as "$APP" sh -c "'cat > $TRACK_FIXTURE'"
+adb exec-out run-as "$APP" sha256sum "files/tracks/$FIRST" "files/tracks/$SECOND" "$TRACK_FIXTURE" > /tmp/track-delete-before.txt
+adb shell am start -W -n "$APP/.MainActivity" >/dev/null
+python3 - "$APP" "$FIRST" "$SECOND" "$TRACK_FIXTURE" <<'PYTRACKDELETE'
+import re, subprocess, sys, time, xml.etree.ElementTree as ET
+from pathlib import Path
+app, first, second, fixture = sys.argv[1:]
+remote = "/sdcard/gps-parity-track-delete.xml"
+base = "parity-synthetic-track"
+
+def adb(*args):
+    return subprocess.check_output(["adb", *map(str,args)], timeout=14)
+
+def shell(*args):
+    return adb("shell", *args)
+
+def scan(stage, query):
+    for _ in range(6):
+        try:
+            shell("uiautomator", "dump", remote)
+            xml = adb("exec-out", "cat", remote)
+            result = query(ET.fromstring(xml))
+            if result is not None:
+                Path("screenshots", f"android-track-delete-{stage}.xml").write_bytes(xml)
+                return result
+        except (subprocess.SubprocessError, ET.ParseError):
+            pass
+        time.sleep(.5)
+    raise AssertionError("No live UI match: " + stage)
+
+def match(root, predicate):
+    return next((n for n in root.iter("node") if predicate(n)), None)
+
+def touch(n):
+    a,b,c,d = map(int, re.findall(r"[0-9]+", n.get("bounds", "")))
+    assert c>a and d>b, n.attrib
+    shell("input", "tap", (a+c)//2, (b+d)//2)
+
+def has_text(root, text):
+    return match(root, lambda n: n.get("text") == text) is not None
+
+def open_list():
+    options = scan("menu-button", lambda root: match(root, lambda n:
+        n.get("resource-id") in (f"{app}:id/btnMenu", f"{app}:id/btnFocusMenu")))
+    touch(options)
+    tile = scan("menu-tile", lambda root: match(root, lambda n:
+        n.get("text", "").startswith("航跡一覧") and n.get("clickable") == "true"))
+    touch(tile)
+
+def fixture_delete(root):
+    label = match(root, lambda n: n.get("text") == base)
+    if label is None:
+        return None
+    parents = {child: parent for parent in root.iter() for child in parent}
+    while label in parents:
+        label = parents[label]
+        controls = [n for n in label.iter("node") if n.get("text") == "削除" and n.get("clickable") == "true"]
+        if controls:
+            assert len(controls)==1, [n.attrib for n in controls]
+            return controls[0]
+    return None
+
+def alert_button(root, label):
+    if has_text(root, "航跡を削除") and has_text(root, base+" の航跡を削除しますか？"):
+        return match(root, lambda n: n.get("text") == label and n.get("clickable") == "true")
+
+def current_hashes(include_fixture):
+    paths = [f"files/tracks/{first}", f"files/tracks/{second}"]
+    return adb("exec-out", "run-as", app, "sha256sum", *paths, *([fixture] if include_fixture else []))
+
+initial = Path("/tmp/track-delete-before.txt").read_bytes()
+open_list()
+touch(scan("row-before", fixture_delete))
+touch(scan("confirmation-cancel", lambda root: alert_button(root, "キャンセル")))
+scan("row-after-cancel", lambda root: fixture_delete(root) if not has_text(root, "航跡を削除") else None)
+assert current_hashes(True) == initial, "Cancelling changed saved tracks"
+touch(scan("row-before-confirm", fixture_delete))
+touch(scan("confirmation-delete", lambda root: alert_button(root, "削除")))
+def after(root):
+    return True if has_text(root, "航跡一覧（2件）") and not has_text(root, base) else None
+scan("after", after)
+shell("run-as", app, "test", "!", "-e", fixture)
+shell("am", "force-stop", app)
+shell("am", "start", "-W", "-n", f"{app}/.MainActivity")
+open_list()
+scan("after-relaunch", after)
+shell("run-as", app, "test", "!", "-e", fixture)
+unchanged = current_hashes(False)
+assert unchanged.splitlines() == initial.splitlines()[:2], "Deleting one row changed a different track"
+Path("screenshots/android-track-delete.txt").write_text(
+    "PASS Android: UI cancellation retained three byte-identical files; confirming removed only the chosen fixture and survived restart.\n")
+shell("rm", "-f", remote)
+PYTRACKDELETE

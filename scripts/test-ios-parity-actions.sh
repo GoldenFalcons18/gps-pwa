@@ -14,7 +14,10 @@ mkdir -p parity-action-evidence
 case "$DATA" in */CoreSimulator/Devices/*/data/Containers/Data/Application/*) ;; *) exit 1 ;; esac
 rm -f "$DATA"/tmp/SailingGPS-waypoints-*.json "$DATA/tmp/parity-withhold-location"
 rm -rf "$DATA/Documents/tracks" "$DATA/Documents/active-track.txt" "$DATA/Documents/wind-mark-logs" "$DATA/tmp/shared-csv"
-mkdir -p "$DATA/Documents/wind-mark-logs"
+mkdir -p "$DATA/Documents/wind-mark-logs" "$DATA/Documents/tracks"
+# No timestamp means the synthetic track is labeled by basename in the real
+# list. It cannot be mistaken for either of the live recording-test files.
+printf '%s\n' '# synthetic deletion fixture' > "$DATA/Documents/tracks/parity-synthetic-track.csv"
 printf '%s' '[{"date":"2026-01-01","time":"10:15:00","mark_tag":"DELETE-MARK","latitude":0.01,"longitude":0.05}]' > "$DATA/Documents/wind-mark-logs/mark-log.json"
 printf '%s' '[{"date":"2026-01-01","time":"10:15:00","latitude":0.01,"longitude":0.05,"wind_from_deg":270,"wind_speed_kn":12},{"time":"2026-12-08T23:40:00Z","latitude":0.017,"longitude":0.061,"wind_from_deg":215,"wind_speed_kn":9.25},{"time":"17:38:00","latitude":0.018,"longitude":0.062,"wind_from_deg":14,"wind_speed_kn":7.25}]' > "$DATA/Documents/wind-mark-logs/wind-log.json"
 # Feed real simulated Core Location fixes; pause once the endpoint test has
@@ -113,6 +116,7 @@ python3 - <<'PY' || content_status=$?
 import csv,os
 from pathlib import Path
 container=Path(os.environ["DATA"])
+assert not (container/"Documents/tracks/parity-synthetic-track.csv").exists(), "Confirmed track returned after restart"
 tracks=sorted((container/"Documents/tracks").glob("*.csv"))
 assert len(tracks)==2,tracks
 assert tracks[0].read_text().count("#session\n")==2,tracks[0]
