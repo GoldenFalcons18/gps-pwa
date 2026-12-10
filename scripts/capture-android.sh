@@ -440,7 +440,80 @@ if grep -Fq 'EDIT input=' screenshots/hidden-waypoint-long-press.log; then
   echo 'A hidden pin opened its editor instead of generic map actions.' >&2
   exit 1
 fi
-adb shell input keyevent KEYCODE_BACK
+# Compare the displayed map value to what the system pastes into a blank
+# editor field. Use only the emulator clipboard and cancel the draft.
+python3 - "$WP_X" "$WP_Y" <<'PYCLIP'
+import re, subprocess, sys, time, xml.etree.ElementTree as ET
+from pathlib import Path
+
+root = Path("screenshots")
+pattern = re.compile(r"[0-9]+°[0-9]+\.[0-9]{4}′[NS], [0-9]+°[0-9]+\.[0-9]{4}′[EW]")
+remote = "/sdcard/gps-parity-clipboard.xml"
+
+def shell(*args):
+    subprocess.run(["adb", "shell", *map(str, args)], check=True, timeout=12)
+
+def snapshot(label, select):
+    for _ in range(5):
+        try:
+            subprocess.run(["adb", "shell", "uiautomator", "dump", remote],
+                           capture_output=True, check=True, timeout=12)
+            data = subprocess.check_output(["adb", "exec-out", "cat", remote], timeout=5)
+            nodes = list(ET.fromstring(data).iter("node"))
+            result = select(nodes)
+            if result is not None:
+                (root / (label + ".xml")).write_bytes(data)
+                return result
+        except (subprocess.SubprocessError, ET.ParseError):
+            pass
+        time.sleep(0.5)
+    raise AssertionError("Missing accessible element: " + label)
+
+def field(n):
+    return n.get("class") == "android.widget.EditText" and n.get("content-desc") == "注記"
+
+def center(bounds):
+    a,b,c,d = map(int, re.findall(r"[0-9]+", bounds))
+    assert c > a and d > b, bounds
+    return (a+c)//2, (b+d)//2
+
+def tap(n):
+    shell("input", "tap", *center(n["bounds"]))
+
+def find_action(nodes, label):
+    return next((n.attrib for n in nodes if n.get("text") == label and
+                 n.get("clickable") == "true"), None)
+
+def map_value(nodes):
+    copy = find_action(nodes, "座標をコピー")
+    coords = [n.get("text") for n in nodes if pattern.fullmatch(n.get("text", ""))]
+    return (coords[0], copy) if len(coords) == 1 and copy else None
+
+expected, copy = snapshot("android-map-copy-display", map_value)
+tap(copy)
+# Dismissal returns to the same map. Reopen actions and create a draft,
+# with an empty note unrelated to the displayed coordinate.
+x,y = sys.argv[1:]
+time.sleep(1)
+shell("input", "swipe", x, y, x, y, 1000)
+create = snapshot("android-map-copy-create", lambda nodes: find_action(nodes, "ここにウェイポイントを作成"))
+tap(create)
+note = snapshot("android-map-copy-blank-note", lambda nodes: next(
+    (n.attrib for n in nodes if field(n) and n.get("text", "") in ("", "注記")), None))
+tap(note)
+# Android's standard paste key inserts from the system clipboard.
+shell("input", "keyevent", "KEYCODE_PASTE")
+pasted = snapshot("android-map-copy-pasted-note", lambda nodes: next(
+    (n.get("text") for n in nodes if field(n) and n.get("text") not in ("", "注記", None)), None))
+assert pasted == expected, (expected, pasted)
+(root/"android-map-clipboard.txt").write_text(
+    f"PASS Android: copied coordinate exactly matches the displayed coordinate: {pasted}\n",
+    encoding="utf-8")
+shell("input", "keyevent", "KEYCODE_BACK")
+cancel = snapshot("android-map-copy-cancel", lambda nodes: find_action(nodes, "キャンセル"))
+tap(cancel)
+shell("rm", "-f", remote)
+PYCLIP
 adb shell run-as "$APP" cat shared_prefs/waypoints.xml > screenshots/hidden-waypoint-after-cancel.xml
 cmp screenshots/tap-waypoints.xml screenshots/hidden-waypoint-after-cancel.xml
 printf '%s\n' 'PASS: long-pressing the projected hidden pin offered generic map actions and did not edit or change the pin.' >> screenshots/android-live-map-gesture.txt

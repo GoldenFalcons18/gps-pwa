@@ -82,9 +82,29 @@ PYFIX
 FIX_FEED=$!
 trap 'kill "$FIX_FEED" 2>/dev/null || true' EXIT
 test_status=0
+# Use only the disposable simulator's pasteboard, never the host clipboard.
+printf '%s' 'SYNTHETIC COPY FIXTURE (not a coordinate)' | xcrun simctl pbcopy "$DEVICE"
+test_log="$(mktemp)"
 xcodebuild -project SailingGPS.xcodeproj -scheme SailingGPS -destination "id=$DEVICE" \
   -configuration Debug -derivedDataPath build -parallel-testing-enabled NO -resultBundlePath parity-actions.xcresult \
-  -only-testing:SailingGPSUITests/NativeParityActions CODE_SIGNING_ALLOWED=NO test || test_status=$?
+  -only-testing:SailingGPSUITests/NativeParityActions CODE_SIGNING_ALLOWED=NO test | tee "$test_log" || test_status=$?
+# XCTest captures the displayed value after each real button tap. Read the
+# independent system pasteboard, not the coordinate formatter or app state.
+copy_status=0
+xcrun simctl pbpaste "$DEVICE" > parity-action-evidence/map-clipboard-actual.txt || copy_status=$?
+python3 - "$test_log" <<'PYCOPY' || copy_status=$?
+from pathlib import Path
+import re, sys
+evidence = Path('parity-action-evidence')
+text = Path(sys.argv[1]).read_text(errors='replace')
+values = re.findall(r'(?m)^QA_MAP_COPY_DISPLAY: ([0-9]+°[0-9]+\.[0-9]{4}′[NS], [0-9]+°[0-9]+\.[0-9]{4}′[EW])\s*$', text)
+assert len(set(values)) > 1, values
+(evidence/'map-clipboard-expected.txt').write_bytes(values[-1].encode('utf-8'))
+actual = (evidence/'map-clipboard-actual.txt').read_bytes()
+assert actual == values[-1].encode('utf-8'), (actual, values[-1])
+print(f"PASS iPhone: map coordinate copied byte-for-byte: {values[-1]}")
+PYCOPY
+rm -f "$test_log"
 kill -0 "$FIX_FEED"
 DATA=$(xcrun simctl get_app_container "$DEVICE" "$APP" data)
 export DATA
@@ -188,4 +208,5 @@ assert float(wind[-1]["wind_from_deg"])==0 and float(wind[-1]["wind_speed_kn"])=
 PY
 
 if (( test_status != 0 )); then exit "$test_status"; fi
+if (( copy_status != 0 )); then exit "$copy_status"; fi
 exit "$content_status"

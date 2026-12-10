@@ -487,6 +487,7 @@ final class NativeParityActions: XCTestCase {
             XCTAssertTrue(copy.isHittable)
             copy.tap()
             XCTAssertTrue(action.waitForNonExistence(timeout: 8))
+            print("QA_MAP_COPY_DISPLAY: \(label)")
             return label
         }
         let before = readPressedCoordinate(left, name: "OpenFreeMap before drag")
