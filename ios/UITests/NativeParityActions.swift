@@ -1036,6 +1036,9 @@ final class NativeParityActions: XCTestCase {
                     windTab.tap()
                     XCTAssertTrue(app.textFields["wind-direction"].waitForExistence(timeout: 10),
                                   "Wind tab must receive a real tap before closing")
+                    XCTAssertTrue(app.frame.contains(done.frame))
+                    XCTAssertGreaterThan(done.frame.midY, app.frame.midY,
+                                         "Enlarged-text Done must be in the reachable footer")
                 }
                 done.tap()
                 if !title.waitForNonExistence(timeout: 15) {

@@ -44,6 +44,18 @@ struct WindMarkLogView: View {
     @State private var selectedDay = ""
     @State private var deletingDay: String?
     @FocusState private var editing: Bool
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    private var doneButton: some View {
+        Button(action: onClose) {
+            Text("完了")
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.orange)
+        .accessibilityIdentifier("wind-mark-done")
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -54,20 +66,13 @@ struct WindMarkLogView: View {
                     .padding(.horizontal, 72)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("wind-mark-title")
-                HStack {
-                    Spacer(minLength: 0)
-                    Button {
-                        onClose()
-                    } label: {
-                        Text("完了")
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
+                if textSize < .xxLarge {
+                    HStack {
+                        Spacer(minLength: 0)
+                        doneButton
                     }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.orange)
-                    .accessibilityIdentifier("wind-mark-done")
+                    .padding(.horizontal, 16)
                 }
-                .padding(.horizontal, 16)
             }
             .frame(minHeight: 44)
             .frame(maxWidth: .infinity)
@@ -128,6 +133,12 @@ struct WindMarkLogView: View {
                 #if DEBUG
                 if ProcessInfo.processInfo.arguments.contains("--preview-wind-tab") { selectedLog = 1 }
                 #endif
+            }
+            if textSize >= .xxLarge {
+                doneButton
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
+                    .background(.bar)
             }
         }
         .alert(deletingDay == nil ? "風・マークの記録を全削除しますか？" : "選んだ日の記録を削除しますか？",
