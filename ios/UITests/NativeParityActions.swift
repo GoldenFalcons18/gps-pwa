@@ -879,6 +879,63 @@ final class NativeParityActions: XCTestCase {
         tap(app, "閉じる")
     }
 
+    func testMenuOpensAllSixModesAndCancelsWithoutChangingMode() {
+        let app = makeParityApp()
+        app.launchArguments = ["-displayMode", "3"]
+        app.launch()
+        let modes = ["スピードメーター", "ナビゲーション", "セーリング", "タイマー", "シグナル", "風・マーク記録"]
+        let nav = app.buttons.matching(NSPredicate(
+            format: "label IN %@", ["メニュー", "ウェイポイント・設定メニュー"]
+        )).firstMatch
+        let modeTile = app.buttons.matching(NSPredicate(
+            format: "label BEGINSWITH %@", "モード、現在のモード"
+        )).firstMatch
+        let selector = app.staticTexts["モード選択"].firstMatch
+        func chooseButton(_ name: String) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+        }
+        func mainMenu() {
+            XCTAssertTrue(nav.waitForExistence(timeout: 12), app.debugDescription)
+            if !nav.isHittable { app.swipeUp() }
+            XCTAssertTrue(nav.isHittable, app.debugDescription)
+            nav.tap()
+        }
+        func chooseMode() {
+            let tile = modeTile.exists ? modeTile : app.buttons.matching(NSPredicate(
+                format: "label BEGINSWITH %@ AND label CONTAINS %@", "モード", "現在のモード"
+            )).firstMatch
+            XCTAssertTrue(tile.waitForExistence(timeout: 12), app.debugDescription)
+            tile.tap()
+            XCTAssertTrue(selector.waitForExistence(timeout: 12), app.debugDescription)
+            for name in modes {
+                XCTAssertTrue(chooseButton(name).exists, "Missing mode: \(name)")
+            }
+        }
+        mainMenu()
+        chooseMode()
+        tap(app, "キャンセル")
+        XCTAssertTrue(selector.waitForNonExistence(timeout: 12))
+        chooseMode() // the parent menu must still be open
+        tap(app, "戻る")
+        XCTAssertTrue(selector.waitForNonExistence(timeout: 12))
+        tap(app, "完了")
+        XCTAssertTrue(app.buttons["タイマー"].firstMatch.waitForExistence(timeout: 12))
+        for name in modes {
+            mainMenu()
+            chooseMode()
+            chooseButton(name).tap()
+            XCTAssertTrue(selector.waitForNonExistence(timeout: 12))
+            if name == "風・マーク記録" {
+                XCTAssertTrue(app.navigationBars[name].firstMatch.waitForExistence(timeout: 12))
+                tap(app, "完了")
+                XCTAssertTrue(app.buttons[modes[0]].firstMatch.waitForExistence(timeout: 12))
+            } else {
+                XCTAssertTrue(app.buttons[name].firstMatch.waitForExistence(timeout: 12), app.debugDescription)
+            }
+            print("PASS iPhone menu mode: \(name)")
+        }
+    }
+
     func testRecordingControls() {
         let app = makeParityApp()
         app.launchArguments = ["-displayMode", "0"]

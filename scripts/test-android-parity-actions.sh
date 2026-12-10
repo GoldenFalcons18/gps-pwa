@@ -1439,5 +1439,48 @@ assert adb("exec-out", "run-as", app, "cat", gpx_fixture) == fixture_data
 Path("screenshots/android-selected-track.gpx").write_bytes(gpx)
 print("PASS Android: selected track GPX opened the chooser with exactly two expected points")
 shell("input", "keyevent", "KEYCODE_BACK")
+
+# Select from the actual menu rather than setting displayMode directly.
+names = ["スピードメーター", "ナビゲーション", "セーリング", "タイマー", "シグナル", "風・マーク記録"]
+
+def mode_title(root, expected=None):
+    return match(root, lambda n: n.get("resource-id") == f"{app}:id/tvModeTitle" and
+                 (expected is None or n.get("text") == expected))
+
+def mode_button(root, label):
+    return match(root, lambda n: n.get("text") == label and n.get("clickable") == "true")
+
+def open_main_mode_menu():
+    touch(scan("mode-menu", lambda root: match(root, lambda n:
+        n.get("resource-id") in (f"{app}:id/btnMenu", f"{app}:id/btnFocusMenu"))))
+
+def open_mode_picker():
+    touch(scan("mode-tile", lambda root: mode_button(root, "モード")))
+    def picker(root):
+        visible = [n.get("text") for n in root.iter("node") if n.get("text") in names]
+        return True if has_text(root, "モード選択") and visible == names else None
+    scan("mode-picker", picker)
+
+previous = scan("mode-initial-title", mode_title).get("text")
+open_main_mode_menu()
+open_mode_picker()
+touch(scan("mode-cancel", lambda root: mode_button(root, "キャンセル")))
+open_mode_picker()  # parent must still be open
+touch(scan("mode-back", lambda root: mode_button(root, "戻る")))
+touch(scan("mode-done", lambda root: mode_button(root, "完了")))
+scan("mode-unchanged", lambda root: mode_title(root, previous))
+for index, name in enumerate(names):
+    open_main_mode_menu()
+    open_mode_picker()
+    touch(scan(f"mode-select-{index}", lambda root: mode_button(root, name)))
+    if index == 5:
+        scan("mode-wind-mark-screen", lambda root: True if
+             has_text(root, name) and mode_button(root, "完了") is not None else None)
+        touch(scan("mode-wind-mark-done", lambda root: mode_button(root, "完了")))
+        scan("mode-wind-return", lambda root: mode_title(root, names[0]))
+    else:
+        scan(f"mode-dashboard-{index}", lambda root: mode_title(root, name))
+    print("PASS Android menu mode: " + name)
+Path("screenshots/android-mode-menu.txt").write_text("\n".join(names) + "\n")
 shell("rm", "-f", remote)
 PYTRACKDELETE
