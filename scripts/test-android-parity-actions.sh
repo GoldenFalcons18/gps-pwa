@@ -1447,8 +1447,12 @@ def mode_title(root, expected=None):
     return match(root, lambda n: n.get("resource-id") == f"{app}:id/tvModeTitle" and
                  (expected is None or n.get("text") == expected))
 
+def mode_label(node):
+    # Android's menu button accessible value includes the subtitle on a new line.
+    return node.get("text", "").partition("\n")[0]
+
 def mode_button(root, label):
-    return match(root, lambda n: n.get("text") == label and n.get("clickable") == "true")
+    return match(root, lambda n: mode_label(n) == label and n.get("clickable") == "true")
 
 def open_main_mode_menu():
     touch(scan("mode-menu", lambda root: match(root, lambda n:
@@ -1457,7 +1461,7 @@ def open_main_mode_menu():
 def open_mode_picker():
     touch(scan("mode-tile", lambda root: mode_button(root, "モード")))
     def picker(root):
-        visible = [n.get("text") for n in root.iter("node") if n.get("text") in names]
+        visible = [mode_label(n) for n in root.iter("node") if n.get("clickable") == "true" and mode_label(n) in names]
         return True if has_text(root, "モード選択") and visible == names else None
     scan("mode-picker", picker)
 
