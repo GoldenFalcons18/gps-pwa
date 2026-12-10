@@ -979,7 +979,7 @@ struct ContentView: View {
                     }
                 }.padding(4)
             }
-        }.background(.black.opacity(0.45))
+        }.background(Color.black.opacity(modeSelectorPresented ? 1 : 0.45))
     }
     private var topControls: some View {
         HStack(spacing: 12) {
@@ -1154,11 +1154,7 @@ struct ContentView: View {
     private var dashboard: some View {
         GeometryReader { geometry in
             let height = max(620, geometry.size.height)
-            if mode == 5 {
-                WindMarkLogView(gps: gps, onClose: { mode = 0 })
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            else if mode == 2 { focusDashboard }
+            if mode == 2 { focusDashboard }
             else if mode == 3 { startTimerDashboard }
             else if mode == 4 { signalDashboard }
             else { ScrollView {
@@ -1179,10 +1175,27 @@ struct ContentView: View {
         }.background(.black).foregroundStyle(.white).preferredColorScheme(.dark)
     }
     private var navigationDashboard: some View {
-        ZStack {
-            dashboard
-            if menuPresented { navigationMenu }
-            VStack { Spacer(); if mapOperationsPresented { mapOperations } else if navigationOptionsPresented { navigationOptions } }
+        Group {
+            if mode == 5 {
+                // The full-screen record editor owns all touches while open.
+                WindMarkLogView(gps: gps, onClose: {
+                    mapOperationsPresented = false
+                    navigationOptionsPresented = false
+                    modeSelectorPresented = false
+                    menuPresented = false
+                    mode = 0
+                })
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ZStack(alignment: .bottom) {
+                    dashboard
+                        .allowsHitTesting(!menuPresented)
+                        .accessibilityHidden(menuPresented)
+                    if mapOperationsPresented { mapOperations }
+                    else if navigationOptionsPresented { navigationOptions }
+                    if menuPresented { navigationMenu }
+                }
+            }
         }
         .alert("この目標へナビ開始", isPresented: $confirmNavigation) {
             Button("Go!") { if let waypoint = navigationCandidate { selected = waypoint.id; following = true } }

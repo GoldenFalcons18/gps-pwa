@@ -43,10 +43,12 @@ jobs:
           else
             result=${PIPESTATUS[0]}
           fi
-          if [ "$result" -ne 134 ] || ! grep -Fq 'Invalid parameter not satisfying: devicePair' "$log"; then
+          if { [ "$result" -eq 134 ] && grep -Fq 'Invalid parameter not satisfying: devicePair' "$log"; } ||
+             { grep -Fiq 'code=405' "$log" && grep -Fq 'Unable to lookup in current state: Shutdown' "$log"; }; then
+            echo "::warning::CoreSimulator became unavailable during preparation; restarting preparation once."
+          else
             exit "$result"
           fi
-          echo "::warning::CoreSimulator crashed while updating a device pair; retrying simulator preparation once."
           sleep 5
           bash scripts/prepare-ios-native-parity.sh
       - name: Verify native iPhone interactions

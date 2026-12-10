@@ -1005,6 +1005,13 @@ final class NativeParityActions: XCTestCase {
                     attachment.lifetime = .keepAlways
                     add(attachment)
                 }
+                if compact {
+                    let windTab = app.segmentedControls.buttons["風"].firstMatch
+                    XCTAssertTrue(windTab.waitForExistence(timeout: 10) && windTab.isHittable, app.debugDescription)
+                    windTab.tap()
+                    XCTAssertTrue(app.textFields["wind-direction"].waitForExistence(timeout: 10),
+                                  "Wind tab must receive a real tap before closing")
+                }
                 done.tap()
                 if !title.waitForNonExistence(timeout: 15) {
                     let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
