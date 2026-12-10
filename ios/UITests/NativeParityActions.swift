@@ -862,12 +862,14 @@ final class NativeParityActions: XCTestCase {
         let importButton = app.buttons["map-library-import"].firstMatch
         XCTAssertTrue(importButton.waitForExistence(timeout: 12))
         importButton.tap()
-        // iOS exposes the picker as a remote view. Its native controls
-        // can arrive well after the library's tap animation has completed.
-        let browse = app.buttons["Browse"].firstMatch
-        XCTAssertTrue(browse.waitForExistence(timeout: 35), app.debugDescription)
-        let cancel = app.buttons["Cancel"].firstMatch
-        XCTAssertTrue(cancel.waitForExistence(timeout: 18), app.debugDescription)
+        // Wait for the real picker action, not its Browse tab. Files may
+        // restore a different tab, or publish the remote tab bar late.
+        let cancel = app.buttons.matching(NSPredicate(
+            format: "label IN %@", ["Cancel", "キャンセル"]
+        )).firstMatch
+        let pickerReady = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND hittable == true AND enabled == true"), object: cancel)
+        XCTAssertEqual(XCTWaiter.wait(for: [pickerReady], timeout: 55), .completed, app.debugDescription)
         cancel.tap()
         XCTAssertTrue(cancel.waitForNonExistence(timeout: 18))
         let returned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: importButton)
