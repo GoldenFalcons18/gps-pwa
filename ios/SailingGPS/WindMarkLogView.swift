@@ -101,8 +101,19 @@ struct WindMarkLogView: View {
             .navigationTitle("風・マーク記録")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("完了", action: onClose).foregroundStyle(.orange)
+                ToolbarItem(placement: .confirmationAction) {
+                    Button {
+                        #if DEBUG
+                        print("Wind/mark Done action received")
+                        #endif
+                        onClose()
+                    } label: {
+                        Text("完了")
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .foregroundStyle(.orange)
+                    .accessibilityIdentifier("wind-mark-done")
                 }
             }
             .onAppear {

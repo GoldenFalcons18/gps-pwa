@@ -992,7 +992,7 @@ final class NativeParityActions: XCTestCase {
             XCTAssertTrue(selector.waitForNonExistence(timeout: 12))
             if name == "風・マーク記録" {
                 let windBar = app.navigationBars[name].firstMatch
-                let done = windBar.buttons["完了"].firstMatch
+                let done = windBar.buttons["wind-mark-done"].firstMatch
                 let ready = XCTNSPredicateExpectation(
                     predicate: NSPredicate(format: "exists == true AND hittable == true AND enabled == true"),
                     object: done
