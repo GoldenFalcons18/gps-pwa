@@ -34,7 +34,21 @@ jobs:
 
       - name: Prepare a fresh iPhone simulator for native interaction tests
         timeout-minutes: 12
-        run: bash scripts/prepare-ios-native-parity.sh
+        run: |
+          set -euo pipefail
+          log=$(mktemp)
+          trap 'rm -f "$log"' EXIT
+          if bash scripts/prepare-ios-native-parity.sh 2>&1 | tee "$log"; then
+            exit 0
+          else
+            result=${PIPESTATUS[0]}
+          fi
+          if [ "$result" -ne 134 ] || ! grep -Fq 'Invalid parameter not satisfying: devicePair' "$log"; then
+            exit "$result"
+          fi
+          echo "::warning::CoreSimulator crashed while updating a device pair; retrying simulator preparation once."
+          sleep 5
+          bash scripts/prepare-ios-native-parity.sh
       - name: Verify native iPhone interactions
         run: bash scripts/test-ios-parity-actions.sh
       - uses: actions/upload-artifact@v4

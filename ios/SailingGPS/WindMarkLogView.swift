@@ -46,7 +46,32 @@ struct WindMarkLogView: View {
     @FocusState private var editing: Bool
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            ZStack {
+                Text("風・マーク記録")
+                    .font(.headline)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 72)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("wind-mark-title")
+                HStack {
+                    Spacer(minLength: 0)
+                    Button {
+                        onClose()
+                    } label: {
+                        Text("完了")
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.orange)
+                    .accessibilityIdentifier("wind-mark-done")
+                }
+                .padding(.horizontal, 16)
+            }
+            .frame(minHeight: 44)
+            .frame(maxWidth: .infinity)
+            .background(.bar)
             Form {
                 Picker("記録", selection: $selectedLog) {
                     Text("マーク").tag(0)
@@ -98,24 +123,6 @@ struct WindMarkLogView: View {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("風・マーク記録")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button {
-                        #if DEBUG
-                        print("Wind/mark Done action received")
-                        #endif
-                        onClose()
-                    } label: {
-                        Text("完了")
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .foregroundStyle(.orange)
-                    .accessibilityIdentifier("wind-mark-done")
-                }
-            }
             .onAppear {
                 loadRows()
                 #if DEBUG

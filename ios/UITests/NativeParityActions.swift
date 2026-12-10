@@ -991,24 +991,29 @@ final class NativeParityActions: XCTestCase {
             button.tap()
             XCTAssertTrue(selector.waitForNonExistence(timeout: 12))
             if name == "風・マーク記録" {
-                let windBar = app.navigationBars[name].firstMatch
-                let done = windBar.buttons["wind-mark-done"].firstMatch
+                let title = app.staticTexts["wind-mark-title"].firstMatch
+                let done = app.buttons["wind-mark-done"].firstMatch
+                XCTAssertTrue(title.waitForExistence(timeout: 15), app.debugDescription)
                 let ready = XCTNSPredicateExpectation(
                     predicate: NSPredicate(format: "exists == true AND hittable == true AND enabled == true"),
                     object: done
                 )
                 XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed, app.debugDescription)
-                done.tap()
-                // Only retry the visible wind sheet's own toolbar control.
-                // Its animation can intercept the first automated tap.
-                if !windBar.waitForNonExistence(timeout: 8) && done.exists && done.isHittable && done.isEnabled {
-                    let frame = done.frame
-                    let window = app.frame
-                    XCTAssertTrue(window.contains(frame) && !frame.isEmpty, app.debugDescription)
-                    app.coordinate(withNormalizedOffset: .zero)
-                        .withOffset(CGVector(dx: frame.midX - window.minX, dy: frame.midY - window.minY)).tap()
+                if compact {
+                    let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+                    attachment.name = "Compact-iPhone-wind-mark-before-Done"
+                    attachment.lifetime = .keepAlways
+                    add(attachment)
                 }
-                XCTAssertTrue(windBar.waitForNonExistence(timeout: 15), "Wind/mark Done did not close its sheet")
+                done.tap()
+                if !title.waitForNonExistence(timeout: 15) {
+                    let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+                    attachment.name = "iPhone-wind-mark-after-Done-failure"
+                    attachment.lifetime = .keepAlways
+                    add(attachment)
+                    XCTFail("Wind/mark Done did not return to the dashboard: \(app.debugDescription)")
+                }
+                XCTAssertTrue(done.waitForNonExistence(timeout: 5))
                 confirmMode(modes[0])
             } else {
                 confirmMode(name)
