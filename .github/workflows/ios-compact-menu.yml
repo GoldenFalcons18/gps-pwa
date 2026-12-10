@@ -58,7 +58,14 @@ jobs:
             cat compact-parity-evidence/last-create-error.txt
           done < compact-parity-evidence/candidates.tsv
           [[ -n "$compact" ]] || { echo 'No compatible narrow iPhone device type in the installed simulator runtime.' >&2; exit 1; }
-          trap 'xcrun simctl shutdown "$compact" || true; xcrun simctl delete "$compact" || true' EXIT
+          cleanup() {
+            xcrun simctl spawn "$compact" log show --last 10m --style compact \
+              --predicate 'subsystem == "com.goldenfalcons.sailinggps" AND category == "CompactParity"' \
+              > compact-parity-evidence/wind-done-app.log 2>&1 || true
+            xcrun simctl shutdown "$compact" || true
+            xcrun simctl delete "$compact" || true
+          }
+          trap cleanup EXIT
           echo 'Building the unsigned simulator application before install.'
           xcodebuild -project SailingGPS.xcodeproj -scheme SailingGPS \
             -destination 'generic/platform=iOS Simulator' -configuration Debug \

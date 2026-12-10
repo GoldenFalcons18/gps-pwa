@@ -1,4 +1,7 @@
 import SwiftUI
+#if DEBUG
+import OSLog
+#endif
 import MapKit
 import CoreLocation
 import UniformTypeIdentifiers
@@ -1195,6 +1198,9 @@ struct ContentView: View {
                     modeSelectorPresented = false
                     menuPresented = false
                     mode = 0
+                    #if DEBUG
+                    Logger(subsystem: "com.goldenfalcons.sailinggps", category: "CompactParity").notice("Dashboard mode after Wind Done: \(mode, privacy: .public)")
+                    #endif
                 })
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {

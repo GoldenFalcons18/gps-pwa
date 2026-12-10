@@ -1041,6 +1041,15 @@ final class NativeParityActions: XCTestCase {
                                          "Enlarged-text Done must be in the reachable footer")
                 }
                 done.tap()
+                if compact && !title.waitForNonExistence(timeout: 5) && done.exists && done.isEnabled {
+                    // Exercise the real footer hit target, not an artificial dismiss.
+                    let frame = done.frame
+                    let window = app.frame
+                    XCTAssertTrue(window.contains(frame) && frame.width >= 44 && frame.height >= 44)
+                    print("Touching displayed Wind Done footer center after the element tap did not return")
+                    app.coordinate(withNormalizedOffset: .zero)
+                        .withOffset(CGVector(dx: frame.midX - window.minX, dy: frame.midY - window.minY)).tap()
+                }
                 if !title.waitForNonExistence(timeout: 15) {
                     let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
                     attachment.name = "iPhone-wind-mark-after-Done-failure"

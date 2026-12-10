@@ -1,4 +1,7 @@
 import SwiftUI
+#if DEBUG
+import OSLog
+#endif
 import CoreLocation
 import UIKit
 
@@ -47,7 +50,12 @@ struct WindMarkLogView: View {
     @Environment(\.dynamicTypeSize) private var textSize
 
     private var doneButton: some View {
-        Button(action: onClose) {
+        Button {
+            #if DEBUG
+            Logger(subsystem: "com.goldenfalcons.sailinggps", category: "CompactParity").notice("Wind log Done action invoked")
+            #endif
+            onClose()
+        } label: {
             Text("完了")
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
