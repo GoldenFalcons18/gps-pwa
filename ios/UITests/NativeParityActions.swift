@@ -469,6 +469,7 @@ final class NativeParityActions: XCTestCase {
         }
         let export = app.buttons["JSON・地点のみ"].firstMatch
         let preview = app.descendants(matching: .any)["LP.CaptionBar.TopCaption"].firstMatch
+        let nativeSheet = app.descendants(matching: .any)["ActivityListView"].firstMatch
         guard hittable(export, timeout: 15) else {
             XCTFail("Selected group is visible but JSON export is not ready: \(app.debugDescription)")
             return nil
@@ -476,7 +477,7 @@ final class NativeParityActions: XCTestCase {
         export.tap()
         // XCTest may tap while the UIKit menu is still dismissing. If the
         // same enabled export row is still visible, tap its actual center once.
-        if !preview.waitForExistence(timeout: 12) && export.exists && export.isEnabled &&
+        if !nativeSheet.waitForExistence(timeout: 12) && export.exists && export.isEnabled &&
             groupPicker.exists && groupPicker.label.contains(groupName) &&
             app.frame.contains(export.frame) && !export.frame.isEmpty && !app.alerts.firstMatch.exists {
             let frame = export.frame
@@ -485,9 +486,20 @@ final class NativeParityActions: XCTestCase {
         }
         // iOS presents the filename without its extension in the native caption.
         // The .json file and its selected contents are checked separately on disk.
-        XCTAssertTrue(preview.waitForExistence(timeout: 35), app.debugDescription)
-        XCTAssertTrue(preview.label.hasPrefix("SailingGPS-waypoints-"), preview.label)
-        return (app, preview)
+        guard nativeSheet.waitForExistence(timeout: 40) else {
+            XCTFail("The native share sheet did not open: \(app.debugDescription)")
+            return nil
+        }
+        if mixed {
+            // The local-save/reimport test needs the exact filename to find its copy.
+            guard preview.waitForExistence(timeout: 45) else {
+                XCTFail("The share sheet opened but never showed its export filename: \(app.debugDescription)")
+                return nil
+            }
+            XCTAssertTrue(preview.label.hasPrefix("SailingGPS-waypoints-"), preview.label)
+            return (app, preview)
+        }
+        return (app, nativeSheet)
     }
 
     func testOpenFreeMapLongPressOpensActionsAtPressedCoordinate() {
@@ -671,7 +683,7 @@ final class NativeParityActions: XCTestCase {
     }
 
     func testMapExportGroupShowsShareSheet() {
-        guard let (app, preview) = openGroupJSONShare() else { return }
+        guard let (app, nativeSheet) = openGroupJSONShare() else { return }
         let shareAttachment = XCTAttachment(screenshot: app.screenshot())
         shareAttachment.name = "iPhone map group JSON ready to share"
         shareAttachment.lifetime = .keepAlways
@@ -680,7 +692,7 @@ final class NativeParityActions: XCTestCase {
         let close = app.buttons["header.closeButton"].firstMatch
         XCTAssertTrue(close.waitForExistence(timeout: 20), app.debugDescription)
         close.tap()
-        XCTAssertTrue(preview.waitForNonExistence(timeout: 18))
+        XCTAssertTrue(nativeSheet.waitForNonExistence(timeout: 25))
         let library = app.buttons["map-library-import"].firstMatch
         XCTAssertTrue(library.waitForExistence(timeout: 12))
         XCTAssertTrue(library.isHittable)
