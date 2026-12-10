@@ -890,6 +890,28 @@ final class NativeParityActions: XCTestCase {
         XCTAssertTrue(app.buttons["新しいGPS記録を開始"].firstMatch.waitForExistence(timeout: 8))
     }
 
+    func testTrackGpxOpensSystemShare() {
+        let app = makeParityApp()
+        app.launchArguments = ["-displayMode", "3"]
+        app.launch()
+        tap(app, "メニュー")
+        let listTile = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "航跡一覧")).firstMatch
+        XCTAssertTrue(listTile.waitForExistence(timeout: 12), app.debugDescription)
+        listTile.tap()
+        let gpx = app.buttons["track-gpx-parity-gpx-selected.csv"].firstMatch
+        XCTAssertTrue(gpx.waitForExistence(timeout: 12), app.debugDescription)
+        if !gpx.isHittable { app.swipeUp() }
+        XCTAssertTrue(gpx.isHittable, app.debugDescription)
+        gpx.tap()
+        let shareAction = app.cells.matching(NSPredicate(
+            format: "label IN %@", ["Save to Files", "ファイルに保存", "Copy", "コピー"]
+        )).firstMatch
+        XCTAssertTrue(shareAction.waitForExistence(timeout: 16), app.debugDescription)
+        // Do not choose an external destination.
+        app.terminate()
+        print("PASS iPhone: selected track GPX reached the system share sheet")
+    }
+
     func testTrackListDeletionCancelConfirmAndRelaunch() {
         let app = makeParityApp()
         // The timer dashboard exposes the real, explicitly labelled menu.

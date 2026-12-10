@@ -15,9 +15,9 @@ case "$DATA" in */CoreSimulator/Devices/*/data/Containers/Data/Application/*) ;;
 rm -f "$DATA"/tmp/SailingGPS-waypoints-*.json "$DATA/tmp/parity-withhold-location"
 rm -rf "$DATA/Documents/tracks" "$DATA/Documents/active-track.txt" "$DATA/Documents/wind-mark-logs" "$DATA/tmp/shared-csv"
 mkdir -p "$DATA/Documents/wind-mark-logs" "$DATA/Documents/tracks"
-# No timestamp means the synthetic track is labeled by basename in the real
-# list. It cannot be mistaken for either of the live recording-test files.
+rm -f "$DATA"/tmp/Sailing-*.gpx
 printf '%s\n' '# synthetic deletion fixture' > "$DATA/Documents/tracks/parity-synthetic-track.csv"
+printf '%s\n' '1700000000.123,0.011,0.021,7.5' '#session' '1700000123.456,0.013,0.024,8.5' > "$DATA/Documents/tracks/parity-gpx-selected.csv"
 printf '%s' '[{"date":"2026-01-01","time":"10:15:00","mark_tag":"DELETE-MARK","latitude":0.01,"longitude":0.05}]' > "$DATA/Documents/wind-mark-logs/mark-log.json"
 printf '%s' '[{"date":"2026-01-01","time":"10:15:00","latitude":0.01,"longitude":0.05,"wind_from_deg":270,"wind_speed_kn":12},{"time":"2026-12-08T23:40:00Z","latitude":0.017,"longitude":0.061,"wind_from_deg":215,"wind_speed_kn":9.25},{"time":"17:38:00","latitude":0.018,"longitude":0.062,"wind_from_deg":14,"wind_speed_kn":7.25}]' > "$DATA/Documents/wind-mark-logs/wind-log.json"
 # Feed real simulated Core Location fixes; pause once the endpoint test has
@@ -117,12 +117,31 @@ import csv,os
 from pathlib import Path
 container=Path(os.environ["DATA"])
 assert not (container/"Documents/tracks/parity-synthetic-track.csv").exists(), "Confirmed track returned after restart"
+fixture=container/"Documents/tracks/parity-gpx-selected.csv"
+assert fixture.is_file(), "Sharing removed the selected track"
+fixture.unlink()  # disposable simulator only
 tracks=sorted((container/"Documents/tracks").glob("*.csv"))
 assert len(tracks)==2,tracks
 assert tracks[0].read_text().count("#session\n")==2,tracks[0]
 assert tracks[1].read_text().count("#session\n")==1,tracks[1]
 assert not (container/"Documents/active-track.txt").exists()
 out=Path("parity-action-evidence")
+import xml.etree.ElementTree as ET
+gpx_files = list((container/"tmp").glob("Sailing-*.gpx"))
+assert len(gpx_files) == 1, gpx_files
+ns = {"g": "http://www.topografix.com/GPX/1/1"}
+root = ET.parse(gpx_files[0]).getroot()
+assert root.attrib["version"] == "1.1", root.attrib
+segments = root.findall("g:trk/g:trkseg", ns)
+assert len(segments) == 2, segments
+points = [seg.findall("g:trkpt", ns) for seg in segments]
+assert [len(v) for v in points] == [1, 1], points
+values = [(float(p[0].attrib["lat"]), float(p[0].attrib["lon"]),
+           float(p[0].findtext("g:ele", namespaces=ns)), p[0].findtext("g:time", namespaces=ns)) for p in points]
+assert values == [(0.011, 0.021, 7.5, "2023-11-14T22:13:20Z"),
+                  (0.013, 0.024, 8.5, "2023-11-14T22:15:23Z")], values
+(out/"ios-selected-track.gpx").write_bytes(gpx_files[0].read_bytes())
+print("PASS iPhone: GPX has only the two selected fixture points, heights, UTC timestamps and two segments")
 import json
 archives=sorted((container/"tmp").glob("SailingGPS-waypoints-*.json"))
 assert len(archives)==2,archives

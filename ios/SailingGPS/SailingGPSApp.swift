@@ -75,6 +75,7 @@ private struct TrackListView: View {
                             HStack {
                                 Button("地図") { onSelect(s.file);dismiss() }.buttonStyle(.bordered)
                                 Button("GPX") { onExport(s.file);dismiss() }.buttonStyle(.bordered)
+                                    .accessibilityIdentifier("track-gpx-\(s.file.lastPathComponent)")
                                 if !active {
                                     Button("削除", role: .destructive) { trackToDelete = s.file; confirmTrackDelete = true }
                                         .buttonStyle(.bordered)

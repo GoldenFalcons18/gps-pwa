@@ -1389,5 +1389,55 @@ unchanged = current_hashes(False)
 assert unchanged.splitlines() == initial.splitlines()[:2], "Deleting one row changed a different track"
 Path("screenshots/android-track-delete.txt").write_text(
     "PASS Android: UI cancellation retained three byte-identical files; confirming removed only the chosen fixture and survived restart.\n")
+# Add only a synthetic, uniquely identifiable 2:03 track. The two other
+# recorded tracks stay unchanged; never choose a recipient in Android Sharesheet.
+gpx_fixture = "files/tracks/parity-gpx-selected.csv"
+fixture_data = b"1700000000123,0.011,0.021,4,7.5,,2.25,90\n1700000123456,0.013,0.024,4,8.5,,3.25,90\n"
+subprocess.run(["adb", "shell", "run-as", app, "sh", "-c", f"'cat > {gpx_fixture}'"],
+               input=fixture_data, check=True, timeout=14)
+shell("input", "keyevent", "KEYCODE_BACK")
+open_list()
+
+def gpx_control(root):
+    label = match(root, lambda n: "00:02:03   2 点" in n.get("text", ""))
+    if label is None:
+        return None
+    parents = {child: parent for parent in root.iter() for child in parent}
+    while label in parents:
+        label = parents[label]
+        controls = [n for n in label.iter("node") if n.get("text") == "GPX" and n.get("clickable") == "true"]
+        if controls:
+            assert len(controls) == 1, [n.attrib for n in controls]
+            return controls[0]
+    return None
+
+touch(scan("gpx-selected-row", gpx_control))
+for _ in range(10):
+    windows = shell("dumpsys", "activity", "activities").decode()
+    resumed = [line for line in windows.splitlines() if "ResumedActivity" in line]
+    if any("ChooserActivity" in line or "IntentResolver" in line for line in resumed):
+        Path("screenshots/android-track-gpx-share.txt").write_text("\n".join(resumed) + "\n")
+        break
+    time.sleep(1)
+else:
+    raise AssertionError("Android's share chooser did not become active: " + repr(resumed))
+exports = shell("run-as", app, "ls", "files/exports").decode().splitlines()
+assert len(exports) == 1 and re.fullmatch(r"sailing-track-[0-9_]+\.gpx", exports[0]), exports
+gpx = adb("exec-out", "run-as", app, "cat", "files/exports/" + exports[0])
+root = ET.fromstring(gpx)
+ns = {"g": "http://www.topografix.com/GPX/1/1", "t": "http://www.garmin.com/xmlschemas/TrackPointExtension/v2"}
+tracks = root.findall("g:trk", ns)
+assert len(tracks) == 1 and tracks[0].findtext("g:name", namespaces=ns) == "parity-gpx-selected", tracks
+points = root.findall("g:trk/g:trkseg/g:trkpt", ns)
+assert len(points) == 2 and not root.findall(".//g:trkpt/g:speed", ns), points
+values = [(float(p.attrib["lat"]), float(p.attrib["lon"]), float(p.findtext("g:ele", namespaces=ns)),
+           p.findtext("g:time", namespaces=ns), float(p.findtext("g:extensions/t:TrackPointExtension/t:speed", namespaces=ns))) for p in points]
+assert values == [(0.011, 0.021, 7.5, "2023-11-14T22:13:20.123Z", 2.25),
+                  (0.013, 0.024, 8.5, "2023-11-14T22:15:23.456Z", 3.25)], values
+assert current_hashes(False) == unchanged
+assert adb("exec-out", "run-as", app, "cat", gpx_fixture) == fixture_data
+Path("screenshots/android-selected-track.gpx").write_bytes(gpx)
+print("PASS Android: selected track GPX opened the chooser with exactly two expected points")
+shell("input", "keyevent", "KEYCODE_BACK")
 shell("rm", "-f", remote)
 PYTRACKDELETE
