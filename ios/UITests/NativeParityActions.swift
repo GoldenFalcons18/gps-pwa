@@ -927,9 +927,7 @@ final class NativeParityActions: XCTestCase {
         }
         let modes = ["スピードメーター", "ナビゲーション", "セーリング", "タイマー", "シグナル", "風・マーク記録"]
         let nav = app.buttons["dashboard-menu"].firstMatch
-        let modeTile = app.buttons.matching(NSPredicate(
-            format: "label BEGINSWITH %@", "モード、現在のモード"
-        )).firstMatch
+        let modeTile = app.buttons["dashboard-mode-picker"].firstMatch
         let selector = app.staticTexts["モード選択"].firstMatch
         let modeHeader = app.buttons["モード切替"].firstMatch
         func confirmMode(_ name: String) {
@@ -977,11 +975,8 @@ final class NativeParityActions: XCTestCase {
             }
         }
         func chooseMode() {
-            let tile = modeTile.exists ? modeTile : app.buttons.matching(NSPredicate(
-                format: "label BEGINSWITH %@ AND label CONTAINS %@", "モード", "現在のモード"
-            )).firstMatch
-            XCTAssertTrue(tile.waitForExistence(timeout: 12), app.debugDescription)
-            tile.tap()
+            XCTAssertTrue(modeTile.waitForExistence(timeout: 12), app.debugDescription)
+            modeTile.tap()
             XCTAssertTrue(selector.waitForExistence(timeout: 12), app.debugDescription)
             if !compact {
                 for name in modes {
@@ -1002,7 +997,10 @@ final class NativeParityActions: XCTestCase {
         chooseMode() // the parent menu must still be open
         tap(app, "戻る")
         XCTAssertTrue(selector.waitForNonExistence(timeout: 12))
-        tap(app, "完了")
+        let menuDone = app.buttons["dashboard-menu-done"].firstMatch
+        XCTAssertTrue(menuDone.waitForExistence(timeout: 12), app.debugDescription)
+        menuDone.tap()
+        XCTAssertTrue(menuDone.waitForNonExistence(timeout: 12), app.debugDescription)
         confirmMode("タイマー")
         for name in modes {
             mainMenu()

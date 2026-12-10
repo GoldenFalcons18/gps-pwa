@@ -969,6 +969,7 @@ struct ContentView: View {
                         menuTile("航跡一覧", detail: "保存済み記録を確認") { menuAction { trackListPresented = true } }
                         menuTile("設定") { menuAction { settings = true } }
                         menuTile("モード", detail: "現在のモード・一覧から選択") { modeSelectorPresented = true }
+                            .accessibilityIdentifier("dashboard-mode-picker")
                     }
                     VStack(spacing: 5) {
                         menuTile("新規ウェイポイント") { menuAction { editorDraft = makeDraft() } }
@@ -976,10 +977,11 @@ struct ContentView: View {
                         menuTile("📍 ウェイポイント", detail: "一覧・編集・削除") { menuAction { waypointListPresented = true } }
                         menuTile("現在地に打つ", detail:"保存先：\(mainWaypointFolder)") { menuAction { gps.saveCurrentWaypoint() } }
                         menuTile("完了", done: true) { menuPresented = false }
+                            .accessibilityIdentifier("dashboard-menu-done")
                     }
                 }.padding(4)
             }
-        }.background(Color.black.opacity(modeSelectorPresented ? 1 : 0.45))
+        }.background(Color.black)
     }
     private var topControls: some View {
         HStack(spacing: 12) {
@@ -1198,6 +1200,7 @@ struct ContentView: View {
             } else {
                 ZStack(alignment: .bottom) {
                     dashboard
+                        .opacity(menuPresented ? 0 : 1)
                         .allowsHitTesting(!menuPresented)
                         .accessibilityHidden(menuPresented)
                     if mapOperationsPresented { mapOperations }
