@@ -10,7 +10,7 @@ permissions:
 jobs:
   compact:
     runs-on: xcode-27
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -21,7 +21,7 @@ jobs:
       - run: xcodegen generate
         working-directory: ios
       - name: Verify six-mode menu on a narrow iPhone with larger text
-        timeout-minutes: 22
+        timeout-minutes: 34
         working-directory: ios
         run: |
           set -euo pipefail
@@ -85,6 +85,25 @@ jobs:
             -resultBundlePath compact-parity-evidence/compact-menu.xcresult CODE_SIGNING_ALLOWED=NO test |
             tee compact-parity-evidence/compact-menu.log
           grep -cF 'PASS iPhone compact menu mode:' compact-parity-evidence/compact-menu.log | grep -Fxq 6
+          # The permission check uses this disposable phone and a regular text size.
+          xcrun simctl terminate "$compact" com.goldenfalcons.sailinggps || true
+          xcrun simctl ui "$compact" content_size large
+          xcrun simctl privacy "$compact" revoke location-always com.goldenfalcons.sailinggps
+          xcrun simctl privacy "$compact" revoke location com.goldenfalcons.sailinggps
+          xcrun simctl location "$compact" set 0.023,0.071
+          for phase in Denied Granted; do
+            if [[ "$phase" == Granted ]]; then
+              xcrun simctl terminate "$compact" com.goldenfalcons.sailinggps || true
+              xcrun simctl privacy "$compact" grant location-always com.goldenfalcons.sailinggps
+              xcrun simctl location "$compact" set 0.023,0.071
+            fi
+            xcodebuild -project SailingGPS.xcodeproj -scheme SailingGPS -destination "id=$compact" \
+              -configuration Debug -derivedDataPath build -parallel-testing-enabled NO \
+              "-only-testing:SailingGPSUITests/LocationPermissionActions/test${phase}LocationOnWindScreen" \
+              -resultBundlePath "compact-parity-evidence/location-$phase.xcresult" CODE_SIGNING_ALLOWED=NO test |
+              tee "compact-parity-evidence/location-$phase.log"
+            grep -Fq "PASS iPhone location permission: $phase" "compact-parity-evidence/location-$phase.log"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
