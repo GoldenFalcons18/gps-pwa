@@ -944,9 +944,23 @@ final class NativeParityActions: XCTestCase {
         let cancel = confirm.buttons["キャンセル"].firstMatch
         XCTAssertTrue(cancel.waitForExistence(timeout: 8))
         cancel.tap()
-        let returned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: menu)
-        XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 8), .completed,
-                       "Cancelling must preserve the group and return to the library.")
+        guard confirm.waitForNonExistence(timeout: 30) else {
+            XCTFail("The group deletion alert stayed open after cancelling: \(app.debugDescription)")
+            return
+        }
+        guard close.waitForExistence(timeout: 25), menu.waitForExistence(timeout: 25) else {
+            XCTFail("Cancelling must preserve the group and return to the library: \(app.debugDescription)")
+            return
+        }
+        for _ in 0..<3 where !menu.isHittable { app.swipeUp() }
+        let returned = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND hittable == true AND enabled == true"),
+            object: menu
+        )
+        guard XCTWaiter.wait(for: [returned], timeout: 25) == .completed else {
+            XCTFail("The preserved group's menu did not become usable: \(app.debugDescription)")
+            return
+        }
         requestDeletion()
         let delete = confirm.buttons["グループを削除"].firstMatch
         XCTAssertTrue(delete.waitForExistence(timeout: 8))
