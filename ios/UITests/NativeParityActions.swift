@@ -882,18 +882,27 @@ final class NativeParityActions: XCTestCase {
         let menu = app.descendants(matching: .any)["map-group-menu-デモ海域"].firstMatch
         for _ in 0..<3 where !menu.isHittable { app.swipeUp() }
         XCTAssertTrue(menu.isHittable)
-        menu.tap()
-        tap(app, "削除・地点はメインフォルダへ")
         let confirm = app.alerts["グループを削除しますか？"].firstMatch
-        XCTAssertTrue(confirm.waitForExistence(timeout: 12))
+        func requestDeletion() {
+            XCTAssertTrue(menu.isHittable, app.debugDescription)
+            menu.tap()
+            let action = app.buttons["削除・地点はメインフォルダへ"].firstMatch
+            let ready = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "exists == true AND hittable == true AND enabled == true"),
+                object: action
+            )
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed, app.debugDescription)
+            action.tap()
+            XCTAssertTrue(confirm.waitForExistence(timeout: 15), app.debugDescription)
+        }
+        requestDeletion()
         let cancel = confirm.buttons["キャンセル"].firstMatch
         XCTAssertTrue(cancel.waitForExistence(timeout: 8))
         cancel.tap()
         let returned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: menu)
         XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 8), .completed,
                        "Cancelling must preserve the group and return to the library.")
-        menu.tap()
-        tap(app, "削除・地点はメインフォルダへ")
+        requestDeletion()
         let delete = confirm.buttons["グループを削除"].firstMatch
         XCTAssertTrue(delete.waitForExistence(timeout: 8))
         delete.tap()

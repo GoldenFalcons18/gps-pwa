@@ -20,7 +20,6 @@ struct MapLibraryView: View {
     @State private var confirmGroup: String?
     @State private var confirmFeature: MapFeature?
     @State private var renamePresented = false
-    @State private var groupDeletePresented = false
     @State private var featureDeletePresented = false
     private var exportFolders: [String] {
         ([MapExportSelection.mainFolder] + groups.map { MapExportSelection.folderName($0) })
@@ -29,6 +28,24 @@ struct MapLibraryView: View {
     private var groups: [String] { Array(Set(gps.library.groups + gps.waypoints.compactMap(\.group) + gps.library.features.map(\.group))).filter{!$0.isEmpty}.sorted() }
     private func commit(_ items:[Waypoint],_ library:MapLibrary) {
         do { try gps.saveLibrary(items,library) } catch { self.error=error.localizedDescription;showingError=true }
+    }
+    private var groupDeletionPresented: Binding<Bool> {
+        Binding(get: { confirmGroup != nil }, set: { if !$0 { confirmGroup = nil } })
+    }
+    private func deleteGroup(_ group: String) {
+        var library = gps.library
+        library.groups = groups.filter { $0 != group }
+        library.hiddenGroups.removeAll { $0 == group }
+        library.features = library.features.map { feature in
+            var feature = feature
+            if feature.group == group { feature.group = "" }
+            return feature
+        }
+        commit(gps.waypoints.map { waypoint in
+            var waypoint = waypoint
+            if waypoint.group == group { waypoint.group = MapExportSelection.mainFolder }
+            return waypoint
+        }, library)
     }
     var body: some View {
         NavigationStack {
@@ -70,7 +87,7 @@ struct MapLibraryView: View {
                     ForEach(groups,id:\.self){g in
                         HStack {
                             Toggle(isOn:Binding(get:{!gps.library.hiddenGroups.contains(g)},set:{shown in var l=gps.library;l.hiddenGroups.removeAll{$0==g};if !shown{l.hiddenGroups.append(g)};commit(gps.waypoints,l)})) { Text("\(g) (\(gps.waypoints.filter{($0.group ?? "")==g}.count))") }
-                            Menu { Button("名前を変更"){renameGroup=g;renamedGroup=g;renamePresented=true};Button("削除・地点はメインフォルダへ",role:.destructive){confirmGroup=g;groupDeletePresented=true} } label:{Image(systemName:"ellipsis.circle")}
+                            Menu { Button("名前を変更"){renameGroup=g;renamedGroup=g;renamePresented=true};Button("削除・地点はメインフォルダへ", role: .destructive) { confirmGroup = g } } label:{Image(systemName:"ellipsis.circle")}
                                 .accessibilityLabel("\(g) の操作")
                                 .accessibilityIdentifier("map-group-menu-\(g)")
                         }
@@ -118,29 +135,13 @@ struct MapLibraryView: View {
                     if !names.contains(destinationGroup) { destinationGroup = names.first ?? "" }
                     if !exportFolders.contains(exportGroup) { exportGroup = MapExportSelection.mainFolder }
                 }
-                .alert("グループを削除しますか？",isPresented:$groupDeletePresented) {
-                    Button("グループを削除",role:.destructive) {
-                        guard let group = confirmGroup else { return }
-                        var library = gps.library
-                        library.groups = groups.filter { $0 != group }
-                        library.hiddenGroups.removeAll { $0 == group }
-                        library.features = library.features.map { feature in
-                            var feature = feature
-                            if feature.group == group { feature.group = "" }
-                            return feature
-                        }
-                        commit(gps.waypoints.map { waypoint in
-                            var waypoint = waypoint
-                            if waypoint.group == group { waypoint.group = MapExportSelection.mainFolder }
-                            return waypoint
-                        }, library)
-                        confirmGroup = nil
-                    }
-                    Button("キャンセル",role:.cancel) { confirmGroup = nil }
-                } message: {
-                    Text("地点と図形はメインフォルダへ移します。")
-                }
                 .confirmationDialog("図形を削除しますか？",isPresented:$featureDeletePresented,titleVisibility:.visible){Button("削除",role:.destructive){var l=gps.library;l.features.removeAll{$0.id==confirmFeature?.id};commit(gps.waypoints,l);confirmFeature=nil}}
+        }
+        .alert("グループを削除しますか？", isPresented: groupDeletionPresented, presenting: confirmGroup) { group in
+            Button("グループを削除", role: .destructive) { deleteGroup(group) }
+            Button("キャンセル", role: .cancel) { confirmGroup = nil }
+        } message: { _ in
+            Text("地点と図形はメインフォルダへ移します。")
         }
         .modifier(MapImportPresentation(gps: gps, importingWaypoints: $importing))
         .sheet(item: $sharedFile) { ShareView(url: $0.url) }
