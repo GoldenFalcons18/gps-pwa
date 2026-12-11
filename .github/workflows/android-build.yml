@@ -64,8 +64,8 @@ jobs:
   screenshots:
     needs: build
     runs-on: ubuntu-24.04
-    # The full native interaction suite also checks track deletion and relaunch.
-    timeout-minutes: 25
+    # Allow slower emulator runs to reach the final map and track assertions.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
