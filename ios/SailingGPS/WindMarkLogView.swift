@@ -170,11 +170,26 @@ struct WindMarkLogView: View {
 
     private var dateControls: some View {
         Section("日付別の記録") {
-            Picker("日付", selection: $selectedDay) {
-                Text("日付を選択").tag("")
-                ForEach(days, id: \.self) { day in Text(day).tag(day) }
+            Menu {
+                Button("日付を選択") { selectedDay = "" }
+                ForEach(days, id: \.self) { day in
+                    Button {
+                        selectedDay = day
+                    } label: {
+                        if selectedDay == day { Label(day, systemImage: "checkmark") }
+                        else { Text(day) }
+                    }
+                }
+            } label: {
+                HStack {
+                    Text("日付").foregroundStyle(.primary)
+                    Spacer()
+                    Text(selectedDay.isEmpty ? "日付を選択" : selectedDay).foregroundStyle(.secondary)
+                    Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(.secondary)
+                }.contentShape(Rectangle())
             }
-            .pickerStyle(.menu)
+            .accessibilityLabel("日付")
+            .accessibilityValue(selectedDay.isEmpty ? "日付を選択" : selectedDay)
             .disabled(days.isEmpty)
             .accessibilityIdentifier("wind-mark-day")
             if !selectedDay.isEmpty {

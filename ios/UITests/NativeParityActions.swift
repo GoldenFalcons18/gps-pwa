@@ -449,7 +449,7 @@ final class NativeParityActions: XCTestCase {
         let groupRow = app.buttons[groupName].firstMatch
         func waitForChosenGroup() -> Bool {
             let chosen = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                groupPicker.exists && groupPicker.label.contains(groupName) && !groupRow.isHittable
+                groupPicker.exists && (groupPicker.value as? String) == groupName
             }, object: nil)
             return XCTWaiter.wait(for: [chosen], timeout: 12) == .completed
         }
@@ -1198,10 +1198,17 @@ final class NativeParityActions: XCTestCase {
         let windCount = app.staticTexts["記録済み: 3件"].firstMatch
         let markCount = app.staticTexts["記録済み: 1件"].firstMatch
         XCTAssertTrue(windBefore.waitForExistence(timeout: 12))
-        if !app.buttons["wind-mark-day"].firstMatch.isHittable { app.swipeUp() }
+        let dayMenu = app.buttons["wind-mark-day"].firstMatch
+        if !dayMenu.isHittable { app.swipeUp() }
         tap(app, "wind-mark-day")
         tap(app, "2026-01-01")
-        XCTAssertTrue(app.staticTexts["マーク 1件・風 1件"].firstMatch.waitForExistence(timeout: 12))
+        let selectedDay = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND value == %@", "2026-01-01"), object: dayMenu
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [selectedDay], timeout: 12), .completed,
+                       "Wind log date choice did not apply: \(app.debugDescription)")
+        XCTAssertTrue(app.staticTexts["マーク 1件・風 1件"].firstMatch.waitForExistence(timeout: 12),
+                      "Selected day should contain exactly one wind and one mark row: \(app.debugDescription)")
         tap(app, "delete-wind-mark-day")
         let dayAlert = app.alerts["選んだ日の記録を削除しますか？"].firstMatch
         XCTAssertTrue(dayAlert.waitForExistence(timeout: 10))

@@ -42,8 +42,26 @@ struct MapLibraryView: View {
                     Picker("対象",selection:$scope) { Text("全件").tag("all");Text("グループ").tag("group");Text("選択した地点").tag("selected") }
                         .accessibilityIdentifier("map-export-scope")
                     if scope == "group" {
-                        Picker("グループ",selection:$exportGroup) { ForEach(exportFolders, id: \.self) { Text($0).tag($0) } }
-                            .accessibilityIdentifier("map-export-group")
+                        Menu {
+                            ForEach(exportFolders, id: \.self) { folder in
+                                Button {
+                                    exportGroup = folder
+                                } label: {
+                                    if exportGroup == folder { Label(folder, systemImage: "checkmark") }
+                                    else { Text(folder) }
+                                }
+                            }
+                        } label: {
+                            HStack {
+                                Text("グループ").foregroundStyle(.primary)
+                                Spacer()
+                                Text(exportGroup).foregroundStyle(.secondary)
+                                Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(.secondary)
+                            }.contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("グループ")
+                        .accessibilityValue(exportGroup)
+                        .accessibilityIdentifier("map-export-group")
                     }
                     HStack { Button("KMZ"){output("kmz")};Spacer();Button("KML"){output("kml")};Spacer();Button("JSON・地点のみ"){output("json")} }
                 }
