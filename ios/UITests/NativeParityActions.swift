@@ -1261,7 +1261,7 @@ final class NativeParityActions: XCTestCase {
         let speed = app.textFields["wind-speed"].firstMatch
         let saveWind = app.buttons["record-wind"].firstMatch
         let initialCount = app.staticTexts["記録済み: 3件"].firstMatch
-        func enterWindAndRecord(_ degrees: String) -> Bool {
+        func enterWindAndRecord(_ degrees: String, speedValue: String? = "8.5") -> Bool {
             guard direction.waitForExistence(timeout: 18) else {
                 XCTFail("The wind direction field is missing: \(app.debugDescription)")
                 return false
@@ -1270,8 +1270,13 @@ final class NativeParityActions: XCTestCase {
             direction.typeText(degrees)
             XCTAssertEqual(direction.value as? String, degrees)
             speed.tap()
-            speed.typeText("8.5")
-            XCTAssertEqual(speed.value as? String, "8.5")
+            if let speedValue {
+                speed.typeText(speedValue)
+                XCTAssertEqual(speed.value as? String, speedValue)
+            } else {
+                let displayed = (speed.value as? String) ?? ""
+                XCTAssertTrue(displayed.isEmpty || displayed == speed.placeholderValue, "Wind speed must be blank")
+            }
             // First return to the recording control from the keyboard, using
             // the same route for both inputs.
             app.swipeUp()
@@ -1282,10 +1287,16 @@ final class NativeParityActions: XCTestCase {
             saveWind.tap()
             return true
         }
-        guard enterWindAndRecord("361") else { return }
         let invalid = app.staticTexts["風向は0〜360°、風速は0以上の数値を入力してください"].firstMatch
-        XCTAssertTrue(invalid.waitForExistence(timeout: 12), app.debugDescription)
-        // The disposable suite seeds three historical wind rows.
+        // All three existing fixture rows must survive each rejected input.
+        guard enterWindAndRecord("360", speedValue: nil) else { return }
+        XCTAssertTrue(invalid.waitForExistence(timeout: 12), "A blank speed was not rejected")
+        XCTAssertTrue(initialCount.exists, app.debugDescription)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(initialCount.waitForExistence(timeout: 18), "The blank speed must not persist")
+        guard enterWindAndRecord("361") else { return }
+        XCTAssertTrue(invalid.waitForExistence(timeout: 12), "An out-of-range direction was not rejected")
         XCTAssertTrue(initialCount.exists, app.debugDescription)
         app.terminate()
         app.launch()

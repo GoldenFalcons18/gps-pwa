@@ -31,7 +31,7 @@ The repository's CI runs production model tests and captures emulator/simulator 
 - The Android emulator scenario cancels and then confirms removal of a synthetic group; it checks that the library remains visible and that stored waypoint/shape IDs and the selected target survive. This does not cover every group or shape action.
 - Compare visible circles, areas and lines with both iPhone providers. Both renderers use the same model filter; OpenFreeMap draws the stored color, fills polygons, and excludes hidden shapes or groups. Check the OpenFreeMap overlay capture as well as the unit geometry checks.
 
-- On Android, the native picker cancellation scenario checks the actual foreground picker and compares the stored library and target before/after cancellation. It does not verify choosing and importing a file or the Save picker.
+- On Android, emulator tests use native DocumentsUI to verify cancel, actual synthetic JSON file selection, cancelling the in-app confirmation, importing only new points, reimport without duplicates, and group-scoped Save to Downloads. This does not verify cloud providers, real-device permissions or external share recipients.
 - An archive entry without a folder goes to the main folder on both OSes. The user-selected default for newly created waypoints is not an import destination.
 
 - The iPhone simulator group scenario exercises the same cancellation and confirmation as Android. The saved library must still contain all three synthetic shapes and the existing points; the group is removed, and its shapes are assigned to the main folder.

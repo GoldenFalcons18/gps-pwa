@@ -149,6 +149,22 @@ touch(wait("saved", lambda ns: named(ns, "マークCSVを共有") if
 adb("shell", "rm", "-f", remote)
 PYMARKFORM
   else
+    # Blank speed must not create a row, even with a valid direction and fix.
+    tap wind-direction
+    adb shell input text 360
+    adb shell input keyevent 4
+    tap record-wind
+    adb shell rm -f /sdcard/wind-empty-speed.xml
+    adb shell uiautomator dump /sdcard/wind-empty-speed.xml >/dev/null
+    adb exec-out cat /sdcard/wind-empty-speed.xml > screenshots/android-wind-empty-speed.xml
+    grep -Fq '風向は0〜360°、風速は0以上の数値を入力してください' screenshots/android-wind-empty-speed.xml
+    grep -Fq '記録済み: 0件' screenshots/android-wind-empty-speed.xml
+    adb shell run-as "$APP" test ! -e files/wind-mark-logs/wind-log.json
+    adb shell am force-stop "$APP"
+    adb logcat -c
+    adb shell am start -W -n "$APP/.MainActivity" --ez previewWindMarkLog true --ez previewWindTab true >/dev/null
+    adb emu geo fix 0.069 0.020
+    sleep 2
     tap wind-direction
     adb shell input text 361
     adb shell input keyevent 4
