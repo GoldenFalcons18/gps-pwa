@@ -988,6 +988,39 @@ final class NativeParityActions: XCTestCase {
         verifyModeMenu(compact: false)
     }
 
+    func testPhoneDashboardRemainsPortraitOnRotationRequest() {
+        let device = XCUIDevice.shared
+        device.orientation = .portrait
+        defer { device.orientation = .portrait }
+        let app = makeParityApp()
+        app.launchArguments = ["-displayMode", "0"]
+        app.launch()
+        let nav = app.buttons["dashboard-menu"].firstMatch
+        guard nav.waitForExistence(timeout: 30) else {
+            XCTFail("The dashboard did not appear in portrait")
+            return
+        }
+        device.orientation = .landscapeLeft
+        XCTAssertEqual(device.orientation, .landscapeLeft)
+        let window = app.windows.firstMatch
+        XCTAssertGreaterThan(window.frame.width, 0)
+        XCTAssertGreaterThan(window.frame.height, window.frame.width, "The iPhone app window must stay portrait")
+        guard nav.isEnabled, nav.isHittable else {
+            XCTFail("The portrait dashboard menu stopped accepting taps: \(app.debugDescription)")
+            return
+        }
+        nav.tap()
+        XCTAssertTrue(app.buttons["dashboard-mode-picker"].firstMatch.waitForExistence(timeout: 18))
+        app.buttons["dashboard-menu-done"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["dashboard-menu-done"].firstMatch.waitForNonExistence(timeout: 18))
+        XCTAssertTrue(nav.isHittable)
+        let evidence = XCTAttachment(screenshot: app.screenshot())
+        evidence.name = "iPhone portrait dashboard remains usable after simulated rotation request"
+        evidence.lifetime = .keepAlways
+        add(evidence)
+        print("PASS iPhone portrait dashboard remained usable with a landscape device request")
+    }
+
     func testCompactModeMenuOpensAllSixModes() {
         verifyModeMenu(compact: true)
     }

@@ -107,6 +107,44 @@ def exercise_mode_menu(compact=False):
 
 exercise_mode_menu()
 Path("screenshots/android-mode-menu.txt").write_text("\n".join(names) + "\n")
+
+# Rotate the disposable phone's system preference, never override the app's
+# requested orientation. Require an app-owned portrait root and a usable menu.
+rotation_pref = shell("settings", "get", "system", "accelerometer_rotation").decode().strip()
+user_rotation = shell("settings", "get", "system", "user_rotation").decode().strip()
+assert rotation_pref in ("0", "1", "null") and user_rotation in ("0", "1", "2", "3", "null")
+prefix = "android-phone-orientation"
+
+def portrait_root(root):
+    for n in root.iter("node"):
+        if n.get("package") != app:
+            continue
+        coords = list(map(int, re.findall(r"\d+", n.get("bounds", ""))))
+        if len(coords) == 4:
+            x1,y1,x2,y2 = coords
+            if x2-x1 >= 300 and y2-y1 > x2-x1:
+                return n
+    return None
+
+try:
+    shell("wm", "user-rotation", "lock", "1")
+    assert shell("settings", "get", "system", "user_rotation").strip() == b"1"
+    scan("rotation-portrait", lambda root: portrait_root(root) if mode_title(root) is not None else None)
+    open_main_mode_menu()
+    scan("rotation-menu-open", lambda root: mode_button(root, "モード") if portrait_root(root) is not None else None)
+    touch(scan("rotation-menu-done", lambda root: mode_button(root, "完了")))
+    scan("rotation-dashboard-return", mode_title)
+    Path("screenshots/android-phone-portrait.txt").write_text(
+        "PASS Android: portrait app root and working menu with a landscape system rotation request.\n")
+finally:
+    shell("wm", "user-rotation", "lock", user_rotation if user_rotation != "null" else "0")
+    if rotation_pref != "0":
+        shell("wm", "user-rotation", "free")
+    if user_rotation == "null":
+        shell("settings", "delete", "system", "user_rotation")
+    if rotation_pref == "null":
+        shell("settings", "delete", "system", "accelerometer_rotation")
+
 original = {
     command: re.search(rb"Override \w+: (\S+)", shell("wm", command))
     for command in ("size", "density")
