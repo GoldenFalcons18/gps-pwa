@@ -1234,6 +1234,22 @@ final class NativeParityActions: XCTestCase {
         app.launchArguments = ["-displayMode", "0"]
         app.launch()
         tap(app, "新しいGPS記録を開始")
+        let pause = app.buttons["GPS記録を一時停止"].firstMatch
+        XCTAssertTrue(pause.waitForExistence(timeout: 12), app.debugDescription)
+        // Check the actual simulator Home transition, not a physical screen lock.
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(home.wait(for: .runningForeground, timeout: 10))
+        XCTAssertTrue([XCUIApplication.State.runningBackground, .runningBackgroundSuspended].contains(app.state))
+        let backgroundStart = Date().timeIntervalSince1970
+        // The external simctl Core Location fixture continues feeding while Home is frontmost.
+        RunLoop.current.run(until: Date().addingTimeInterval(14))
+        XCTAssertEqual(home.state, .runningForeground)
+        XCTAssertTrue([XCUIApplication.State.runningBackground, .runningBackgroundSuspended].contains(app.state))
+        let backgroundEnd = Date().timeIntervalSince1970
+        print("PARITY_IPHONE_HOME_SECONDS \(backgroundStart) \(backgroundEnd)")
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 12))
         tap(app, "GPS記録を一時停止")
         tap(app, "GPS記録を再開")
         tap(app, "GPS記録を終了")

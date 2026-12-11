@@ -155,8 +155,8 @@ kill -0 "$FIX_FEED"
 DATA=$(xcrun simctl get_app_container "$DEVICE" "$APP" data)
 export DATA
 content_status=0
-python3 - <<'PY' || content_status=$?
-import csv,os
+python3 - "$test_log" <<'PY' || content_status=$?
+import csv,os,re,sys
 from pathlib import Path
 container=Path(os.environ["DATA"])
 assert not (container/"Documents/tracks/parity-synthetic-track.csv").exists(), "Confirmed track returned after restart"
@@ -169,6 +169,28 @@ assert tracks[0].read_text().count("#session\n")==2,tracks[0]
 assert tracks[1].read_text().count("#session\n")==1,tracks[1]
 assert not (container/"Documents/active-track.txt").exists()
 out=Path("parity-action-evidence")
+test_output=Path(sys.argv[1]).read_text(errors="replace")
+windows=re.findall(r"PARITY_IPHONE_HOME_SECONDS\s+([0-9.]+)\s+([0-9.]+)",test_output)
+assert len(windows)==1,windows
+start,end=map(float,windows[0])
+assert end-start>=13,(start,end)
+home_fixes=[]
+for row in csv.reader(tracks[0].read_text().splitlines()):
+    try:
+        epoch,lat,lon=map(float,row[:3])
+    except ValueError:
+        continue
+    if start+.2 < epoch < end-.2 and abs(lat-.020)<.001 and abs(lon-.069)<.001:
+        home_fixes.append((epoch,lat,lon))
+assert len({epoch for epoch,_,_ in home_fixes})>=2,home_fixes
+assert home_fixes==sorted(home_fixes),home_fixes
+with (out/"ios-recording-home-points.csv").open("w",newline="") as file:
+    writer=csv.writer(file)
+    writer.writerow(("epoch_s","latitude","longitude"))
+    writer.writerows(home_fixes)
+(out/"ios-recording-home-window.txt").write_text(
+    f"PASS iPhone simulator: SpringBoard foreground {start}..{end}; "
+    f"same track contains {len(home_fixes)} independently timestamped Core Location fixes in that interval.\n")
 import xml.etree.ElementTree as ET
 gpx_files = list((container/"tmp").glob("Sailing-*.gpx"))
 assert len(gpx_files) == 1, gpx_files
