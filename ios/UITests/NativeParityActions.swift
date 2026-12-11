@@ -1023,11 +1023,18 @@ final class NativeParityActions: XCTestCase {
             add(attachment)
         }
         func mainMenu() {
-            let available = XCTNSPredicateExpectation(
-                predicate: NSPredicate(format: "exists == true AND enabled == true"),
-                object: nav
-            )
-            XCTAssertEqual(XCTWaiter.wait(for: [available], timeout: 15), .completed, app.debugDescription)
+            // A compact dashboard can take a full AX snapshot after a mode
+            // transition. Wait for the new button before testing its properties.
+            guard nav.waitForExistence(timeout: 30) else {
+                attachMenuEvidence("Dashboard-menu-missing")
+                XCTFail("Dashboard menu never appeared: \(app.debugDescription)")
+                return
+            }
+            guard nav.isEnabled else {
+                attachMenuEvidence("Dashboard-menu-disabled")
+                XCTFail("Dashboard menu is disabled: \(app.debugDescription)")
+                return
+            }
             let frame = nav.frame
             XCTAssertGreaterThanOrEqual(frame.width, 44)
             XCTAssertGreaterThanOrEqual(frame.height, 44)
