@@ -1258,28 +1258,41 @@ final class NativeParityActions: XCTestCase {
         app.launchArguments = ["-displayMode", "0", "--preview-wind-tab"]
         app.launch()
         let direction = app.textFields["wind-direction"].firstMatch
-        XCTAssertTrue(direction.waitForExistence(timeout: 12))
-        direction.tap()
-        direction.typeText("361")
         let speed = app.textFields["wind-speed"].firstMatch
-        speed.tap()
-        speed.typeText("8.5")
-        app.swipeUp()
         let saveWind = app.buttons["record-wind"].firstMatch
-        let windEnabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: saveWind)
-        XCTAssertEqual(XCTWaiter.wait(for: [windEnabled], timeout: 25), .completed, app.debugDescription)
-        saveWind.tap()
+        let initialCount = app.staticTexts["記録済み: 3件"].firstMatch
+        func enterWindAndRecord(_ degrees: String) -> Bool {
+            guard direction.waitForExistence(timeout: 18) else {
+                XCTFail("The wind direction field is missing: \(app.debugDescription)")
+                return false
+            }
+            direction.tap()
+            direction.typeText(degrees)
+            XCTAssertEqual(direction.value as? String, degrees)
+            speed.tap()
+            speed.typeText("8.5")
+            XCTAssertEqual(speed.value as? String, "8.5")
+            // First return to the recording control from the keyboard, using
+            // the same route for both inputs.
+            app.swipeUp()
+            guard saveWind.waitForExistence(timeout: 20), saveWind.isEnabled, saveWind.isHittable else {
+                XCTFail("The wind recording button is not ready: \(app.debugDescription)")
+                return false
+            }
+            saveWind.tap()
+            return true
+        }
+        guard enterWindAndRecord("361") else { return }
         let invalid = app.staticTexts["風向は0〜360°、風速は0以上の数値を入力してください"].firstMatch
         XCTAssertTrue(invalid.waitForExistence(timeout: 12), app.debugDescription)
         // The disposable suite seeds three historical wind rows.
-        XCTAssertTrue(app.staticTexts["記録済み: 3件"].firstMatch.exists, app.debugDescription)
-        if !direction.isHittable { app.swipeDown() }
-        direction.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.5)).tap()
-        direction.typeText(XCUIKeyboardKey.delete.rawValue + "0")
-        XCTAssertEqual(direction.value as? String, "360")
-        app.swipeUp()
-        saveWind.tap()
+        XCTAssertTrue(initialCount.exists, app.debugDescription)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(initialCount.waitForExistence(timeout: 18), "The rejected value must not persist")
+        guard enterWindAndRecord("360") else { return }
         XCTAssertTrue(app.staticTexts["風を保存しました"].firstMatch.waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["記録済み: 4件"].firstMatch.exists, app.debugDescription)
         tap(app, "share-wind")
         sleep(2)
         app.terminate()
