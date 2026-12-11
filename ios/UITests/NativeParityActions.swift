@@ -1025,10 +1025,10 @@ final class NativeParityActions: XCTestCase {
             let frame = nav.frame
             XCTAssertGreaterThanOrEqual(frame.width, 44)
             XCTAssertGreaterThanOrEqual(frame.height, 44)
-            if compact && !nav.isHittable {
+            if !nav.isHittable {
                 // After Done the AX snapshot can report an on-screen button
                 // as not hittable. Test a real touch at the displayed target.
-                attachMenuEvidence("Compact-menu-before-direct-touch")
+                attachMenuEvidence("Dashboard-menu-before-direct-touch")
                 let window = app.frame
                 guard window.contains(frame), !modeTile.exists, !selector.exists, app.alerts.count == 0 else {
                     XCTFail("Dashboard menu is covered or offscreen: \(app.debugDescription)")
