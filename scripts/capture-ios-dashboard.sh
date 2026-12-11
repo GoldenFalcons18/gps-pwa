@@ -2,6 +2,9 @@
 # Run on an isolated iOS CI simulator with synthetic data.
 set -euo pipefail
 cd "$(dirname "$0")/../ios"
+# Keep an unrelated live release alert from hiding the CI screenshot fixtures.
+# simctl forwards SIMCTL_CHILD_ variables only to the launched test application.
+export SIMCTL_CHILD_SAILING_PARITY_ISOLATE_RELEASE_FEED=1
 DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["udid"] for a in d["devices"].values() for x in a if x["name"].startswith("iPhone")))')
 xcrun simctl boot "$DEVICE" || true
 xcrun simctl bootstatus "$DEVICE" -b
