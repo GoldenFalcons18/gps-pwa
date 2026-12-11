@@ -7,12 +7,15 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.util.AttributeSet
 import android.view.View
-import java.util.Locale
 
 /** Seven segment SOG display, scaled to the available width. */
 class SpeedDisplayView(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
-    var speedValue: Double? = null
-        set(value) { field = value; invalidate(); contentDescription = value?.let { "対地速度 %.1f".format(it) } ?: "対地速度 未取得" }
+    var displayText: String = "—"
+        set(value) {
+            field = value
+            contentDescription = "速度 $value"
+            invalidate()
+        }
     var largeDecimal=true
         set(value) { field=value;invalidate() }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -38,7 +41,7 @@ class SpeedDisplayView(context: Context, attrs: AttributeSet? = null) : View(con
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val value = speedValue?.takeIf { it.isFinite() && it >= 0 }?.let { String.format(Locale.US, "%.1f", it) } ?: "--.-"
+        val value = displayText.ifEmpty { "—" }
         val slots = value.fold(0f) { total, char -> total + if (char == '.') 32f else 100f }
         val scale = minOf(width / slots, height / 180f)
         canvas.save()

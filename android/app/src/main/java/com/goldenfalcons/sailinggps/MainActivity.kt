@@ -1986,15 +1986,16 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private fun updateNavigationUi() {
         updateRecordingDashboard()
         if(currentDisplayMode==3) updateStartTimerUi()
-        val threshold=(displayPrefs.getString("zeroSpeedThreshold","0")?.toDoubleOrNull() ?: 0.0)/NavigationUtils.MPS_TO_KT
-        val speed = latestSpeedMps?.takeIf { it.isFinite() && it >= 0 }?.let{if(it<threshold) 0.0 else it}?.times(if (metricUnits) 3.6 else NavigationUtils.MPS_TO_KT)
+        val threshold = (displayPrefs.getString("zeroSpeedThreshold","0")?.toDoubleOrNull() ?: 0.0) / NavigationUtils.MPS_TO_KT
+        val speedText = InstrumentSettings.speedText(latestSpeedMps, metricUnits, threshold)
         val unit = if (metricUnits) "km/h" else "knot"
         b.tvSpeedUnit.text = "SOG · $unit"
         b.tvSpeedPanelUnit.text = unit
-        b.tvSog.text = speed?.let { "%.1f".format(java.util.Locale.US, it) } ?: "--"
-        b.tvLargeSpeed.largeDecimal=displayPrefs.getBoolean("largeDecimal",true)
-        b.tvLargeSpeed.speedValue = if(BuildConfig.DEBUG && intent.hasExtra("previewSpeed")) intent.getStringExtra("previewSpeed")?.toDoubleOrNull() else speed
-        b.tvLargeSpeed.contentDescription = "対地速度 ${b.tvSog.text}"
+        b.tvSog.text = speedText
+        b.tvLargeSpeed.largeDecimal = displayPrefs.getBoolean("largeDecimal",true)
+        b.tvLargeSpeed.displayText = if (BuildConfig.DEBUG && intent.hasExtra("previewSpeed")) {
+            InstrumentSettings.formatSpeed(intent.getStringExtra("previewSpeed")?.toDoubleOrNull())
+        } else speedText
         b.tvPosition.text = if (latestLat != null && latestLon != null)
             "${displayCoordinate(latestLat!!, true)}\n${displayCoordinate(latestLon!!, false)}"
             else "現在地：GPS受信待ち"
@@ -2024,7 +2025,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         b.instrumentView.mode = if(displayPrefs.getString("compassCenterMode","absolute")=="relative") InstrumentView.Mode.RELATIVE else InstrumentView.Mode.ABSOLUTE
         if(::focusSog.isInitialized) {
             val label=(focusSog.parent as LinearLayout).getChildAt(0) as TextView;label.text="SOG / $unit"
-            focusSog.text=if(preview) "12.3" else if(fresh) speed?.let{"%.1f".format(java.util.Locale.US,it)} ?: "—" else "—"
+            focusSog.text = if (preview) "12.3" else if (fresh) speedText else "—"
             val targetDisplaySpeed=displayPrefs.getFloat("sailingSpeedTargetKnots",5f).toDouble()*(if(metricUnits) 1.852 else 1.0)
             val speedBand=SailingSpeedIndicator.resolve(
                 focusSog.text.toString().toDoubleOrNull(),
