@@ -1064,6 +1064,13 @@ final class NativeParityActions: XCTestCase {
             }
             print("PASS iPhone \(compact ? "compact " : "")menu mode: \(name)")
         }
+        if compact {
+            app.terminate()
+            app.launchArguments = []
+            app.launch()
+            confirmMode(modes[0])
+            print("PASS iPhone compact: speedometer restored after closing wind log and relaunching")
+        }
     }
 
     func testRecordingControls() {

@@ -572,7 +572,20 @@ struct ContentView: View {
     @State private var following = true
     @State private var mapMetersPerCm = 200.0
     @StateObject private var gps = GPSRecorder()
-    @AppStorage("displayMode") private var mode = 0
+    @AppStorage("displayMode") private var savedMode = 0
+    @State private var activeMode: Int?
+    // Use view state for routing; defaults only restore the last selected mode.
+    // A defaults write must not be the sole trigger for replacing a full screen.
+    private var mode: Int {
+        get { activeMode ?? savedMode }
+        nonmutating set {
+            activeMode = newValue
+            savedMode = newValue
+        }
+    }
+    private var modeBinding: Binding<Int> {
+        Binding(get: { mode }, set: { mode = $0 })
+    }
     @AppStorage("magneticHeadingMode") private var magnetic = true
     @State private var compassDialAngle = 0.0
     @State private var selected: UUID?
@@ -812,7 +825,7 @@ struct ContentView: View {
             Form {
                 Section("表示") {
                     Picker("単位", selection: $metricUnits) { Text("knot / nm").tag(false); Text("km/h / m・km").tag(true) }
-                    Picker("モード", selection: $mode) { Text("スピードメーター").tag(0); Text("ナビゲーション").tag(1); Text("セーリング").tag(2); Text("タイマー").tag(3); Text("シグナル").tag(4) }
+                    Picker("モード", selection: modeBinding) { Text("スピードメーター").tag(0); Text("ナビゲーション").tag(1); Text("セーリング").tag(2); Text("タイマー").tag(3); Text("シグナル").tag(4) }
                     Toggle("端末の向きで追従", isOn: $magnetic)
                     Text("OFFではGPS進行方位で追従します").font(.caption)
                     Picker("計器の方位", selection: $instrumentMagnetic) {
@@ -1124,7 +1137,7 @@ struct ContentView: View {
                 case .unavailable: return .white
                 }
             }()
-            FocusDashboardView(speed:fresh ? speedText:"—",speedColor:speedColor,course:reading?.value,isCompass:reading?.compass ?? false,targetBearing:targetValue,targetRelativeAngle:targetValue.flatMap { bearing in reading.map { CoordinateInput.normalizeHeading(bearing - $0.value) } },targetDistance:distance,metricUnits:metricUnits,unit:speedUnit,mode:$mode,magnetic:$instrumentMagnetic,recording:gps.recording,recordingPaused:gps.recordingPaused,startRecording:{gps.start(newTrack:true)},pauseRecording:{gps.pause()},resumeRecording:{gps.start()},stopRecording:{gps.stop()},chooseTarget:{navigationOptionsPresented=true},openMenu:{menuPresented=true})
+            FocusDashboardView(speed:fresh ? speedText:"—",speedColor:speedColor,course:reading?.value,isCompass:reading?.compass ?? false,targetBearing:targetValue,targetRelativeAngle:targetValue.flatMap { bearing in reading.map { CoordinateInput.normalizeHeading(bearing - $0.value) } },targetDistance:distance,metricUnits:metricUnits,unit:speedUnit,mode:modeBinding,magnetic:$instrumentMagnetic,recording:gps.recording,recordingPaused:gps.recordingPaused,startRecording:{gps.start(newTrack:true)},pauseRecording:{gps.pause()},resumeRecording:{gps.start()},stopRecording:{gps.stop()},chooseTarget:{navigationOptionsPresented=true},openMenu:{menuPresented=true})
         }
     }
     private func dashboardMenuButton(label: String = "メニュー", font: Font = .caption) -> some View {
