@@ -10,6 +10,9 @@ adb install -g apk/*.apk
 # Reinstall afterwards to leave the existing fixture suite a clean app state.
 mode_menu_status=0
 bash scripts/test-android-mode-menu.sh || mode_menu_status=$?
+# Capture wind GPS recovery independently of unrelated map/clipboard assertions.
+wind_gps_status=0
+bash scripts/test-android-wind-gps.sh || wind_gps_status=$?
 case "$(adb get-serialno)" in emulator-*) ;; *) exit 1 ;; esac
 adb uninstall "$APP" >/dev/null
 adb install -g apk/*.apk
@@ -516,13 +519,16 @@ remote = "/sdcard/gps-parity-clipboard.xml"
 def shell(*args):
     subprocess.run(["adb", "shell", *map(str, args)], check=True, timeout=12)
 
-def snapshot(label, select):
-    for _ in range(5):
+def snapshot(label, select, attempts=5, fail=True):
+    last = None
+    for _ in range(attempts):
         try:
+            shell("rm", "-f", remote)
             subprocess.run(["adb", "shell", "uiautomator", "dump", remote],
                            capture_output=True, check=True, timeout=12)
             data = subprocess.check_output(["adb", "exec-out", "cat", remote], timeout=5)
             nodes = list(ET.fromstring(data).iter("node"))
+            last = data
             result = select(nodes)
             if result is not None:
                 (root / (label + ".xml")).write_bytes(data)
@@ -530,7 +536,13 @@ def snapshot(label, select):
         except (subprocess.SubprocessError, ET.ParseError):
             pass
         time.sleep(0.5)
-    raise AssertionError("Missing accessible element: " + label)
+    if last is not None:
+        (root / (label + "-last.xml")).write_bytes(last)
+    if fail:
+        (root / (label + "-failed.png")).write_bytes(
+            subprocess.check_output(["adb", "exec-out", "screencap", "-p"], timeout=10))
+        raise AssertionError("Missing accessible element: " + label)
+    return None
 
 def field(n):
     return n.get("class") == "android.widget.EditText" and n.get("content-desc") == "注記"
@@ -557,9 +569,21 @@ tap(copy)
 # Dismissal returns to the same map. Reopen actions and create a draft,
 # with an empty note unrelated to the displayed coordinate.
 x,y = sys.argv[1:]
-time.sleep(1)
+def map_without_actions(nodes):
+    app_visible = any(n.get("package") == "com.goldenfalcons.sailinggps" for n in nodes)
+    return True if app_visible and find_action(nodes, "座標をコピー") is None else None
+
+snapshot("android-map-copy-dismissed", map_without_actions)
+def create_action(nodes):
+    return find_action(nodes, "ここにウェイポイントを作成")
+
 shell("input", "swipe", x, y, x, y, 1000)
-create = snapshot("android-map-copy-create", lambda nodes: find_action(nodes, "ここにウェイポイントを作成"))
+create = snapshot("android-map-copy-create-first", create_action, attempts=2, fail=False)
+if create is None:
+    # Android's system clipboard overlay can briefly interrupt the first gesture.
+    snapshot("android-map-copy-ready-to-retry", map_without_actions)
+    shell("input", "swipe", x, y, x, y, 1000)
+    create = snapshot("android-map-copy-create", create_action)
 tap(create)
 note = snapshot("android-map-copy-blank-note", lambda nodes: next(
     (n.attrib for n in nodes if field(n) and n.get("text", "") in ("", "注記")), None))
@@ -961,4 +985,5 @@ if [ "$LIBRARY_READY" -ne 1 ]; then
   exit 1
 fi
 
+if [ "$wind_gps_status" -ne 0 ]; then exit "$wind_gps_status"; fi
 exit "$mode_menu_status"
