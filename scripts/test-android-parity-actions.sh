@@ -86,11 +86,68 @@ for TAB in mark wind; do
   adb emu geo fix 0.069 0.020
   sleep 2
   if [[ $TAB = mark ]]; then
-    tap mark-tag
-    adb shell input text 2S
-    adb shell input keyevent 4
-    tap record-mark
-    tap share-marks
+    python3 - "$APP" <<'PYMARKFORM'
+import re, subprocess, sys, time, xml.etree.ElementTree as E
+from pathlib import Path
+
+app = sys.argv[1]
+remote = "/sdcard/parity-mark-form.xml"
+screens = Path("screenshots")
+
+def adb(*args, timeout=13):
+    return subprocess.check_output(["adb", *args], timeout=timeout)
+
+def named(nodes, text, enabled=True):
+    return next((n for n in nodes if n.get("text") == text
+                 and n.get("enabled") == str(enabled).lower()), None)
+
+def field(nodes, value):
+    return next((n for n in nodes if n.get("class") == "android.widget.EditText"
+                 and n.get("text", "").startswith(value)), None)
+
+def fresh(nodes):
+    return next((n for n in nodes if re.fullmatch(
+        r"現在地: -?[0-9]+\.[0-9]+, -?[0-9]+\.[0-9]+", n.get("text", ""))), None)
+
+def wait(stage, accept, feed=False):
+    deadline = time.monotonic() + 34
+    while time.monotonic() < deadline:
+        if feed:
+            adb("emu", "geo", "fix", "0.069", "0.020")
+        try:
+            adb("shell", "rm", "-f", remote)
+            adb("shell", "uiautomator", "dump", remote)
+            data = adb("exec-out", "cat", remote)
+            (screens / f"android-mark-{stage}.xml").write_bytes(data)
+            nodes = [n for n in E.fromstring(data).iter("node") if n.get("package") == app]
+            result = accept(nodes)
+            if result is not None:
+                return result
+        except (subprocess.SubprocessError, E.ParseError):
+            pass
+        time.sleep(.5)
+    (screens / f"Android-mark-{stage}-failed.png").write_bytes(adb("exec-out", "screencap", "-p"))
+    raise AssertionError("Mark screen did not reach " + stage)
+
+def touch(node):
+    bounds = tuple(map(int, re.findall(r"\d+", node.get("bounds", ""))))
+    x1, y1, x2, y2 = bounds
+    assert x2 > x1 and y2 > y1, node.attrib
+    adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+
+record = "現在地のマークを記録"
+touch(wait("blank-with-fix", lambda ns: field(ns, "マーク名") if
+    fresh(ns) is not None and named(ns, record, False) is not None else None, feed=True))
+adb("shell", "input", "text", "2S")
+wait("typed", lambda ns: field(ns, "2S"))
+adb("shell", "input", "keyevent", "KEYCODE_BACK")
+touch(wait("ready", lambda ns: named(ns, record) if
+    fresh(ns) is not None and field(ns, "2S") is not None else None, feed=True))
+touch(wait("saved", lambda ns: named(ns, "マークCSVを共有") if
+    named(ns, "マーク位置を保存しました") is not None
+    and named(ns, "記録済み: 1件") is not None else None))
+adb("shell", "rm", "-f", remote)
+PYMARKFORM
   else
     tap wind-direction
     adb shell input text 361
@@ -117,7 +174,11 @@ for TAB in mark wind; do
     if [[ -n $FILE ]]; then break; fi
     sleep 1
   done
-  test -n "$FILE"
+  if [[ -z $FILE ]]; then
+    adb exec-out screencap -p > "screenshots/Android-$TAB-share-missing.png"
+    printf '%s CSV was not created after the real share action\n' "$TAB" >&2
+    exit 1
+  fi
   adb exec-out run-as "$APP" cat "$FILE" > "screenshots/android-test-$TAB.csv"
   adb exec-out screencap -p > "screenshots/Android-$TAB-share.png"
   adb shell input keyevent 4
