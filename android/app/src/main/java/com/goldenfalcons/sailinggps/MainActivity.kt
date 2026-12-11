@@ -2465,7 +2465,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         var folder = mainWaypointFolder
         fun render() {
             list.removeAllViews()
-            val group = listGroup()
+            val group = listGroup().apply { background = listBackground(Color.rgb(44, 44, 46)) }
             val folders = (waypointFolders + mainWaypointFolder).distinct()
             group.addView(listButton(if (activeWaypoint == null) "目標なし  ✓" else "目標なし") {
                 clearTarget()
@@ -2564,7 +2564,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             list.addView(rows, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
         }
         render()
-        showPhoneListSheet(dialog, if (nearest) "目標・近い順" else "ウェイポイント・最近", "完了", list, add = { showNewWaypointDialog() })
+        showPhoneListSheet(dialog, if (nearest) "目標・近い順" else "ウェイポイント・最近", "完了", list, add = { showNewWaypointDialog() }, roundedList = true)
     }
 
     private fun View.doOnLayoutForPreview(label: String) {
@@ -2595,25 +2595,47 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         closeLabel: String,
         content: View,
         add: (() -> Unit)? = null,
-        rightAction: View? = null
+        rightAction: View? = null,
+        roundedList: Boolean = false
     ) {
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.BLACK)
         }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            if (roundedList) {
+                background = listBackground(Color.rgb(28, 28, 30), 22)
+                clipToOutline = true
+            }
+        }
+        fun capsule(button: Button, wide: Boolean = false): Button = button.apply {
+            if (roundedList) {
+                backgroundTintList = null
+                background = android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(0x32FFFFFF),
+                    listBackground(Color.rgb(58, 58, 60), 22),
+                    null
+                )
+                if (wide) setPadding(dp(14), 0, dp(14), 0)
+            }
+        }
         val toolbar = LinearLayout(this).apply {
             gravity = android.view.Gravity.CENTER_VERTICAL
-            setPadding(dp(4), 0, dp(4), 0)
-            addView(listButton(closeLabel) { dialog.dismiss() })
+            val side = dp(if (roundedList) 16 else 4)
+            setPadding(side, dp(if (roundedList) 6 else 0), side, 0)
+            addView(capsule(listButton(closeLabel, if (roundedList && closeLabel == "閉じる") Color.WHITE else listAccent) {
+                dialog.dismiss()
+            }, wide = true))
             addView(View(this@MainActivity), LinearLayout.LayoutParams(0, dp(1), 1f))
-            if (add != null) addView(listButton("+") { dialog.dismiss(); add() }.apply {
+            if (add != null) addView(capsule(listButton("+") { dialog.dismiss(); add() }).apply {
                 textSize = 24f
                 contentDescription = "新規ウェイポイント"
             }, LinearLayout.LayoutParams(dp(48), -2))
             if (rightAction != null) addView(rightAction)
         }
         container.isFocusableInTouchMode = true
-        container.addView(toolbar)
+        panel.addView(toolbar)
         val scroll = android.widget.ScrollView(this).apply {
             isFillViewport = true
             addView(LinearLayout(this@MainActivity).apply {
@@ -2629,7 +2651,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 addView(content, LinearLayout.LayoutParams(-1, -2))
             })
         }
-        container.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        panel.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        container.addView(panel, LinearLayout.LayoutParams(-1, -1))
         showDarkFullScreenDialog(dialog, container)
     }
 
@@ -3173,8 +3196,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         if (files.isEmpty()) list.addView(TextView(this).apply {
             text = "保存済みの航跡はありません"
             setTextColor(Color.LTGRAY)
-            setPadding(dp(12), dp(20), dp(12), dp(20))
-        })
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = listBackground(Color.rgb(44, 44, 46), 16)
+        }, LinearLayout.LayoutParams(-1, -2))
         files.forEach { file ->
             val rows = runCatching { file.readLines().mapNotNull { line ->
                 val p=line.split(','); if(p.size<8) null else {
@@ -3188,7 +3212,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             val speeds=rows.map{it[3]}.filter{it.isFinite()&&it>=0}.map{it*NavigationUtils.MPS_TO_KT}
             val date=first?.let{java.text.SimpleDateFormat("yyyy/MM/dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(it[0].toLong()))} ?: file.nameWithoutExtension
             val isRecording=active==file.name
-            val card=android.widget.LinearLayout(this).apply { orientation=android.widget.LinearLayout.VERTICAL;setPadding(dp(12),dp(10),dp(12),dp(10));background=listBackground(Color.rgb(28,28,30)) }
+            val card=android.widget.LinearLayout(this).apply { orientation=android.widget.LinearLayout.VERTICAL;setPadding(dp(12),dp(10),dp(12),dp(10));background=listBackground(Color.rgb(44,44,46)) }
             val info=android.widget.LinearLayout(this).apply { orientation=android.widget.LinearLayout.VERTICAL;setPadding(dp(8),0,0,0) }
             info.addView(TextView(this).apply { text=if(isRecording) "● 記録中" else date;setTextColor(if(isRecording) Color.GREEN else Color.WHITE);textSize=17f })
             info.addView(TextView(this).apply { text="${"%.2f".format(meters/1852.0)} nm   ${"%02d:%02d:%02d".format(duration/3600, (duration/60)%60, duration%60)}   ${rows.size} 点\n平均 ${if(duration>0) "%.1f".format(meters/duration*NavigationUtils.MPS_TO_KT) else "--"} kt   MAX ${speeds.maxOrNull()?.let{"%.1f".format(it)} ?: "--"} kt";setTextColor(Color.LTGRAY);textSize=14f })
@@ -3241,7 +3265,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             info.addView(actions)
             list.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         }
-        showPhoneListSheet(dialog, "航跡一覧（${files.size}件）", "閉じる", list)
+        showPhoneListSheet(dialog, "航跡一覧（${files.size}件）", "閉じる", list, roundedList = true)
     }
 
     private fun createMapWaypoint(lat: Double, lon: Double) =
