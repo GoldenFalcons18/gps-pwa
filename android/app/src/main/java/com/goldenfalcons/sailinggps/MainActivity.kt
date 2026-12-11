@@ -3146,7 +3146,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                     gravity = android.view.Gravity.CENTER
                     setPadding(dp(5), dp(5), dp(5), dp(5))
                     val shape = android.graphics.drawable.GradientDrawable().apply {
-                        setColor(0xED000000.toInt())
+                        setColor(Color.BLACK)
                         setStroke(dp(1).coerceAtLeast(1), border)
                         cornerRadius = dp(5).toFloat()
                     }
@@ -3177,7 +3177,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         val menu = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(4), dp(4), dp(4), dp(4))
-            setBackgroundColor(0x73000000)
+            // Like the iPhone menu, do not show instrument labels or map tiles through the grid.
+            setBackgroundColor(Color.BLACK)
             if (title != null) addView(LinearLayout(this@MainActivity).apply {
                 gravity = android.view.Gravity.CENTER_VERTICAL
                 addView(TextView(this@MainActivity).apply {
