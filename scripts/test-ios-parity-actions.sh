@@ -37,22 +37,35 @@ echo 'Starting the native interaction GPS fixture.'
 # Feed real simulated Core Location fixes; pause once the endpoint test has
 # actually saved both initial points, then recover at a different coordinate.
 (
+  missed=0
   publish_fix() {
-    local coordinate="$1" tries
-    for tries in 1 2 3; do
-      if xcrun simctl location "$DEVICE" set "$coordinate"; then return 0; fi
-      echo "Retry $tries: CoreSimulator rejected synthetic fix $coordinate" >&2
-      sleep 1
-    done
+    local coordinate="$1"
+    if xcrun simctl location "$DEVICE" set "$coordinate" 2> parity-action-evidence/gps-feed-last-error.txt; then
+      if (( missed > 0 )); then
+        printf '%s Recovered after %s rejected simulator fixes.\n' "$(date -u +%FT%TZ)" "$missed" |
+          tee -a parity-action-evidence/gps-feed-status.txt
+      fi
+      missed=0
+      return 0
+    fi
+    missed=$((missed+1))
+    if (( missed == 1 || missed % 10 == 0 )); then
+      printf '%s Started/waiting for simulator; %s fixes rejected.\n' "$(date -u +%FT%TZ)" "$missed" |
+        tee -a parity-action-evidence/gps-feed-status.txt
+      cat parity-action-evidence/gps-feed-last-error.txt >&2
+    fi
     return 1
   }
   echo 'Publishing a fresh synthetic Core Location fix every two seconds.'
   fix=0
   while :; do
+    # XCTest can shut down/reboot its destination during startup. Never
+    # permanently lose the location feed due to one reset during startup.
     case $fix in
-      0) publish_fix "0.020000,0.069000"; fix=1 ;;
-      1) publish_fix "0.020000,0.069024"; fix=0 ;;
+      0) if publish_fix "0.020000,0.069000"; then fix=1; fi ;;
+      1) if publish_fix "0.020000,0.069024"; then fix=0; fi ;;
     esac
+    if (( missed > 0 )); then sleep 2; continue; fi
     active_data=$(xcrun simctl get_app_container "$DEVICE" "$APP" data 2>/dev/null || true)
     case "$active_data" in
       */CoreSimulator/Devices/*/data/Containers/Data/Application/*) ;;
@@ -87,9 +100,9 @@ PYFIX
       printf '%s\n' 'Callback forwarding resumed; publishing a fresh synthetic fix.' |
         tee -a parity-action-evidence/timer-fix-feed.txt
       while :; do
-        publish_fix "0.020500,0.069000"
+        publish_fix "0.020500,0.069000" || true
         sleep 2
-        publish_fix "0.020500,0.069014"
+        publish_fix "0.020500,0.069014" || true
         sleep 2
       done
     fi
@@ -108,7 +121,13 @@ xcodebuild -project SailingGPS.xcodeproj -scheme SailingGPS -destination "id=$DE
 # XCTest captures the displayed value after each real button tap. Read the
 # independent system pasteboard, not the coordinate formatter or app state.
 copy_status=0
-xcrun simctl pbpaste "$DEVICE" > parity-action-evidence/map-clipboard-actual.txt || copy_status=$?
+grep -E 'Test Case .* (passed|failed) |Executed [0-9]+ tests?,' "$test_log" > parity-action-evidence/standard-test-summary.txt || true
+if ! xcrun simctl pbpaste "$DEVICE" > parity-action-evidence/map-clipboard-actual.txt; then
+  echo 'Attempting to recover the disposable simulator for independent clipboard verification.'
+  xcrun simctl boot "$DEVICE" || true
+  xcrun simctl bootstatus "$DEVICE" -b || true
+  xcrun simctl pbpaste "$DEVICE" > parity-action-evidence/map-clipboard-actual.txt || copy_status=$?
+fi
 python3 - "$test_log" <<'PYCOPY' || copy_status=$?
 from pathlib import Path
 import re, sys
