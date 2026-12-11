@@ -24,7 +24,7 @@ The repository's CI runs production model tests and captures emulator/simulator 
 ### Map file scope and import detection
 - Blank legacy folders and the named main folder represent one export choice. A group KML/KMZ export includes its shapes and any referenced vertices. JSON exports only the selected points. An Android Save picker returned after its selection is lost must not fall back to exporting all saved points.
 - Both import entry points accept UTF-8 JSON with a byte-order mark and leading blank space, and choose KML/KMZ from file content. The round-trip tests check IDs, the group selection, and which geometry/vertices are included.
-- Still verify the actual native pickers with a fixture on each platform: cancel leaves the current target and library untouched; confirmed import adds only new points, reimport skips duplicates, and Save/Share receives the chosen scope. The native sheet appearance is an OS difference, not a substitute for testing the outcome.
+- Both virtual platforms now verify the local native file picker with a fixture: cancel leaves the library untouched, confirmed import adds only new points, reimport skips duplicates, and the saved file contains only the chosen scope. External destinations and system consent on physical devices are not covered.
 
 ### Map library navigation
 - Opening group actions or a shape editor must not close the parent library. Cancel returns without changing any points, shapes or selected target. Deleting a group keeps the former members in the main folder.
@@ -35,3 +35,18 @@ The repository's CI runs production model tests and captures emulator/simulator 
 - An archive entry without a folder goes to the main folder on both OSes. The user-selected default for newly created waypoints is not an import destination.
 
 - The iPhone simulator group scenario exercises the same cancellation and confirmation as Android. The saved library must still contain all three synthetic shapes and the existing points; the group is removed, and its shapes are assigned to the main folder.
+
+## Device acceptance still required
+
+The 24 iPhone simulator interaction cases passed, including reopening the group menu after cancelling deletion, then confirming without losing the group's points or shapes. On iPhone and Android phones, a simulated landscape rotation request leaves the dashboard in portrait; the menu can still be opened and dismissed. This does not check iPad landscape or physical rotation. Run any iPad landscape check separately, without using it to infer a phone parity failure.
+
+Use the same unshipped candidate and test fixtures on both phones. Record OS/device, build, permissions, visible result and a local evidence file. Use a disposable group and track; do not delete existing user data or send files to an outside recipient.
+
+| Physical-device case | Pass condition |
+| --- | --- |
+| Location permission and recovery | From a clean test installation, deny location while on the dashboard. Verify no stale readings are presented as live. Grant location from system settings, return to the same mode, and verify a fresh fix enables recording. Compare behavior, not the OS prompt. |
+| Screen lock and track recording | Start a test track with a fresh fix. Lock the screen and move safely for at least two minutes, unlock, then stop. GPX contains timestamps and position samples from the locked interval. Pause, wait, resume and verify that the paused interval is not recorded as new samples. |
+| Horn and notifications | In a quiet test setting, use the same schedule, horn configuration and notification permissions. Verify the enabled alert arrives and the audible signal matches the intended event; repeat with the app horn disabled. Document OS mute and notification settings rather than treating a system policy as an app defect. |
+| Files and share destinations | Save one disposable group and one track to local device storage, reopen them, verify file format and scope, and cancel a second share without modifying data. Test a configured cloud destination separately if available, keeping all test files private. |
+
+Do not count a system prompt, share-sheet appearance, Watch support or Apple Maps itself as an app-owned parity pass. Keep unavailable device or account checks explicitly marked not run.
