@@ -2715,6 +2715,17 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
             setOnClickListener { click() }
         }
+        fun recordNotice() = label("", 13f).apply {
+            setTextColor(Color.rgb(255, 159, 10))
+            visibility = View.GONE
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        val markNotice = recordNotice()
+        val windNotice = recordNotice()
+        fun showRecordNotice(view: TextView, message: String) {
+            view.text = message
+            view.visibility = View.VISIBLE
+        }
         fun rounded(fill: Int) = android.graphics.drawable.GradientDrawable().apply {
             setColor(fill); cornerRadius = dp(9).toFloat()
         }
@@ -2763,7 +2774,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         val markCount = sectionHeader("記録済み: " + store.marks().size + "件")
         val windCount = sectionHeader("記録済み: " + store.winds().size + "件")
         val directionInput = android.widget.EditText(this).apply {
-            hint = "0–359"
+            hint = "0–360"
             inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
             setTextColor(Color.WHITE); setHintTextColor(Color.LTGRAY)
         }
@@ -2847,21 +2858,22 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         recordMark = action("現在地のマークを記録") {
             val point = currentPosition()
             val tag = markTagInput.text.toString().trim()
-            if (point == null) Toast.makeText(this, "新しいGPS位置を受信してから記録してください", Toast.LENGTH_LONG).show()
-            else if (tag.isEmpty()) Toast.makeText(this, "マーク名を入力してください", Toast.LENGTH_LONG).show()
+            if (point == null) showRecordNotice(markNotice, "GPS位置を取得できません")
+            else if (tag.isEmpty()) showRecordNotice(markNotice, "マーク名を入力してください")
             else {
                 val (date, time) = WindMarkLogStore.markDateTime()
                 runCatching { store.add(MarkLogRow(date, time, tag, point.first, point.second)) }
                     .onSuccess {
                         markTagInput.text.clear()
                         renderCounts()
-                        Toast.makeText(this, "マーク位置を保存しました", Toast.LENGTH_SHORT).show()
+                        showRecordNotice(markNotice, "マーク位置を保存しました")
                     }.onFailure(::transferError)
             }
         }
         markInputGroup.addView(separator())
         markInputGroup.addView(recordMark.apply { background = null })
         markPanel.addView(markInputGroup)
+        markPanel.addView(markNotice)
         markPanel.addView(markCount)
         val shareMarks = action("マークCSVを共有") {
             val csv = store.markCsv()
@@ -2882,9 +2894,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             val point = currentPosition()
             val direction = directionInput.text.toString().toDoubleOrNull()
             val speed = speedInput.text.toString().toDoubleOrNull()
-            if (point == null) Toast.makeText(this, "GPS位置を受信してから記録してください", Toast.LENGTH_LONG).show()
+            if (point == null) showRecordNotice(windNotice, "GPS位置を取得できません")
             else if (direction == null || direction !in 0.0..360.0 || speed == null || !speed.isFinite() || speed < 0.0)
-                Toast.makeText(this, "風向は0〜360°、風速は0以上で入力してください", Toast.LENGTH_LONG).show()
+                showRecordNotice(windNotice, "風向は0〜360°、風速は0以上の数値を入力してください")
             else {
                 val (date, time) = WindMarkLogStore.markDateTime()
                 runCatching { store.add(WindLogRow(time, point.first, point.second,
@@ -2892,13 +2904,14 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                     .onSuccess {
                         renderCounts()
                         renderLocation()
-                        Toast.makeText(this, "風を保存しました", Toast.LENGTH_SHORT).show()
+                        showRecordNotice(windNotice, "風を保存しました")
                     }.onFailure(::transferError)
             }
         }
         windInputGroup.addView(separator())
         windInputGroup.addView(recordWind.apply { background = null })
         windPanel.addView(windInputGroup)
+        windPanel.addView(windNotice)
         windPanel.addView(windCount)
         val shareWind = action("風CSVを共有") {
             val csv = store.windCsv()

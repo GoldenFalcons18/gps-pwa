@@ -91,10 +91,21 @@ for TAB in mark wind; do
     tap share-marks
   else
     tap wind-direction
-    adb shell input text 360
+    adb shell input text 361
     adb shell input keyevent 4
     tap wind-speed
     adb shell input text 8.5
+    adb shell input keyevent 4
+    tap record-wind
+    adb shell rm -f /sdcard/wind-invalid.xml
+    adb shell uiautomator dump /sdcard/wind-invalid.xml >/dev/null
+    adb exec-out cat /sdcard/wind-invalid.xml > screenshots/android-wind-invalid.xml
+    grep -Fq '風向は0〜360°、風速は0以上の数値を入力してください' screenshots/android-wind-invalid.xml
+    adb shell run-as "$APP" test ! -e files/wind-mark-logs/wind-log.json
+    tap wind-direction
+    adb shell input keyevent KEYCODE_MOVE_END
+    adb shell input keyevent KEYCODE_DEL
+    adb shell input text 0
     adb shell input keyevent 4
     tap record-wind
     tap share-wind

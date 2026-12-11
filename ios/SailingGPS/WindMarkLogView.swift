@@ -43,6 +43,9 @@ struct WindMarkLogView: View {
     @State private var markRows: [WindMarkPoint] = []
     @State private var windRows: [WindObservation] = []
     @State private var notice = ""
+    @State private var markNotice = ""
+    @State private var windNotice = ""
+    @State private var expiredFixTimestamp: Date?
     @State private var confirmClear = false
     @State private var selectedDay = ""
     @State private var deletingDay: String?
@@ -101,6 +104,7 @@ struct WindMarkLogView: View {
                         Button("現在地のマークを記録", systemImage: "mappin.and.ellipse") { saveMark() }
                             .disabled(freshLocation == nil || markTag.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                             .accessibilityIdentifier("record-mark")
+                        if !markNotice.isEmpty { Text(markNotice).foregroundStyle(.orange) }
                     }
                     Section("記録済み: \(markRows.count)件") {
                         ShareLinkButton(title: "マークCSVを共有", identifier: "share-marks", export: exportMarks)
@@ -112,7 +116,7 @@ struct WindMarkLogView: View {
                         HStack {
                             Text("風向（風上の方位）")
                             Spacer()
-                            TextField("0–359", text: $windDirection).keyboardType(.decimalPad).accessibilityIdentifier("wind-direction")
+                            TextField("0–360", text: $windDirection).keyboardType(.decimalPad).accessibilityIdentifier("wind-direction")
                                 .multilineTextAlignment(.trailing).frame(width: 100)
                             Text("°")
                         }
@@ -125,6 +129,7 @@ struct WindMarkLogView: View {
                         }
                         Button("現在地で風を記録", systemImage: "wind") { saveWind() }
                             .disabled(freshLocation == nil).accessibilityIdentifier("record-wind")
+                        if !windNotice.isEmpty { Text(windNotice).foregroundStyle(.orange) }
                     }
                     Section("記録済み: \(windRows.count)件") {
                         ShareLinkButton(title: "風CSVを共有", identifier: "share-wind", export: exportWind)
@@ -159,6 +164,19 @@ struct WindMarkLogView: View {
         } message: {
             Text(deletingDay.map { "\($0) の風とマークだけを削除します。他の日・日付不明の記録・GPS航跡は残ります。" }
                  ?? "風とマークの記録をすべて削除します。保存済みのGPS航跡は残ります。")
+        }
+        .task(id: gps.location?.timestamp) {
+            // Re-evaluate disabled controls when the last fix expires even if
+            // Core Location stops sending updates.
+            guard let timestamp = gps.location?.timestamp else { return }
+            let remaining = timestamp.addingTimeInterval(60).timeIntervalSinceNow
+            guard remaining > 0, remaining <= 60 else { return }
+            do {
+                try await Task.sleep(for: .seconds(remaining + 0.05))
+            } catch { return }
+            if !Task.isCancelled && gps.location?.timestamp == timestamp {
+                expiredFixTimestamp = timestamp
+            }
         }
         .preferredColorScheme(.dark)
     }
@@ -268,9 +286,9 @@ struct WindMarkLogView: View {
     }
 
     private func saveMark() {
-        guard let location = freshLocation else { notice = "GPS位置を取得できません"; return }
+        guard let location = freshLocation else { markNotice = "GPS位置を取得できません"; return }
         let tag = markTag.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !tag.isEmpty else { notice = "マーク名を入力してください"; return }
+        guard !tag.isEmpty else { markNotice = "マーク名を入力してください"; return }
         let (date, time) = markDateTime()
         let next = markRows + [WindMarkPoint(date: date, time: time, mark_tag: tag,
                                               latitude: location.coordinate.latitude, longitude: location.coordinate.longitude)]
@@ -278,22 +296,22 @@ struct WindMarkLogView: View {
             markRows = next
             markTag = ""
             editing = false
-            notice = "マーク位置を保存しました"
+            markNotice = "マーク位置を保存しました"
         }
     }
 
     private func saveWind() {
-        guard let location = freshLocation else { notice = "GPS位置を取得できません"; return }
+        guard let location = freshLocation else { windNotice = "GPS位置を取得できません"; return }
         guard let direction = Double(windDirection), (0...360).contains(direction),
               let speed = Double(windSpeed), speed.isFinite, speed >= 0 else {
-            notice = "風向は0〜360°、風速は0以上の数値を入力してください"
+            windNotice = "風向は0〜360°、風速は0以上の数値を入力してください"
             return
         }
         let (date, time) = markDateTime()
         let next = windRows + [WindObservation(date: date, time: time, latitude: location.coordinate.latitude,
                                               longitude: location.coordinate.longitude, wind_from_deg: direction == 360 ? 0 : direction,
                                               wind_speed_kn: speed)]
-        if save(next, name: "wind-log.json") { windRows = next; notice = "風を保存しました" }
+        if save(next, name: "wind-log.json") { windRows = next; windNotice = "風を保存しました" }
     }
 
     private func loadRows() {
@@ -318,7 +336,7 @@ struct WindMarkLogView: View {
     }
 
     private var freshLocation: CLLocation? {
-        guard let location = gps.location else { return nil }
+        guard let location = gps.location, location.timestamp != expiredFixTimestamp else { return nil }
         let age = Date().timeIntervalSince(location.timestamp)
         return age >= 0 && age <= 60 && location.horizontalAccuracy >= 0 ? location : nil
     }
