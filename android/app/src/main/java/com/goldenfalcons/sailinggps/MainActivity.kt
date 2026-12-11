@@ -2749,9 +2749,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             view.text = message
             view.visibility = View.VISIBLE
         }
-        fun rounded(fill: Int) = android.graphics.drawable.GradientDrawable().apply {
-            setColor(fill); cornerRadius = dp(9).toFloat()
-        }
+        fun rounded(fill: Int, radius: Int = 18) = listBackground(fill, radius)
+        fun buttonColors(normal: Int) = android.content.res.ColorStateList(
+            arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+            intArrayOf(0xff66666a.toInt(), normal)
+        )
         fun shareCsv(fileName: String, value: String, fallback: () -> Unit) {
             runCatching {
                 val cache = java.io.File(cacheDir, "shared-csv")
@@ -2776,14 +2778,16 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
         val tabs = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = rounded(0xff2c2c2e.toInt())
-            setPadding(dp(3), dp(3), dp(3), dp(3))
+            background = rounded(0xff202022.toInt(), 24)
+            setPadding(dp(8), dp(2), dp(8), dp(2))
         }
         fun sectionHeader(title: String) = label(title, 13f).apply {
             setTextColor(Color.LTGRAY)
             setPadding(dp(4), dp(16), dp(4), dp(5))
         }
-        fun formGroup() = listGroup()
+        fun formGroup() = listGroup().apply {
+            background = rounded(0xff1c1c1e.toInt())
+        }
         fun separator() = View(this).apply {
             setBackgroundColor(0xff3a3a3c.toInt())
             layoutParams = LinearLayout.LayoutParams(-1, dp(1)).apply { marginStart = dp(12) }
@@ -2858,7 +2862,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             listOf(markTab, windTab).forEachIndexed { index, button ->
                 val selected = (index == 1) == showWind
                 button.isSelected = selected
-                button.background = rounded(if (selected) 0xff68686c.toInt() else 0xff252527.toInt())
+                button.backgroundTintList = null
+                button.background = if (selected) android.graphics.drawable.InsetDrawable(
+                    rounded(0xff68686c.toInt(), 20), 0, dp(6), 0, dp(6)
+                ) else null
                 button.gravity = android.view.Gravity.CENTER
                 button.setTextColor(Color.WHITE)
             }
@@ -2894,7 +2901,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             }
         }
         markInputGroup.addView(separator())
-        markInputGroup.addView(recordMark.apply { background = null })
+        markInputGroup.addView(recordMark.apply {
+            background = null
+            setTextColor(buttonColors(0xff409cff.toInt()))
+        })
         markPanel.addView(markInputGroup)
         markPanel.addView(markNotice)
         markPanel.addView(markCount)
@@ -2905,7 +2915,13 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 exportMarkCsvDocument.launch("mark-log.csv")
             }
         }
-        markPanel.addView(shareMarks)
+        markPanel.addView(shareMarks.apply {
+            backgroundTintList = null
+            background = android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x26FFFFFF),
+                rounded(0xff1c1c1e.toInt(), 24), null
+            )
+        })
 
         windPanel.addView(sectionHeader("風の記録"))
         windInputGroup.addView(windLocationLabel)
@@ -2932,7 +2948,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             }
         }
         windInputGroup.addView(separator())
-        windInputGroup.addView(recordWind.apply { background = null })
+        windInputGroup.addView(recordWind.apply {
+            background = null
+            setTextColor(buttonColors(0xff409cff.toInt()))
+        })
         windPanel.addView(windInputGroup)
         windPanel.addView(windNotice)
         windPanel.addView(windCount)
@@ -2943,7 +2962,13 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 exportWindCsvDocument.launch("wind-log.csv")
             }
         }
-        windPanel.addView(shareWind)
+        windPanel.addView(shareWind.apply {
+            backgroundTintList = null
+            background = android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x26FFFFFF),
+                rounded(0xff1c1c1e.toInt(), 24), null
+            )
+        })
         if (BuildConfig.DEBUG) listOf(
             markTagInput to "mark-tag", recordMark to "record-mark", shareMarks to "share-marks",
             directionInput to "wind-direction", speedInput to "wind-speed", recordWind to "record-wind",
@@ -2983,11 +3008,17 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                             .onFailure(::transferError)
                     }.show()
             }
-        }.apply { setTextColor(0xffff6961.toInt()) }
-        root.addView(chooseLogDay)
-        root.addView(dayCounts)
-        root.addView(undated)
-        root.addView(deleteLogDay)
+        }.apply { setTextColor(buttonColors(0xffff6961.toInt())) }
+        val dateGroup = formGroup()
+        dateGroup.addView(chooseLogDay.apply {
+            background = null
+            setTextColor(buttonColors(listAccent))
+        })
+        dateGroup.addView(dayCounts)
+        dateGroup.addView(undated)
+        dateGroup.addView(separator())
+        dateGroup.addView(deleteLogDay.apply { background = null })
+        dateGroup.addView(separator())
         clearLogs = action("全削除") {
             androidx.appcompat.app.AlertDialog.Builder(this)
                 .setTitle("風・マークの記録を全削除しますか？")
@@ -3001,8 +3032,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                         }
                         .onFailure(::transferError)
                 }.show()
-        }.apply { setTextColor(0xffff6961.toInt()) }
-        root.addView(clearLogs)
+        }.apply {
+            background = null
+            setTextColor(buttonColors(0xffff6961.toInt()))
+        }
+        dateGroup.addView(clearLogs)
+        root.addView(dateGroup)
         renderCounts()
         val scroll = android.widget.ScrollView(this).apply { addView(root) }
         val container = LinearLayout(this).apply {
@@ -3014,6 +3049,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         val toolbar = LinearLayout(this).apply {
             gravity = android.view.Gravity.CENTER_VERTICAL
             setPadding(dp(14), 0, dp(10), 0)
+            setBackgroundColor(0xff121212.toInt())
         }
         toolbar.addView(View(this), LinearLayout.LayoutParams(dp(64), dp(1)))
         toolbar.addView(label("風・マーク記録", 17f).apply {
