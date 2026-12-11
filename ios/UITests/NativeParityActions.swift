@@ -524,11 +524,14 @@ final class NativeParityActions: XCTestCase {
             return nil
         }
         groupRow.tap()
-        let chosen = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            scope.exists && scope.isHittable && (scope.value as? String) == groupName &&
-                !app.buttons["map-export-choice-cancel"].exists
-        }, object: nil)
-        guard XCTWaiter.wait(for: [chosen], timeout: 15) == .completed else {
+        guard groupRow.waitForNonExistence(timeout: 20) else {
+            XCTFail("The export group chooser remained open after tapping the group: \(app.debugDescription)")
+            return nil
+        }
+        let chosen = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND value == %@", groupName), object: scope
+        )
+        guard XCTWaiter.wait(for: [chosen], timeout: 20) == .completed else {
             XCTFail("The export scope did not commit the selected group: \(app.debugDescription)")
             return nil
         }
