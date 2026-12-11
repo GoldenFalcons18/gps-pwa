@@ -798,31 +798,22 @@ final class NativeParityActions: XCTestCase {
         XCTAssertTrue(save.waitForExistence(timeout: 25), app.debugDescription)
         save.tap()
 
-        // Files replaces Save with its progress indicator while committing.
-        // A disappeared Save button alone is not evidence that the file exists.
-        let fileNameField = app.textFields["DOCPicker.filenameTextField"].firstMatch
-        let progress = app.descendants(matching: .activityIndicator)
-            .matching(NSPredicate(format: "label == %@", "In progress")).firstMatch
-        guard save.waitForNonExistence(timeout: 20) else {
-            XCTFail("Files did not accept Save: \(app.debugDescription)")
-            return
-        }
-        if progress.exists && fileNameField.exists {
-            print("Files accepted Save; waiting for the local provider to finish.")
-            guard fileNameField.waitForNonExistence(timeout: 100) else {
-                XCTFail("Local Files provider stalled after tapping Save: \(app.debugDescription)")
-                return
-            }
-        }
-        // Both remote sheets must finish before proceeding to the real reimport.
-        // The shell still checks the bytes at the chosen local Files destination.
-        guard fileNameField.waitForNonExistence(timeout: 25), preview.waitForNonExistence(timeout: 25) else {
-            XCTFail("Save did not return to the library: \(app.debugDescription)")
-            return
-        }
+        // Observe the app-owned library becoming usable again, not transient
+        // accessibility nodes in the remote provider. The shell independently
+        // checks the bytes at the local destination, and the real import below
+        // checks that the picker can read back the selected file.
         let library = app.buttons["map-library-import"].firstMatch
-        guard library.waitForExistence(timeout: 20) else {
-            XCTFail("Original library did not return: \(app.debugDescription)")
+        let returned = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in
+                library.exists && library.isHittable && library.isEnabled
+            }, object: nil
+        )
+        guard XCTWaiter.wait(for: [returned], timeout: 100) == .completed else {
+            let evidence = XCTAttachment(screenshot: app.screenshot())
+            evidence.name = "Map library did not become usable after local Files Save"
+            evidence.lifetime = .keepAlways
+            add(evidence)
+            XCTFail("Local Save did not return to an actionable map library.")
             return
         }
         app.terminate()
