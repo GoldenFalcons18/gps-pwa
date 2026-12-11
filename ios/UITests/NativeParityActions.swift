@@ -528,20 +528,20 @@ final class NativeParityActions: XCTestCase {
             XCTFail("The export group chooser remained open after tapping the group: \(app.debugDescription)")
             return nil
         }
-        let chosen = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == true AND value == %@", groupName), object: scope
-        )
-        guard XCTWaiter.wait(for: [chosen], timeout: 20) == .completed else {
-            XCTFail("The export scope did not commit the selected group: \(app.debugDescription)")
+        let export = app.buttons["JSON・地点のみ"].firstMatch
+        // The menu can close before a slow simulator publishes the updated
+        // accessibility snapshot. Require the exact scope and a usable export
+        // control before tapping; the exported bytes are checked independently.
+        let chosen = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            guard (scope.value as? String) == groupName else { return false }
+            return export.exists && export.isEnabled && export.isHittable
+        }, object: nil)
+        guard XCTWaiter.wait(for: [chosen], timeout: 50) == .completed else {
+            XCTFail("The selected export group never became usable: \(app.debugDescription)")
             return nil
         }
-        let export = app.buttons["JSON・地点のみ"].firstMatch
         let preview = app.descendants(matching: .any)["LP.CaptionBar.TopCaption"].firstMatch
         let nativeSheet = app.descendants(matching: .any)["ActivityListView"].firstMatch
-        guard hittable(export, timeout: 15) else {
-            XCTFail("Selected group is visible but JSON export is not ready: \(app.debugDescription)")
-            return nil
-        }
         export.tap()
         // XCTest may tap while the UIKit menu is still dismissing. If the
         // same enabled export row is still visible, tap its actual center once.
