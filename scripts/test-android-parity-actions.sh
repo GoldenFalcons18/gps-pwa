@@ -45,6 +45,88 @@ FIRST=$(active_session)
 test -n "$FIRST"
 adb emu geo fix 0.067 0.018
 sleep 2
+
+# Separate this virtual screen-off smoke test from real-device battery/lock acceptance.
+# Use the same running track, sample from the real GPS service, and read it before wake.
+case "$(adb get-serialno)" in emulator-*) ;; *) exit 1 ;; esac
+python3 - "$APP" "$FIRST" <<'PYOFPARITY'
+import csv
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+app, track = sys.argv[1:]
+assert re.fullmatch(r"[A-Za-z0-9_.-]+\.csv", track), track
+output = Path("screenshots")
+
+def adb(*args):
+    return subprocess.check_output(("adb", *args), timeout=18).decode().replace("\r", "")
+
+def power():
+    return adb("shell", "dumpsys", "power")
+
+def is_off(info):
+    return re.search(r"Display Power:\s+state=OFF\b", info) is not None
+
+def read_track():
+    return adb("exec-out", "run-as", app, "cat", f"files/tracks/{track}")
+
+def find_point(contents, lat, lon):
+    for row in csv.reader(contents.splitlines()):
+        try:
+            stamp, a, b = int(row[0]), float(row[1]), float(row[2])
+        except (IndexError, ValueError):
+            continue
+        if abs(a-lat) <= .000005 and abs(b-lon) <= .000005:
+            return stamp, a, b
+    return None
+
+samples = [(0.021, 0.073), (0.022, 0.074)]
+deadline = time.monotonic() + 16
+while True:
+    try:
+        before = read_track()
+    except subprocess.CalledProcessError:
+        before = ""
+    if find_point(before, 0.018, 0.067) is not None:
+        break
+    assert time.monotonic() < deadline, "Foreground baseline fix was not written"
+    adb("emu", "geo", "fix", "0.067", "0.018")
+    time.sleep(1)
+assert all(find_point(before, *point) is None for point in samples), "Synthetic screen-off points already present"
+records = []
+try:
+    adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
+    deadline = time.monotonic() + 15
+    while not is_off(info := power()):
+        assert time.monotonic() < deadline, "Virtual device did not report screen OFF"
+        time.sleep(.5)
+    (output / "android-recording-display-off.txt").write_text(
+        "\n".join(s.strip() for s in info.splitlines() if "Display Power:" in s or "mWakefulness=" in s) + "\n")
+    for lat, lon in samples:
+        found = None
+        deadline = time.monotonic() + 22
+        while time.monotonic() < deadline:
+            adb("emu", "geo", "fix", f"{lon:.6f}", f"{lat:.6f}")
+            time.sleep(1.25)
+            snapshot = read_track()
+            found = find_point(snapshot, lat, lon)
+            if found is not None:
+                assert is_off(power()), "Display woke before verifying the point"
+                records.append(found)
+                break
+        assert found is not None, f"Track received no synthetic point while display OFF: {lat},{lon}"
+    assert records[0][0] < records[1][0], records
+    (output / "android-recording-screen-off-points.csv").write_text(
+        "epoch_ms,latitude,longitude\n" + "".join(f"{t},{lat},{lon}\n" for t,lat,lon in records))
+finally:
+    adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+    adb("shell", "wm", "dismiss-keyguard")
+PYOFPARITY
+adb shell am start -W -n "$APP/.MainActivity" >/dev/null
+test "$(active_session)" = "$FIRST"
 tap record-pause
 has_log 'GPS logging paused'
 test "$(active_session)" = "$FIRST"
