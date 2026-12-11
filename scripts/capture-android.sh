@@ -827,8 +827,10 @@ def dashboard(tag, speed, unit):
               any(value(k,'text') == unit for k in nodes))
     pathlib.Path(f'screenshots/Android-live-unit-{tag}.png').write_bytes(adb('exec-out','screencap','-p'))
 def select(tag, current, target):
-    click(tag+'-menu', lambda n: value(n,'resource-id') == app + ':id/btnMenu')
-    click(tag+'-settings', lambda n: value(n,'text') == '設定')
+    click(tag+'-menu', lambda n: value(n,'resource-id') in
+          (app + ':id/btnMenu', app + ':id/btnFocusMenu') and
+          value(n,'content-desc') == 'メニュー')
+    click(tag+'-settings', lambda n: value(n,'text').partition('\n')[0] == '設定')
     click(tag+'-picker', lambda n: value(n,'content-desc') == '単位：' + current)
     click(tag+'-option', lambda n: value(n,'text') == target)
     wait_node(tag+'-selection', lambda n, _: value(n,'content-desc') == '単位：' + target)
