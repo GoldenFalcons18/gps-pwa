@@ -483,50 +483,36 @@ final class NativeParityActions: XCTestCase {
         app.launchArguments += mixed ? ["--preview-mixed-import-export"] : ["--preview-library-overlays", "--preview-group-export"]
         app.launch()
         let scope = app.buttons["map-export-scope"].firstMatch
-        let groupOption = app.buttons["グループ"].firstMatch
-        let groupPicker = app.buttons["map-export-group"].firstMatch
+        let groupOption = app.buttons["map-export-option-group"].firstMatch
         func hittable(_ control: XCUIElement, timeout: TimeInterval) -> Bool {
             let check = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 control.exists && control.isHittable
             }, object: nil)
             return XCTWaiter.wait(for: [check], timeout: timeout) == .completed
         }
-        // A SwiftUI Picker item can exist before its menu accepts a tap.
-        // Repeat only while the expected group picker has not appeared.
-        for _ in 0..<2 {
-            if groupPicker.exists { break }
-            if !groupOption.isHittable {
-                guard hittable(scope, timeout: 18) else { break }
-                scope.tap()
-            }
-            guard hittable(groupOption, timeout: 12) else { break }
-            groupOption.tap()
-            if groupPicker.waitForExistence(timeout: 8) { break }
-        }
-        guard hittable(groupPicker, timeout: 12) else {
-            XCTFail("Export scope did not switch to group: \(app.debugDescription)")
+        guard hittable(scope, timeout: 18) else {
+            XCTFail("Export scope is not ready: \(app.debugDescription)")
             return nil
         }
+        scope.tap()
+        guard hittable(groupOption, timeout: 12) else {
+            XCTFail("The group export option is not ready: \(app.debugDescription)")
+            return nil
+        }
+        groupOption.tap()
         let groupName = mixed ? "取込検証" : "デモ海域"
-        let groupRow = app.buttons[groupName].firstMatch
-        func waitForChosenGroup() -> Bool {
-            let chosen = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                groupPicker.exists && (groupPicker.value as? String) == groupName
-            }, object: nil)
-            return XCTWaiter.wait(for: [chosen], timeout: 12) == .completed
+        let groupRow = app.buttons["map-export-folder-\(groupName)"].firstMatch
+        guard hittable(groupRow, timeout: 15) else {
+            XCTFail("The requested group is not ready: \(app.debugDescription)")
+            return nil
         }
-        var chosenGroup = false
-        for _ in 0..<2 {
-            if !groupRow.isHittable {
-                guard hittable(groupPicker, timeout: 12) else { break }
-                groupPicker.tap()
-            }
-            guard hittable(groupRow, timeout: 12) else { break }
-            groupRow.tap()
-            if waitForChosenGroup() { chosenGroup = true; break }
-        }
-        guard chosenGroup else {
-            XCTFail("Picker did not commit the selected group: \(app.debugDescription)")
+        groupRow.tap()
+        let chosen = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            scope.exists && scope.isHittable && (scope.value as? String) == groupName &&
+                !app.buttons["map-export-choice-cancel"].exists
+        }, object: nil)
+        guard XCTWaiter.wait(for: [chosen], timeout: 15) == .completed else {
+            XCTFail("The export scope did not commit the selected group: \(app.debugDescription)")
             return nil
         }
         let export = app.buttons["JSON・地点のみ"].firstMatch
@@ -540,7 +526,7 @@ final class NativeParityActions: XCTestCase {
         // XCTest may tap while the UIKit menu is still dismissing. If the
         // same enabled export row is still visible, tap its actual center once.
         if !nativeSheet.waitForExistence(timeout: 12) && export.exists && export.isEnabled &&
-            groupPicker.exists && groupPicker.label.contains(groupName) &&
+            scope.exists && (scope.value as? String) == groupName &&
             app.frame.contains(export.frame) && !export.frame.isEmpty && !app.alerts.firstMatch.exists {
             let frame = export.frame
             app.coordinate(withNormalizedOffset: .zero)

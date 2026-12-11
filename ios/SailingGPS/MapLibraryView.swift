@@ -11,6 +11,8 @@ struct MapLibraryView: View {
     @State private var groupName = ""
     @State private var destinationGroup = ""
     @State private var scope = "all"
+    @State private var choosingExportScope = false
+    @State private var choosingExportGroup = false
     @State private var exportGroup = MapExportSelection.mainFolder
     @State private var featureDraft: MapFeature?
     @State private var error = ""
@@ -56,30 +58,20 @@ struct MapLibraryView: View {
                     Text("コンパス55のKMZを選べます。既存の地点は残して追加し、同じ内容の地点は重複を省きます。").font(.caption)
                 }
                 Section("エクスポート") {
-                    Picker("対象",selection:$scope) { Text("全件").tag("all");Text("グループ").tag("group");Text("選択した地点").tag("selected") }
-                        .accessibilityIdentifier("map-export-scope")
-                    if scope == "group" {
-                        Menu {
-                            ForEach(exportFolders, id: \.self) { folder in
-                                Button {
-                                    exportGroup = folder
-                                } label: {
-                                    if exportGroup == folder { Label(folder, systemImage: "checkmark") }
-                                    else { Text(folder) }
-                                }
-                            }
-                        } label: {
-                            HStack {
-                                Text("グループ").foregroundStyle(.primary)
-                                Spacer()
-                                Text(exportGroup).foregroundStyle(.secondary)
-                                Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(.secondary)
-                            }.contentShape(Rectangle())
-                        }
-                        .accessibilityLabel("グループ")
-                        .accessibilityValue(exportGroup)
-                        .accessibilityIdentifier("map-export-group")
+                    Button {
+                        choosingExportGroup = false
+                        choosingExportScope = true
+                    } label: {
+                        HStack {
+                            Text("対象").foregroundStyle(.primary)
+                            Spacer()
+                            Text(exportScopeLabel).foregroundStyle(.secondary)
+                            Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(.secondary)
+                        }.contentShape(Rectangle())
                     }
+                    .accessibilityLabel("対象")
+                    .accessibilityValue(exportScopeLabel)
+                    .accessibilityIdentifier("map-export-scope")
                     HStack { Button("KMZ"){output("kmz")};Spacer();Button("KML"){output("kml")};Spacer();Button("JSON・地点のみ"){output("json")} }
                 }
                 Section("グループ") {
@@ -144,8 +136,64 @@ struct MapLibraryView: View {
             Text("地点と図形はメインフォルダへ移します。")
         }
         .modifier(MapImportPresentation(gps: gps, importingWaypoints: $importing))
+        .sheet(isPresented: $choosingExportScope) { exportScopeSheet }
         .sheet(item: $sharedFile) { ShareView(url: $0.url) }
         .preferredColorScheme(.dark).tint(.orange)
+    }
+    private var exportScopeLabel: String {
+        switch scope {
+        case "group": return exportGroup
+        case "selected": return "選択した地点"
+        default: return "全件"
+        }
+    }
+    private var exportScopeSheet: some View {
+        NavigationStack {
+            List {
+                if choosingExportGroup {
+                    ForEach(exportFolders, id: \.self) { folder in
+                        exportChoice(folder, selected: scope == "group" && exportGroup == folder) {
+                            exportGroup = folder
+                            scope = "group"
+                            choosingExportScope = false
+                        }.accessibilityIdentifier("map-export-folder-\(folder)")
+                    }
+                } else {
+                    exportChoice("全件", selected: scope == "all") {
+                        scope = "all"
+                        choosingExportScope = false
+                    }
+                    exportChoice("グループ", selected: scope == "group") {
+                        choosingExportGroup = true
+                    }.accessibilityIdentifier("map-export-option-group")
+                    exportChoice("選択した地点", selected: scope == "selected") {
+                        scope = "selected"
+                        choosingExportScope = false
+                    }
+                }
+            }
+            .navigationTitle(choosingExportGroup ? "グループ" : "対象")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if choosingExportGroup {
+                    ToolbarItem(placement: .topBarLeading) { Button("戻る") { choosingExportGroup = false } }
+                }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("キャンセル") { choosingExportScope = false }
+                        .accessibilityIdentifier("map-export-choice-cancel")
+                }
+            }
+        }
+    }
+    private func exportChoice(_ name: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Text(name)
+                Spacer()
+                if selected { Image(systemName: "checkmark").accessibilityHidden(true) }
+            }.contentShape(Rectangle())
+        }
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
     private func output(_ format:String) {
         let exportScope: MapExportSelection.Scope = scope == "group" ? .group : (scope == "selected" ? .selected : .all)

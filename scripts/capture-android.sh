@@ -626,54 +626,69 @@ adb shell am force-stop "$APP"
 adb logcat -c
 adb shell am start -W -n "$APP/.MainActivity" --ez previewNavigationOptions true
 adb emu geo fix 0.067 0.018
-sleep 3
-adb exec-out screencap -p > screenshots/Android-navigation-options.png
-adb logcat -d -s SailingUiBounds > screenshots/navigation-options-bounds.log
-read -r ACTION_X ACTION_Y < <(python3 - <<'PYNAV'
-import pathlib,re
-rows=re.findall(r'ACTION label=既存ウェイポイント（近い順） bounds=(\d+),(\d+),(\d+),(\d+)',pathlib.Path('screenshots/navigation-options-bounds.log').read_text())
-assert rows
-a,b,c,d=map(int,rows[-1]);print((a+c)//2,(b+d)//2)
-PYNAV
-)
-adb shell input tap "$ACTION_X" "$ACTION_Y"
-sleep 1
-adb logcat -d -s SailingUiBounds > screenshots/candidate-bounds.log
-read -r ACTION_X ACTION_Y < <(python3 - <<'PYCANDIDATE'
-import pathlib,re
-rows=re.findall(r'ACTION label=[^\n]*MAP_TEST_EDIT[^\n]* bounds=(\d+),(\d+),(\d+),(\d+)',pathlib.Path('screenshots/candidate-bounds.log').read_text())
-assert rows
-a,b,c,d=map(int,rows[-1]);print((a+c)//2,(b+d)//2)
-PYCANDIDATE
-)
-adb shell input tap "$ACTION_X" "$ACTION_Y"
-sleep 1
-adb exec-out screencap -p > screenshots/Android-go-confirmation.png
-adb shell run-as "$APP" cat shared_prefs/waypoints.xml > screenshots/before-go-waypoints.xml
-python3 - <<'PYBEFOREGO'
-import xml.etree.ElementTree as E
-r=E.parse('screenshots/before-go-waypoints.xml').getroot()
-assert next(n.text for n in r if n.get('name')=='activeId') in ('','__none__')
-PYBEFOREGO
-adb logcat -d -s SailingUiBounds > screenshots/go-bounds.log
-read -r ACTION_X ACTION_Y < <(python3 - <<'PYGO'
-import pathlib,re
-rows=re.findall(r'GO bounds=(\d+),(\d+),(\d+),(\d+)',pathlib.Path('screenshots/go-bounds.log').read_text())
-assert rows
-a,b,c,d=map(int,rows[-1]);print((a+c)//2,(b+d)//2)
-PYGO
-)
-adb shell input tap "$ACTION_X" "$ACTION_Y"
-sleep 2
-adb shell run-as "$APP" cat shared_prefs/waypoints.xml > screenshots/after-go-waypoints.xml
-python3 - <<'PYAFTERGO'
-import pathlib,json,xml.etree.ElementTree as E
-r=E.parse('screenshots/after-go-waypoints.xml').getroot()
-points=json.loads(next(n.text for n in r if n.get('name')=='items'))
-active=next(n.text for n in r if n.get('name')=='activeId')
-assert next(p for p in points if p['id']==active)['name']=='MAP_TEST_EDIT'
-pathlib.Path('screenshots/navigation-go-result.txt').write_text('PASS: blank long press opens operations before creation; navigation options select a candidate; Go alone commits target.\n')
-PYAFTERGO
+python3 - "$APP" <<'PYNAVLIVE'
+import json, pathlib, re, subprocess, sys, time, xml.etree.ElementTree as E
+app = sys.argv[1]
+remote = '/sdcard/gps-nav-go.xml'
+def adb(*args):
+    return subprocess.check_output(('adb', *args), timeout=14)
+def normal(value):
+    return ''.join((value or '').split()).casefold()
+def control(stage, label, exact, tap):
+    for _ in range(8):
+        try:
+            adb('shell','rm','-f',remote)
+            adb('shell','uiautomator','dump',remote)
+            raw = adb('exec-out','cat',remote)
+            pathlib.Path(f'screenshots/Android-navigation-{stage}.xml').write_bytes(raw)
+            root = E.fromstring(raw)
+            parents = {c:p for p in root.iter() for c in p}
+            for node in root.iter('node'):
+                if node.get('package') != app:
+                    continue
+                terms = [normal(node.get('text')),normal(node.get('content-desc'))]
+                query = normal(label)
+                if not any(query == term if exact else query in term for term in terms):
+                    continue
+                n = node
+                while n is not None and n.get('package') == app:
+                    if n.get('clickable') == 'true' and n.get('enabled') == 'true':
+                        x1,y1,x2,y2 = map(int,re.findall(r'\d+',n.get('bounds','')))
+                        if x2 > x1 and y2 > y1:
+                            if tap:
+                                adb('shell','input','tap',str((x1+x2)//2),str((y1+y2)//2))
+                            return
+                    n = parents.get(n)
+        except (subprocess.SubprocessError, E.ParseError):
+            pass
+        time.sleep(.4)
+    pathlib.Path(f'screenshots/Android-navigation-{stage}-failed.png').write_bytes(adb('exec-out','screencap','-p'))
+    raise AssertionError(f'Live navigation control not found: {stage} / {label}')
+def prefs(stage):
+    raw = adb('exec-out','run-as',app,'cat','shared_prefs/waypoints.xml')
+    pathlib.Path(f'screenshots/{stage}-go-waypoints.xml').write_bytes(raw)
+    root = E.fromstring(raw)
+    return (root.findtext("string[@name='activeId']"),
+            json.loads(root.findtext("string[@name='items']")))
+control('options','既存ウェイポイント（近い順）',True,False)
+pathlib.Path('screenshots/Android-navigation-options.png').write_bytes(adb('exec-out','screencap','-p'))
+control('open-nearest','既存ウェイポイント（近い順）',True,True)
+control('candidate','MAP_TEST_EDIT',False,True)
+control('confirmation','Go!',True,False)
+pathlib.Path('screenshots/Android-go-confirmation.png').write_bytes(adb('exec-out','screencap','-p'))
+active, before = prefs('before')
+assert active in (None,'','__none__'), active
+target = next(p['id'] for p in before if p['name'] == 'MAP_TEST_EDIT')
+control('commit','Go!',True,True)
+for _ in range(12):
+    active, after = prefs('after')
+    if active == target:
+        break
+    time.sleep(.5)
+assert active == target and after == before, (active,target)
+adb('shell','rm','-f',remote)
+pathlib.Path('screenshots/navigation-go-result.txt').write_text('PASS: navigation options selected a candidate; Go alone committed target without changing points.\n')
+PYNAVLIVE
 adb logcat -d -s AndroidRuntime > screenshots/runtime.log
 if grep -q 'FATAL EXCEPTION' screenshots/runtime.log; then exit 1; fi
 
