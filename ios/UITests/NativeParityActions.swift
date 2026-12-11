@@ -1261,7 +1261,8 @@ final class NativeParityActions: XCTestCase {
         saveWind.tap()
         let invalid = app.staticTexts["風向は0〜360°、風速は0以上の数値を入力してください"].firstMatch
         XCTAssertTrue(invalid.waitForExistence(timeout: 12), app.debugDescription)
-        XCTAssertTrue(app.staticTexts["記録済み: 0件"].firstMatch.exists, app.debugDescription)
+        // The disposable suite seeds three historical wind rows.
+        XCTAssertTrue(app.staticTexts["記録済み: 3件"].firstMatch.exists, app.debugDescription)
         if !direction.isHittable { app.swipeDown() }
         direction.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.5)).tap()
         direction.typeText(XCUIKeyboardKey.delete.rawValue + "0")
@@ -1274,6 +1275,39 @@ final class NativeParityActions: XCTestCase {
         app.terminate()
         app.launch()
         verifyWindMarkClearAll(app)
+    }
+
+    func testWindFixExpiresAndRecoversWithoutReopeningScreen() {
+        let app = makeParityApp()
+        app.launchArguments = ["-displayMode", "0", "--preview-wind-tab", "--test-wind-fix-gap"]
+        app.launch()
+        let save = app.buttons["record-wind"].firstMatch
+        let position = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "記録位置: ")).firstMatch
+        func waitForEnabled(_ enabled: Bool, timeout: TimeInterval) {
+            let predicate = NSPredicate(format: "exists == true AND enabled == %@", NSNumber(value: enabled))
+            let state = XCTNSPredicateExpectation(predicate: predicate, object: save)
+            XCTAssertEqual(XCTWaiter.wait(for: [state], timeout: timeout), .completed, app.debugDescription)
+        }
+        waitForEnabled(true, timeout: 30)
+        XCTAssertTrue(position.exists, app.debugDescription)
+        let old = position.label
+        XCTAssertTrue(old.contains(","), "Expected a real simulated fix, got \(old)")
+        waitForEnabled(false, timeout: 75)
+        XCTAssertTrue(position.exists)
+        XCTAssertFalse(position.label.contains(","), "A stale coordinate was still displayed: \(position.label)")
+        let outage = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        outage.name = "iPhone wind GPS expired without a new callback"
+        outage.lifetime = .keepAlways
+        add(outage)
+        waitForEnabled(true, timeout: 38)
+        XCTAssertTrue(position.label.contains(","), app.debugDescription)
+        tap(app, "マーク")
+        let tag = app.textFields["mark-tag"].firstMatch
+        let record = app.buttons["record-mark"].firstMatch
+        XCTAssertTrue(tag.waitForExistence(timeout: 12))
+        XCTAssertTrue(record.exists)
+        XCTAssertFalse(record.isEnabled, "A blank mark name must not be recordable")
+        print("PASS iPhone wind fix expires in place and recovers; blank mark remains disabled")
     }
 
     private func verifyWindMarkClearAll(_ app: XCUIApplication) {

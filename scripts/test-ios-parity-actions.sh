@@ -3,7 +3,17 @@
 set -euo pipefail
 cd ios
 APP=com.goldenfalcons.sailinggps
-DEVICE=$(xcrun simctl list devices booted --json | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["udid"] for key,v in d["devices"].items() if "iOS-" in key for x in v if x["state"]=="Booted" and x["name"].startswith("iPhone")))')
+booted_iphone() {
+  xcrun simctl list devices booted --json |
+    python3 -c 'import json,sys; d=json.load(sys.stdin); print(next((x["udid"] for key,v in d["devices"].items() if "iOS-" in key for x in v if x["state"]=="Booted" and x["name"].startswith("iPhone")), ""))'
+}
+DEVICE=$(booted_iphone)
+if [[ -z "$DEVICE" ]]; then
+  echo "::warning::The disposable iPhone shut down between setup and XCTest; preparing it once."
+  bash ../scripts/prepare-ios-native-parity.sh
+  DEVICE=$(booted_iphone)
+fi
+[[ -n "$DEVICE" ]] || { echo "No iPhone simulator remained booted before XCTest." >&2; exit 1; }
 xcrun simctl terminate "$DEVICE" "$APP" || true
 xcrun simctl privacy "$DEVICE" grant location-always "$APP"
 xcrun simctl location "$DEVICE" set "0.020,0.069"

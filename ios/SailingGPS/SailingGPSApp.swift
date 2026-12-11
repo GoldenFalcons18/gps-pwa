@@ -171,6 +171,9 @@ final class GPSRecorder: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var quickWaypointID: UUID?
     @Published var savingCurrentWaypoint = false
     private var waypointTimeout: Timer?
+    #if DEBUG && targetEnvironment(simulator)
+    private var parityWindRecoveryAt: Date?
+    #endif
     private let manager = CLLocationManager()
     private var pendingStart = false
     private var pendingNewTrack = false
@@ -417,9 +420,19 @@ final class GPSRecorder: NSObject, ObservableObject, CLLocationManagerDelegate {
         if ProcessInfo.processInfo.arguments.contains("--test-start-line-fix-gap"),
            FileManager.default.fileExists(atPath: FileManager.default.temporaryDirectory
                .appendingPathComponent("parity-withhold-location").path) { return }
+        // This test accepts a genuine simulated fix, lets it expire, then
+        // resumes delivery; it never supplies a fake timestamp or UI state.
+        let testWindGap = ProcessInfo.processInfo.arguments.contains("--test-wind-fix-gap")
+        if testWindGap, let recovery = parityWindRecoveryAt, Date() < recovery { return }
         #endif
         for point in locations where point.horizontalAccuracy >= 0 && abs(point.timestamp.timeIntervalSinceNow) < 30 {
             location = point
+            #if DEBUG && targetEnvironment(simulator)
+            if testWindGap && parityWindRecoveryAt == nil {
+                parityWindRecoveryAt = Date().addingTimeInterval(82)
+                return
+            }
+            #endif
             if let alert=ZoneAlerts.shared.check(point,library:library,waypoints:waypoints) { message=alert }
             WatchNavigationBridge.shared.updateLocation(point)
             if savingCurrentWaypoint { finishCurrentWaypoint(point) }
