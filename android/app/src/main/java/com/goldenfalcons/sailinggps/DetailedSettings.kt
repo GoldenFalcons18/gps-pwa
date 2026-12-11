@@ -43,8 +43,13 @@ class DetailedSettings(private val activity:Activity,private val library:MapLibr
         val root=android.widget.LinearLayout(activity).apply {
             orientation=android.widget.LinearLayout.VERTICAL
             background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(0xff101012.toInt()); cornerRadius = 16 * density
+                setColor(0xff1c1c1e.toInt()); cornerRadius = 22 * density
             }
+            clipToOutline = true
+        }
+        val frame = android.widget.FrameLayout(activity).apply {
+            setBackgroundColor(android.graphics.Color.BLACK)
+            addView(root, android.widget.FrameLayout.LayoutParams(-1, -1))
         }
         val header=android.widget.LinearLayout(activity).apply {
             orientation=android.widget.LinearLayout.HORIZONTAL
@@ -53,7 +58,14 @@ class DetailedSettings(private val activity:Activity,private val library:MapLibr
         }
         fun toolbarButton(label: String, action: () -> Unit) = android.widget.Button(activity).apply {
             text = label; textSize = 16f; isAllCaps = false; minimumHeight = (44*density).toInt()
-            setTextColor(0xffff9f0a.toInt()); background = null
+            setTextColor(0xffff9f0a.toInt())
+            backgroundTintList = null
+            background = android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x26ffffff),
+                android.graphics.drawable.GradientDrawable().apply {
+                    setColor(0xff3a3a3c.toInt()); cornerRadius = 22 * density
+                }, null
+            )
             setOnClickListener { action() }
         }
         if (back != null) header.addView(toolbarButton("‹ 設定") { sheet.dismiss(); back() })
@@ -80,7 +92,7 @@ class DetailedSettings(private val activity:Activity,private val library:MapLibr
             val group=android.widget.LinearLayout(activity).apply {
                 orientation=android.widget.LinearLayout.VERTICAL
                 background=android.graphics.drawable.GradientDrawable().apply {
-                    setColor(android.graphics.Color.rgb(28,28,30));cornerRadius=18*density
+                    setColor(android.graphics.Color.rgb(44,44,46));cornerRadius=18*density
                 }
                 clipToOutline=true
             }
@@ -170,14 +182,14 @@ class DetailedSettings(private val activity:Activity,private val library:MapLibr
         scroll.addView(content)
         root.addView(scroll,android.widget.LinearLayout.LayoutParams(-1,0,1f))
         sheet.supportRequestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
-        sheet.setContentView(root)
+        sheet.setContentView(frame)
         sheet.window?.let { window ->
-            window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xff101012.toInt()))
+            window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
             androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
-            val bars = androidx.core.view.WindowCompat.getInsetsController(window, root)
+            val bars = androidx.core.view.WindowCompat.getInsetsController(window, frame)
             bars.isAppearanceLightStatusBars = false
             bars.isAppearanceLightNavigationBars = false
-            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(frame) { view, insets ->
                 val safe = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.displayCutout())
                 view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
                 insets
@@ -185,7 +197,7 @@ class DetailedSettings(private val activity:Activity,private val library:MapLibr
         }
         sheet.show()
         sheet.window?.setLayout(-1,-1)
-        androidx.core.view.ViewCompat.requestApplyInsets(root)
+        androidx.core.view.ViewCompat.requestApplyInsets(frame)
     }
     private fun message(title:String,text:String) {
         val sheet=com.google.android.material.bottomsheet.BottomSheetDialog(activity)

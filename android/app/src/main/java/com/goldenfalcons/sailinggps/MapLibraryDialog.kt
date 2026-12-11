@@ -23,7 +23,10 @@ class MapLibraryDialog(private val context: Context, private val points: () -> L
         val muted = 0xffaeaeb2.toInt()
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xff101012.toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xff1c1c1e.toInt()); cornerRadius = dp(22).toFloat()
+            }
+            clipToOutline = true
         }
         fun label(value: String, color: Int, size: Float) = TextView(context).apply {
             text = value; textSize = size; setTextColor(color)
@@ -38,7 +41,15 @@ class MapLibraryDialog(private val context: Context, private val points: () -> L
         val header = LinearLayout(context).apply {
             gravity = android.view.Gravity.END
             setPadding(dp(12), dp(8), dp(12), 0)
-            addView(button("閉じる") { dialog.dismiss() })
+            addView(button("閉じる") { dialog.dismiss() }.apply {
+                background = android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(0x26ffffff),
+                    android.graphics.drawable.GradientDrawable().apply {
+                        setColor(0xff3a3a3c.toInt()); cornerRadius = dp(22).toFloat()
+                    }, null
+                )
+                setPadding(dp(14), 0, dp(14), 0)
+            })
         }
         root.addView(header)
         root.addView(label("地点・グループ・エリア", white, 29f).apply {
@@ -54,7 +65,7 @@ class MapLibraryDialog(private val context: Context, private val points: () -> L
             content.addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(0xff1c1c1e.toInt()); cornerRadius = dp(12).toFloat()
+                    setColor(0xff2c2c2e.toInt()); cornerRadius = dp(16).toFloat()
                 }
                 setPadding(dp(6), dp(2), dp(6), dp(2))
                 build()
@@ -213,7 +224,7 @@ class MapLibraryDialog(private val context: Context, private val points: () -> L
             })
         }
         dialog.window?.apply {
-            setBackgroundDrawableResource(android.R.color.transparent)
+            setBackgroundDrawableResource(android.R.color.black)
             setLayout(-1, -1)
             statusBarColor = android.graphics.Color.BLACK
             navigationBarColor = android.graphics.Color.BLACK
