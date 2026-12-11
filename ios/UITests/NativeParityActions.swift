@@ -909,6 +909,40 @@ final class NativeParityActions: XCTestCase {
         tap(app, "閉じる")
     }
 
+    func testCircleEditorUnitSwitchPreservesPhysicalRadius() {
+        let app = makeParityApp()
+        app.launchArguments = ["-displayMode", "1", "--preview-library-overlays",
+                               "--preview-library", "--preview-circle-editor",
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let radius = app.textFields["map-circle-radius"].firstMatch
+        XCTAssertTrue(radius.waitForExistence(timeout: 20), app.debugDescription)
+        let meters = app.buttons["m"].firstMatch
+        let kilometers = app.buttons["km"].firstMatch
+        func assertRadius(_ expected: Double, unit: XCUIElement) {
+            let updated = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                guard unit.exists, unit.isSelected,
+                      let text = radius.value as? String, let value = Double(text) else { return false }
+                return abs(value - expected) < 0.000001
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 20), .completed, app.debugDescription)
+        }
+        assertRadius(200, unit: meters)
+        XCTAssertTrue(kilometers.isHittable, app.debugDescription)
+        kilometers.tap()
+        assertRadius(0.2, unit: kilometers)
+        XCTAssertTrue(meters.isHittable, app.debugDescription)
+        meters.tap()
+        assertRadius(200, unit: meters)
+        let cancel = app.buttons["キャンセル"].firstMatch
+        XCTAssertTrue(cancel.isHittable, app.debugDescription)
+        cancel.tap()
+        XCTAssertTrue(radius.waitForNonExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(app.buttons["map-library-import"].firstMatch.waitForExistence(timeout: 20),
+                      app.debugDescription)
+        print("PASS iPhone circle editor: m → km → m preserves a 200 m radius; Cancel returns to the library")
+    }
+
     func testMapGroupDeleteCancelAndCommit() {
         let app = makeParityApp()
         app.launchArguments = ["-displayMode", "1", "--preview-library-overlays", "--preview-library"]
