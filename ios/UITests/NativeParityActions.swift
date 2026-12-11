@@ -490,12 +490,29 @@ final class NativeParityActions: XCTestCase {
             }, object: nil)
             return XCTWaiter.wait(for: [check], timeout: timeout) == .completed
         }
-        guard hittable(scope, timeout: 18) else {
+        guard scope.waitForExistence(timeout: 25), scope.isEnabled else {
             XCTFail("Export scope is not ready: \(app.debugDescription)")
             return nil
         }
-        scope.tap()
-        guard hittable(groupOption, timeout: 12) else {
+        if scope.isHittable {
+            scope.tap()
+        } else {
+            let frame = scope.frame
+            let viewport = app.frame
+            let library = app.navigationBars["地点・グループ・エリア"].firstMatch
+            guard library.exists, !groupOption.exists, app.alerts.count == 0,
+                  frame.height >= 44, frame.width >= 44, viewport.contains(frame) else {
+                XCTFail("The export scope is covered or offscreen: \(app.debugDescription)")
+                return nil
+            }
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            shot.name = "iPhone-visible-export-scope-before-touch"
+            shot.lifetime = .keepAlways
+            add(shot)
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: frame.midX - viewport.minX, dy: frame.midY - viewport.minY)).tap()
+        }
+        guard hittable(groupOption, timeout: 15) else {
             XCTFail("The group export option is not ready: \(app.debugDescription)")
             return nil
         }

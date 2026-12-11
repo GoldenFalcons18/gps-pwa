@@ -822,6 +822,27 @@ def click(tag, tag_match):
     raise AssertionError(f'Not clickable: {tag}')
 def value(n, key):
     return n.get(key, '').strip()
+def choose_unit_option(tag, target):
+    # AppCompat popup options are touched via ListView; their AX flags
+    # do not mark either the list or its real row as clickable.
+    labels = {'knot / nm','km/h / m・km'}
+    n, parents = wait_node(tag, lambda n, nodes:
+        value(n,'text') == target and value(n,'resource-id') == app + ':id/title' and
+        value(n,'enabled') == 'true' and
+        {value(k,'text') for k in nodes if value(k,'resource-id') == app + ':id/title'} == labels)
+    row = n
+    while row in parents and value(parents[row],'class') != 'android.widget.ListView':
+        row = parents[row]
+    assert row in parents and value(row,'enabled') == 'true', 'Option is not in the visible popup'
+    popup = parents[row]
+    def bounds(node):
+        x1,y1,x2,y2 = map(int,re.findall(r'\d+',value(node,'bounds')))
+        assert x2 > x1 and y2 > y1, node.attrib
+        return x1,y1,x2,y2
+    x1,y1,x2,y2 = bounds(n)
+    a,b,c,d = bounds(popup)
+    assert a <= x1 < x2 <= c and b <= y1 < y2 <= d, (n.attrib,popup.attrib)
+    adb('shell','input','tap',str((x1+x2)//2),str((y1+y2)//2))
 def dashboard(tag, speed, unit):
     wait_node(tag, lambda n, nodes: value(n,'content-desc') == '速度 ' + speed and
               any(value(k,'text') == unit for k in nodes))
@@ -832,7 +853,7 @@ def select(tag, current, target):
           value(n,'content-desc') == 'メニュー')
     click(tag+'-settings', lambda n: value(n,'text').partition('\n')[0] == '設定')
     click(tag+'-picker', lambda n: value(n,'content-desc') == '単位：' + current)
-    click(tag+'-option', lambda n: value(n,'text') == target)
+    choose_unit_option(tag+'-option', target)
     wait_node(tag+'-selection', lambda n, _: value(n,'content-desc') == '単位：' + target)
     click(tag+'-done', lambda n: value(n,'text') == '完了')
 dashboard('initial','36.0','km/h')
