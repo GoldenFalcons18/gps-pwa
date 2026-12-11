@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Run on a disposable Android emulator after capture-android.sh has installed the debug APK.
-set -euo pipefail
+set -Eeuo pipefail
 APP=com.goldenfalcons.sailinggps
+# Keep precise diagnostics when a shell assertion fails without its own output.
+trap 'rc=$?; printf "Android parity action failed at line %s (exit %s)\\n" "$LINENO" "$rc" >&2' ERR
 tap() {
   local label=$1 coords
   for attempt in {1..8}; do
