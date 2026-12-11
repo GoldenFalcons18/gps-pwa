@@ -20,6 +20,11 @@ remote = "/sdcard/parity-wind-gps.xml"
 def adb(*args, timeout=14):
     return subprocess.check_output(("adb", *args), timeout=timeout)
 
+def open_wind():
+    adb("shell", "am", "force-stop", app)
+    adb("shell", "am", "start", "-W", "-n", f"{app}/.MainActivity",
+        "--ez", "previewWindMarkLog", "true", "--ez", "previewWindTab", "true", timeout=25)
+
 def matches_position(node, expected):
     text = node.get("text", "")
     prefix = "記録位置: "
@@ -73,8 +78,53 @@ finally:
     adb(*set_state, "true")
 assert adb(*get).strip() == b"true"
 wait("recovered", "true", (0.024, 0.071), 30, ("0.071000", "0.024000"))
-adb("shell", "rm", "-f", remote)
 Path("screenshots/android-wind-gps-outage.txt").write_text(
     f"PASS: existing real emulator fix expired without reopening, after {age:.1f}s, and a new fix re-enabled wind recording.\n")
 print("PASS Android wind recording GPS expiry and recovery in the same screen")
+# OS runtime permission is distinct from a system-wide location outage. Verify
+# actual permission states and visible UI on the same disposable CI emulator.
+permissions = {
+    "fine": "android.permission.ACCESS_FINE_LOCATION",
+    "coarse": "android.permission.ACCESS_COARSE_LOCATION",
+    "background": "android.permission.ACCESS_BACKGROUND_LOCATION",
+}
+
+def is_granted(name):
+    import re
+    permission = re.escape(permissions[name])
+    package = adb("shell", "dumpsys", "package", app).decode()
+    values = re.findall(r"^\s*" + permission + r": granted=(true|false)\b", package, re.M)
+    assert len(values) == 1, f"Expected one runtime permission state for {name}: {values}"
+    return values[0] == "true"
+
+original_permissions = {name: is_granted(name) for name in permissions}
+assert original_permissions["fine"] and original_permissions["coarse"]
+find_fix = ("0.072000", "0.025000")
+try:
+    for name in ("background", "fine", "coarse"):
+        if is_granted(name):
+            adb("shell", "pm", "revoke", app, permissions[name])
+    for name in ("fine", "coarse"):
+        # Keep the system prompt outside this comparison; the actual grant is false.
+        adb("shell", "pm", "set-permission-flags", app, permissions[name], "user-set", "user-fixed")
+    assert not any(is_granted(name) for name in permissions)
+    assert adb(*get).strip() == b"true"
+    open_wind()
+    wait("permission-denied", "false", "GPS受信待ち", 35, find_fix)
+finally:
+    adb("shell", "am", "force-stop", app)
+    for name in ("fine", "coarse"):
+        adb("shell", "pm", "clear-permission-flags", app, permissions[name], "user-set", "user-fixed")
+    for name in ("coarse", "fine", "background"):
+        if original_permissions[name] and not is_granted(name):
+            adb("shell", "pm", "grant", app, permissions[name])
+    assert all(is_granted(name) == was_granted for name, was_granted in original_permissions.items())
+
+open_wind()
+wait("permission-restored", "true", (0.025, 0.072), 35, find_fix)
+adb("shell", "rm", "-f", remote)
+Path("screenshots/android-wind-gps-permission.txt").write_text(
+    "PASS: with system location on, runtime permission denied blocked wind recording; "
+    "restoring permission made the same synthetic fix recordable.\n")
+print("PASS Android wind recording permission denied and restored")
 PYWINDGPS
