@@ -752,6 +752,38 @@ adb shell am force-stop "$APP"
 adb shell am start -n "$APP/.MainActivity" --ez previewLibrary true --ez previewCircleEditor true >/dev/null
 sleep 5
 adb exec-out screencap -p > screenshots/Android-circle-editor.png
+# Verify the editor's real tab controls preserve the physical radius.
+circle_state() {
+  for _ in {1..5}; do
+    adb shell rm -f /sdcard/parity-circle.xml
+    timeout 12s adb shell uiautomator dump /sdcard/parity-circle.xml >/dev/null 2>&1 || true
+    adb exec-out cat /sdcard/parity-circle.xml > screenshots/circle-editor-latest.xml 2>/dev/null || true
+    if python3 - "$@" <<'PYCIRCLE'
+import re, sys, xml.etree.ElementTree as E
+from decimal import Decimal
+expected, selected, target = sys.argv[1:]
+nodes = list(E.parse('screenshots/circle-editor-latest.xml').iter('node'))
+radius = next(n for n in nodes if n.get('content-desc') == '半径' and n.get('class') == 'android.widget.EditText')
+assert Decimal(radius.get('text', '')) == Decimal(expected)
+assert any(n.get('text') == selected and n.get('selected') == 'true' for n in nodes)
+if target:
+    node = next(n for n in nodes if n.get('text') == target and n.get('clickable') == 'true')
+    x0,y0,x1,y1=map(int,re.findall(r'\d+',node.get('bounds','')))
+    assert x0 < x1 and y0 < y1
+    print((x0+x1)//2,(y0+y1)//2)
+PYCIRCLE
+    then return 0; fi
+    sleep 1
+  done
+  echo "Circle editor did not reach radius=$1 unit=$2" >&2
+  return 1
+}
+circle_button=$(circle_state 200 m km)
+adb shell input tap $circle_button
+circle_button=$(circle_state 0.2 km m)
+adb shell input tap $circle_button
+circle_state 200 m ''
+printf '%s\n' 'PASS Android circle editor: m → km → m accepts taps and preserves a 200 m radius.' > screenshots/android-circle-editor-units.txt
 
 # Use the production current-position save path with a synthetic location.
 adb shell am force-stop "$APP"

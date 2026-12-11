@@ -296,8 +296,20 @@ class MapLibraryDialog(private val context: Context, private val points: () -> L
             minimumHeight = dp(48)
             setPadding(dp(12), 0, dp(12), 0)
         }
+        fun pill(fill: Int, radiusDp: Int = 22) = android.graphics.drawable.GradientDrawable().apply {
+            setColor(fill)
+            cornerRadius = dp(radiusDp).toFloat()
+        }
+        fun toolbarButton(label: String, action: () -> Unit) = button(label, action).apply {
+            backgroundTintList = null
+            background = android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x26ffffff),
+                pill(0xff3a3a3c.toInt()), null
+            )
+        }
         val name = field("名前", original?.name ?: title)
-        val radius = field("半径", (original?.radius ?: 200.0).toString()).apply {
+        val radiusValue = (original?.radius ?: 200.0).takeIf { it.isFinite() } ?: 200.0
+        val radius = field("半径", java.math.BigDecimal.valueOf(radiusValue).stripTrailingZeros().toPlainString()).apply {
             inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
             gravity = android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.END
         }
@@ -416,8 +428,8 @@ class MapLibraryDialog(private val context: Context, private val points: () -> L
             body.addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(0xff1c1c1e.toInt())
-                    cornerRadius = dp(12).toFloat()
+                    setColor(0xff2c2c2e.toInt())
+                    cornerRadius = dp(16).toFloat()
                 }
                 clipToOutline = true
                 block()
@@ -431,13 +443,20 @@ class MapLibraryDialog(private val context: Context, private val points: () -> L
                     addView(label("半径"))
                     addView(radius, LinearLayout.LayoutParams(0, -2, 1f))
                 })
-                val units = LinearLayout(context)
-                val controls = unitNames.mapIndexed { index, unit ->
+                val units = LinearLayout(context).apply {
+                    background = pill(0xff3a3a3c.toInt())
+                    setPadding(dp(5), 0, dp(5), 0)
+                }
+                val controls = unitNames.map { unit ->
                     button(unit) {}.also { units.addView(it, LinearLayout.LayoutParams(0, -2, 1f)) }
                 }
                 fun highlight() = controls.forEachIndexed { i, control ->
                     control.isSelected = i == unitIndex
-                    control.setBackgroundColor(if (i == unitIndex) 0xff48484a.toInt() else 0xff2c2c2e.toInt())
+                    control.setTextColor(white)
+                    control.backgroundTintList = null
+                    control.background = if (i == unitIndex) android.graphics.drawable.InsetDrawable(
+                        pill(0xff68686c.toInt()), 0, dp(7), 0, dp(7)
+                    ) else null
                 }
                 controls.forEachIndexed { index, control -> control.setOnClickListener {
                     val meters = radius.text.toString().toDoubleOrNull()?.times(factors[unitIndex])
@@ -447,7 +466,10 @@ class MapLibraryDialog(private val context: Context, private val points: () -> L
                     drawPreview()
                 } }
                 highlight()
-                addView(units)
+                addView(units, LinearLayout.LayoutParams(-1, -2).apply {
+                    marginStart = dp(12)
+                    marginEnd = dp(12)
+                })
             }
             val colorButton = button("色　$color") {}
             colorButton.setOnClickListener {
@@ -473,9 +495,10 @@ class MapLibraryDialog(private val context: Context, private val points: () -> L
         body.addView(error)
         val toolbar = LinearLayout(context).apply {
             gravity = android.view.Gravity.CENTER_VERTICAL
-            addView(button("キャンセル") { dialog.dismiss() })
+            setPadding(dp(16), dp(6), dp(16), 0)
+            addView(toolbarButton("キャンセル") { dialog.dismiss() })
             addView(android.view.View(context), LinearLayout.LayoutParams(0, dp(1), 1f))
-            addView(button("保存") {
+            addView(toolbarButton("保存") {
                 runCatching {
                     val center = points().firstOrNull { it.id == ids.firstOrNull() }
                     val meters = if (kind == "circle") (radius.text.toString().toDoubleOrNull() ?: Double.NaN) * factors[unitIndex]
@@ -503,7 +526,8 @@ class MapLibraryDialog(private val context: Context, private val points: () -> L
         }
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xff000000.toInt())
+            background = pill(0xff1c1c1e.toInt())
+            clipToOutline = true
             isFocusableInTouchMode = true
             addView(toolbar)
             addView(ScrollView(context).apply {
@@ -515,24 +539,28 @@ class MapLibraryDialog(private val context: Context, private val points: () -> L
                 })
             }, LinearLayout.LayoutParams(-1, 0, 1f))
         }
+        val frame = FrameLayout(context).apply {
+            setBackgroundColor(android.graphics.Color.BLACK)
+            addView(root, FrameLayout.LayoutParams(-1, -1))
+        }
         radius.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { drawPreview() }
             override fun afterTextChanged(s: android.text.Editable?) {}
         })
         dialog.supportRequestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
-        dialog.setContentView(root)
+        dialog.setContentView(frame)
         dialog.setOnDismissListener { detached = true; preview.onPause(); preview.onDetach() }
         dialog.window?.apply {
             setBackgroundDrawableResource(android.R.color.black)
             setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
                 android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
             androidx.core.view.WindowCompat.setDecorFitsSystemWindows(this, false)
-            val controller = androidx.core.view.WindowCompat.getInsetsController(this, root)
+            val controller = androidx.core.view.WindowCompat.getInsetsController(this, frame)
             controller.isAppearanceLightStatusBars = false
             controller.isAppearanceLightNavigationBars = false
         }
-        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(frame) { view, insets ->
             val inset = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or
                 androidx.core.view.WindowInsetsCompat.Type.displayCutout() or androidx.core.view.WindowInsetsCompat.Type.ime())
             view.setPadding(inset.left, inset.top, inset.right, inset.bottom)
@@ -543,6 +571,6 @@ class MapLibraryDialog(private val context: Context, private val points: () -> L
         preview.onResume()
         root.requestFocus()
         renderPoints()
-        androidx.core.view.ViewCompat.requestApplyInsets(root)
+        androidx.core.view.ViewCompat.requestApplyInsets(frame)
     }
 }
