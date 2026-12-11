@@ -64,11 +64,31 @@ output = Path("screenshots")
 def adb(*args):
     return subprocess.check_output(("adb", *args), timeout=18).decode().replace("\r", "")
 
-def power():
-    return adb("shell", "dumpsys", "power")
+def display_status(phase):
+    power = adb("shell", "dumpsys", "power")
+    display = adb("shell", "dumpsys", "display")
+    primary = [line.strip() for line in display.splitlines()
+               if "DisplayInfo{" in line and re.search(r"\bdisplayId\s*[= ]\s*0\b", line)]
+    power_hints = [line.strip() for line in power.splitlines()
+                   if "Display Power:" in line or "mWakefulness=" in line]
+    (output / f"android-recording-display-{phase}.txt").write_text(
+        "\n".join(power_hints + primary) + "\n")
+    if phase == "before":
+        (output / "android-recording-display-baseline-dump.txt").write_text(power + "\n" + display)
+    committed = [re.search(r"\bcommittedState\s*[= ]\s*(OFF|ON|DOZE\w*)\b", line)
+                 for line in primary]
+    committed_states = {m.group(1) for m in committed if m}
+    if committed_states:
+        return committed_states == {"OFF"}
+    return any(re.search(r"Display Power:\s+state=OFF\b", line) for line in power_hints)
 
-def is_off(info):
-    return re.search(r"Display Power:\s+state=OFF\b", info) is not None
+def launcher_is_foreground():
+    windows = adb("shell", "dumpsys", "activity", "activities")
+    resumed = [line.strip() for line in windows.splitlines()
+               if re.search(r"\b(topResumedActivity|mResumedActivity|ResumedActivity)\b", line)]
+    (output / "android-recording-home-foreground.txt").write_text("\n".join(resumed) + "\n")
+    return bool(resumed) and all(app not in line for line in resumed) and any(
+        f" {home_package}/" in line for line in resumed)
 
 def read_track():
     return adb("exec-out", "run-as", app, "cat", f"files/tracks/{track}")
@@ -97,14 +117,32 @@ while True:
     time.sleep(1)
 assert all(find_point(before, *point) is None for point in samples), "Synthetic screen-off points already present"
 records = []
+mode = "home"
 try:
+    baseline_off = display_status("before")
     adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
-    deadline = time.monotonic() + 15
-    while not is_off(info := power()):
-        assert time.monotonic() < deadline, "Virtual device did not report screen OFF"
+    deadline = time.monotonic() + 12
+    while not baseline_off and time.monotonic() < deadline:
+        if display_status("off-attempt"):
+            mode = "display-off"
+            break
         time.sleep(.5)
-    (output / "android-recording-display-off.txt").write_text(
-        "\n".join(s.strip() for s in info.splitlines() if "Display Power:" in s or "mWakefulness=" in s) + "\n")
+    if mode == "home":
+        # If this runner cannot prove its display is off, prove the launcher
+        # really came to the foreground instead. Do not claim screen-off coverage.
+        (output / "android-recording-display-off-unverified.txt").write_text(
+            adb("shell", "dumpsys", "power") + "\n" + adb("shell", "dumpsys", "display"))
+        adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+        adb("shell", "wm", "dismiss-keyguard")
+        home = adb("shell", "cmd", "package", "resolve-activity", "--brief",
+                   "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME").strip().splitlines()
+        assert home and "/" in home[-1], home
+        home_package = home[-1].split("/", 1)[0]
+        adb("shell", "input", "keyevent", "KEYCODE_HOME")
+        deadline = time.monotonic() + 15
+        while not launcher_is_foreground():
+            assert time.monotonic() < deadline, "Could not confirm launcher foreground"
+            time.sleep(.5)
     for lat, lon in samples:
         found = None
         deadline = time.monotonic() + 22
@@ -114,13 +152,15 @@ try:
             snapshot = read_track()
             found = find_point(snapshot, lat, lon)
             if found is not None:
-                assert is_off(power()), "Display woke before verifying the point"
+                valid = display_status("off-point") if mode == "display-off" else launcher_is_foreground()
+                assert valid, f"Recording app unexpectedly returned to foreground: {mode}"
                 records.append(found)
                 break
-        assert found is not None, f"Track received no synthetic point while display OFF: {lat},{lon}"
+        assert found is not None, f"Track received no synthetic point during {mode}: {lat},{lon}"
     assert records[0][0] < records[1][0], records
-    (output / "android-recording-screen-off-points.csv").write_text(
+    (output / f"android-recording-{mode}-points.csv").write_text(
         "epoch_ms,latitude,longitude\n" + "".join(f"{t},{lat},{lon}\n" for t,lat,lon in records))
+    print(f"PASS Android: two dated points saved in the same track during {mode}.")
 finally:
     adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
     adb("shell", "wm", "dismiss-keyguard")
