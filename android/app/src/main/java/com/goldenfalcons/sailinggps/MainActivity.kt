@@ -1987,7 +1987,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         updateRecordingDashboard()
         if(currentDisplayMode==3) updateStartTimerUi()
         val threshold = (displayPrefs.getString("zeroSpeedThreshold","0")?.toDoubleOrNull() ?: 0.0) / NavigationUtils.MPS_TO_KT
-        val speedText = InstrumentSettings.speedText(latestSpeedMps, metricUnits, threshold)
+        val displaySample = if (BuildConfig.DEBUG && intent.hasExtra("paritySpeedMps")) {
+            intent.getStringExtra("paritySpeedMps")?.toDoubleOrNull()
+        } else latestSpeedMps
+        val speedText = InstrumentSettings.speedText(displaySample, metricUnits, threshold)
         val unit = if (metricUnits) "km/h" else "knot"
         b.tvSpeedUnit.text = "SOG · $unit"
         b.tvSpeedPanelUnit.text = unit

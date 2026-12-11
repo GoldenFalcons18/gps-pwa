@@ -41,5 +41,6 @@ struct SevenSegmentSpeed: View {
             .frame(width: slots * scale, height: 180 * scale, alignment: .topLeading)
             .position(x: bounds.size.width/2, y: bounds.size.height/2)
         }.accessibilityElement(children: .ignore).accessibilityLabel("速度 " + text)
+            .accessibilityIdentifier("speed-seven-segment")
     }
 }

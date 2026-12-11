@@ -17,6 +17,29 @@ final class NativeParityActions: XCTestCase {
         target.tap()
     }
 
+    func testSpeedReadingsAndUnitsOnDashboard() {
+        let cases = [("missing", "—", "knot"), ("0.97744469", "1.9", "knot"),
+                     ("6.32766827", "12.3", "knot"), ("51.39301302", "99.9", "knot"),
+                     ("51.44445748", "100.0", "knot"), ("10", "36.0", "km/h")]
+        let app = makeParityApp()
+        for (sample, expected, unit) in cases {
+            app.launchArguments = ["-displayMode", "0", "-metricUnits", unit == "km/h" ? "YES" : "NO",
+                                   "--parity-speed-mps", sample]
+            app.launch()
+            let speed = app.descendants(matching: .any)["speed-seven-segment"].firstMatch
+            XCTAssertTrue(speed.waitForExistence(timeout: 15), app.debugDescription)
+            XCTAssertEqual(speed.label, "速度 " + expected)
+            XCTAssertTrue(app.staticTexts[unit].firstMatch.waitForExistence(timeout: 12), app.debugDescription)
+            XCTAssertTrue(!speed.frame.isEmpty && app.frame.contains(speed.frame), app.debugDescription)
+            let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            capture.name = "iPhone-speed-\(sample)-\(expected)"
+            capture.lifetime = .keepAlways
+            add(capture)
+            print("PASS iPhone dashboard speed: \(expected) \(unit)")
+            app.terminate()
+        }
+    }
+
     func testDetailedSettingsPersist() {
         let app = makeParityApp()
         app.launchArguments = ["-displayMode", "0", "--preview-settings"]

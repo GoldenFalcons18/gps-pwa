@@ -660,7 +660,15 @@ struct ContentView: View {
             return ProcessInfo.processInfo.arguments[index+1]
         }
         #endif
-        return InstrumentSettings.speedText(gps.location?.speed,factor:metricUnits ? 3.6:1.943844,zeroThreshold:zeroSpeedThreshold)
+        let factor = metricUnits ? 3.6 : 1.943844
+        #if DEBUG
+        if let index = ProcessInfo.processInfo.arguments.firstIndex(of: "--parity-speed-mps"),
+           ProcessInfo.processInfo.arguments.indices.contains(index + 1) {
+            let sample = Double(ProcessInfo.processInfo.arguments[index + 1])
+            return InstrumentSettings.speedText(sample, factor: factor, zeroThreshold: zeroSpeedThreshold)
+        }
+        #endif
+        return InstrumentSettings.speedText(gps.location?.speed, factor: factor, zeroThreshold: zeroSpeedThreshold)
     }
     private func displayCoordinate(_ value:Double,isLatitude:Bool)->String { InstrumentSettings.coordinate(value,isLatitude:isLatitude,format:coordinateFormat) }
     private func clock(_ date:Date)->String {

@@ -740,14 +740,36 @@ pathlib.Path('screenshots/default-folder-result.txt').write_text('PASS: current-
 PYFOLDER
 
 
-# The large instrument must fit a decimal speed across one, two and three integer digits.
-for SPEED in 1.9 12.3 99.9 100.0; do
+# Exercise the real dashboard formatter with the same synthetic m/s as XCTest.
+for fixture in 'missing|—|knot|missing' '0.97744469|1.9|knot|1.9' \
+               '6.32766827|12.3|knot|12.3' '51.39301302|99.9|knot|99.9' \
+               '51.44445748|100.0|knot|100.0' '10|36.0|km/h|metric'; do
+  IFS='|' read -r sample expected unit tag <<< "$fixture"
+  metric=false
+  if [[ $unit == km/h ]]; then metric=true; fi
   adb shell am force-stop "$APP"
-  printf '%s' '<map><boolean name="navigator" value="false"/></map>' | adb shell run-as "$APP" sh -c "'cat > shared_prefs/display.xml'"
-  adb shell am start -n "$APP/.MainActivity" --es previewSpeed "$SPEED" >/dev/null
-  sleep 2
-  adb exec-out screencap -p > "screenshots/Android-speed-$SPEED.png"
+  printf '<map><int name="displayMode" value="0"/><boolean name="metricUnits" value="%s"/></map>' "$metric" |
+    adb shell run-as "$APP" sh -c "'cat > shared_prefs/display.xml'"
+  adb shell am start -W -n "$APP/.MainActivity" --es paritySpeedMps "$sample" >/dev/null
+  remote=/sdcard/gps-parity-speed.xml
+  adb shell rm -f "$remote"
+  timeout 12s adb shell uiautomator dump "$remote" >/dev/null
+  adb exec-out cat "$remote" > "screenshots/Android-speed-$tag.xml"
+  python3 - "$tag" "$expected" "$unit" <<'PYSPEED'
+import re, sys, xml.etree.ElementTree as E
+tag, speed, unit = sys.argv[1:]
+root = E.parse(f"screenshots/Android-speed-{tag}.xml")
+nodes = list(root.iter("node"))
+match = next((n for n in nodes if n.get("content-desc") == "速度 " + speed), None)
+assert match is not None, (speed, [n.get("content-desc") for n in nodes])
+assert any(n.get("text") == unit for n in nodes), unit
+box = [int(n) for n in re.findall(r"-?\d+", match.get("bounds", ""))]
+assert len(box) == 4 and box[0] >= 0 and box[1] >= 0 and box[2] > box[0] and box[3] > box[1], box
+print(f"PASS Android dashboard speed: {speed} {unit}")
+PYSPEED
+  adb exec-out screencap -p > "screenshots/Android-speed-$tag.png"
 done
+adb shell rm -f /sdcard/gps-parity-speed.xml
 
 # Notification callbacks are verified independently by zone-verification.yml.
 
