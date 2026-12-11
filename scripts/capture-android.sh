@@ -771,6 +771,65 @@ PYSPEED
 done
 adb shell rm -f /sdcard/gps-parity-speed.xml
 
+# Start with the final fixture's metric setting; all subsequent changes are real taps.
+python3 - "$APP" <<'PYLIVEUNIT'
+import pathlib, re, subprocess, sys, time, xml.etree.ElementTree as ET
+app = sys.argv[1]
+remote = '/sdcard/gps-live-unit.xml'
+def adb(*args):
+    return subprocess.check_output(('adb', *args), timeout=14)
+def wait_node(tag, test):
+    for _ in range(7):
+        try:
+            adb('shell','rm','-f',remote)
+            adb('shell','uiautomator','dump',remote)
+            raw = adb('exec-out','cat',remote)
+            pathlib.Path(f'screenshots/Android-live-unit-{tag}.xml').write_bytes(raw)
+            root = ET.fromstring(raw)
+            nodes = [n for n in root.iter('node') if n.get('package') == app]
+            for node in nodes:
+                if test(node, nodes):
+                    return node, {c:p for p in root.iter() for c in p}
+        except (subprocess.SubprocessError, ET.ParseError):
+            pass
+        time.sleep(.4)
+    pathlib.Path(f'screenshots/Android-live-unit-{tag}-failed.png').write_bytes(adb('exec-out','screencap','-p'))
+    raise AssertionError(f'Expected live unit control or reading: {tag}')
+def click(tag, tag_match):
+    n, parents = wait_node(tag, lambda n, _: tag_match(n))
+    while n.get('package') == app:
+        if n.get('clickable') == 'true' and n.get('enabled') == 'true':
+            x1,y1,x2,y2 = map(int, re.findall(r'\d+', n.get('bounds','')))
+            assert x2 > x1 and y2 > y1, n.attrib
+            adb('shell','input','tap',str((x1+x2)//2),str((y1+y2)//2))
+            return
+        n = parents[n]
+    raise AssertionError(f'Not clickable: {tag}')
+def value(n, key):
+    return n.get(key, '').strip()
+def dashboard(tag, speed, unit):
+    wait_node(tag, lambda n, nodes: value(n,'content-desc') == '速度 ' + speed and
+              any(value(k,'text') == unit for k in nodes))
+    pathlib.Path(f'screenshots/Android-live-unit-{tag}.png').write_bytes(adb('exec-out','screencap','-p'))
+def select(tag, current, target):
+    click(tag+'-menu', lambda n: value(n,'resource-id') == app + ':id/btnMenu')
+    click(tag+'-settings', lambda n: value(n,'text') == '設定')
+    click(tag+'-picker', lambda n: value(n,'content-desc') == '単位：' + current)
+    click(tag+'-option', lambda n: value(n,'text') == target)
+    wait_node(tag+'-selection', lambda n, _: value(n,'content-desc') == '単位：' + target)
+    click(tag+'-done', lambda n: value(n,'text') == '完了')
+dashboard('initial','36.0','km/h')
+select('knot','km/h / m・km','knot / nm')
+dashboard('knot','19.4','knot')
+select('metric','knot / nm','km/h / m・km')
+dashboard('metric','36.0','km/h')
+adb('shell','am','force-stop',app)
+adb('shell','am','start','-W','-n',app+'/.MainActivity','--es','paritySpeedMps','10')
+dashboard('relaunched','36.0','km/h')
+adb('shell','rm','-f',remote)
+print('PASS Android speed unit selected in Settings and restored after relaunch')
+PYLIVEUNIT
+
 # Notification callbacks are verified independently by zone-verification.yml.
 
 # The third mode keeps only SOG, true COG and true target bearing visible.

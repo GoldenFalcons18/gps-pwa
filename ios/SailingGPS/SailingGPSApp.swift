@@ -833,6 +833,7 @@ struct ContentView: View {
             Form {
                 Section("表示") {
                     Picker("単位", selection: $metricUnits) { Text("knot / nm").tag(false); Text("km/h / m・km").tag(true) }
+                        .accessibilityIdentifier("settings-speed-unit")
                     Picker("モード", selection: modeBinding) { Text("スピードメーター").tag(0); Text("ナビゲーション").tag(1); Text("セーリング").tag(2); Text("タイマー").tag(3); Text("シグナル").tag(4) }
                     Toggle("端末の向きで追従", isOn: $magnetic)
                     Text("OFFではGPS進行方位で追従します").font(.caption)

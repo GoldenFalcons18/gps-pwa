@@ -15,6 +15,8 @@ class DetailedSettings(private val activity:Activity,private val library:MapLibr
     private val onModeSelected:(Int)->Unit = {},private val refresh:()->Unit) {
     private val prefs=activity.getSharedPreferences("display",Context.MODE_PRIVATE)
     private var returnPage: (() -> Unit)? = null
+    private val speedUnitLabels = listOf("knot / nm", "km/h / m・km")
+    private fun speedUnitIndex() = if (bool("metricUnits", false)) 1 else 0
     private fun menu(title:String,items:List<Pair<String,()->Unit>>) {
         val parent = returnPage
         menuSections(title, listOf("" to items.map { (caption, action) -> caption to { action(); parent?.invoke(); Unit } }), back = parent, page = null)
@@ -109,15 +111,38 @@ class DetailedSettings(private val activity:Activity,private val library:MapLibr
                         addView(android.widget.TextView(activity).apply {
                             text=labelAndValue[0]; textSize=16f; setTextColor(android.graphics.Color.WHITE)
                         },android.widget.LinearLayout.LayoutParams(0,-2,1f))
-                        addView(android.widget.TextView(activity).apply {
+                        val valueView = android.widget.TextView(activity).apply {
                             text=if(labelAndValue.size==2) labelAndValue[1]+"  ⌄" else "›"
                             textSize=if(labelAndValue.size==2) 14f else 20f
                             setTextColor(if(labelAndValue.size==2) 0xffff9f0a.toInt() else 0xff8e8e93.toInt())
                             maxWidth=(155*density).toInt()
                             gravity=android.view.Gravity.END
-                        },android.widget.LinearLayout.LayoutParams(-2,-2))
+                        }
+                        addView(valueView,android.widget.LinearLayout.LayoutParams(-2,-2))
                         contentDescription=item.first.trim()
-                        setOnClickListener { if (isEnabled) { sheet.dismiss(); item.second() } }
+                        setOnClickListener {
+                            if (isEnabled && labelAndValue[0] == "単位") {
+                                androidx.appcompat.widget.PopupMenu(activity, valueView).apply {
+                                    speedUnitLabels.forEachIndexed { index, label ->
+                                        menu.add(0, index, index, label)
+                                    }
+                                    menu.setGroupCheckable(0, true, true)
+                                    menu.findItem(speedUnitIndex()).isChecked = true
+                                    setOnMenuItemClickListener { option ->
+                                        val index = option.itemId
+                                        prefs.edit().putBoolean("metricUnits", index == 1).apply()
+                                        valueView.text = speedUnitLabels[index] + "  ⌄"
+                                        contentDescription = "単位：" + speedUnitLabels[index]
+                                        refresh()
+                                        true
+                                    }
+                                    show()
+                                }
+                            } else if (isEnabled) {
+                                sheet.dismiss()
+                                item.second()
+                            }
+                        }
                         val updateEnabled = {
                             isEnabled = enabled[item.first]?.invoke() ?: true
                             alpha = if (isEnabled) 1f else 0.48f
@@ -240,7 +265,7 @@ class DetailedSettings(private val activity:Activity,private val library:MapLibr
         val headingHelp = "OFFではGPS進行方位で追従します"
         menuSections("設定", listOf(
         "表示" to listOf(
-            "単位：${if(bool("metricUnits",false)) "km/h / m・km" else "knot / nm"}" to { booleanChoice("単位","metricUnits",listOf("knot / nm","km/h / m・km")) },
+            "単位：${speedUnitLabels[speedUnitIndex()]}" to {},
             "モード：${listOf("スピードメーター","ナビゲーション","セーリング","タイマー","シグナル","風・マーク記録").getOrElse(prefs.getInt("displayMode",0)) { "スピードメーター" }} " to {
                 val labels=listOf("スピードメーター","ナビゲーション","セーリング","タイマー","シグナル","風・マーク記録")
                 menuSections("モード選択", listOf("" to labels.mapIndexed { index, label ->

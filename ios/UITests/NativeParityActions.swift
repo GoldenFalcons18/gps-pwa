@@ -40,6 +40,45 @@ final class NativeParityActions: XCTestCase {
         }
     }
 
+    func testSpeedUnitChangesThroughSettingsAndPersists() {
+        let app = makeParityApp()
+        // Seed only the input speed, not the setting being exercised.
+        app.launchArguments = ["-displayMode", "0", "--parity-speed-mps", "10"]
+        app.launch()
+        func checkDashboard(_ expected: String, _ unit: String) {
+            let speed = app.descendants(matching: .any)["speed-seven-segment"].firstMatch
+            XCTAssertTrue(speed.waitForExistence(timeout: 15), app.debugDescription)
+            XCTAssertEqual(speed.label, "速度 " + expected)
+            XCTAssertTrue(app.staticTexts[unit].firstMatch.waitForExistence(timeout: 12), app.debugDescription)
+        }
+        func choose(_ label: String) {
+            let menu = app.buttons["dashboard-menu"].firstMatch
+            XCTAssertTrue(menu.waitForExistence(timeout: 12) && menu.isHittable, app.debugDescription)
+            menu.tap()
+            tap(app, "設定")
+            let picker = app.descendants(matching: .any)["settings-speed-unit"].firstMatch
+            XCTAssertTrue(picker.waitForExistence(timeout: 12) && picker.isHittable, app.debugDescription)
+            picker.tap()
+            let option = app.buttons[label].firstMatch
+            XCTAssertTrue(option.waitForExistence(timeout: 12) && option.isHittable, app.debugDescription)
+            option.tap()
+            XCTAssertTrue(picker.waitForExistence(timeout: 12), app.debugDescription)
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            shot.name = "iPhone-live-speed-unit-" + label
+            shot.lifetime = .keepAlways
+            add(shot)
+            tap(app, "完了")
+        }
+        choose("knot / nm")
+        checkDashboard("19.4", "knot")
+        choose("km/h / m・km")
+        checkDashboard("36.0", "km/h")
+        app.terminate()
+        app.launch()
+        checkDashboard("36.0", "km/h")
+        print("PASS iPhone speed unit selected in Settings and restored after relaunch")
+    }
+
     func testDetailedSettingsPersist() {
         let app = makeParityApp()
         app.launchArguments = ["-displayMode", "0", "--preview-settings"]
