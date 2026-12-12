@@ -36,9 +36,14 @@ The repository's CI runs production model tests and captures emulator/simulator 
 
 - The iPhone simulator group scenario exercises the same cancellation and confirmation as Android. The saved library must still contain all three synthetic shapes and the existing points; the group is removed, and its shapes are assigned to the main folder.
 
-## Device acceptance still required
+## Virtual-device evidence
 
-The 24 iPhone simulator interaction cases passed, including reopening the group menu after cancelling deletion, then confirming without losing the group's points or shapes. On iPhone and Android phones, a simulated landscape rotation request leaves the dashboard in portrait; the menu can still be opened and dismissed. This does not check iPad landscape or physical rotation. Run any iPad landscape check separately, without using it to infer a phone parity failure.
+- [iPhone standard baseline: 25/25](https://github.com/GoldenFalcons18/gps-pwa/actions/runs/48867105675). The baseline checked the circle radius (`200 m → 0.2 km → 200 m`) without changing the physical radius. It saved only the selected group to local Files, matched the saved bytes, then reimported and rejected duplicates. It did not include the later Home-background recording check. [A later UI run also passed 25/25](https://github.com/GoldenFalcons18/gps-pwa/actions/runs/48911789707), including speed unit persistence and the Home transition. [The independent timestamp check](https://github.com/GoldenFalcons18/gps-pwa/actions/runs/48918403503/artifacts/16593564176) found two timestamped fixes in the same track during the measured 14-second Home interval. The local Files export was again byte-identical.
+- [iPhone small screen and location permission](https://github.com/GoldenFalcons18/gps-pwa/actions/runs/48911789737). All six modes opened with enlarged text. Wind/mark Done returned to a dashboard whose menu accepted a fresh tap; the speedometer returned after relaunch. Denying access blocked wind recording despite a supplied fix; restoring access enabled it.
+- [iPad portrait and landscape](https://github.com/GoldenFalcons18/gps-pwa/actions/runs/48911789772). The iPad simulator opened the dashboard menu in both orientations. Phone rotation requests stay portrait by design.
+- [Android location permission](https://github.com/GoldenFalcons18/gps-pwa/actions/runs/48887191346) and [Android Home-background recording](https://github.com/GoldenFalcons18/gps-pwa/actions/runs/48896519981). Deny and restore produced the same results as iPhone. With the Android launcher frontmost, two timestamped fixes were saved in the same track before returning to the app. A screen-off state was not established. Home-background recording in a virtual device is not a substitute for the physical lock-screen test below.
+
+## Device acceptance still required
 
 Use the same unshipped candidate and test fixtures on both phones. Record OS/device, build, permissions, visible result and a local evidence file. Use a disposable group and track; do not delete existing user data or send files to an outside recipient.
 
