@@ -124,6 +124,7 @@ trap 'kill "$FIX_FEED" 2>/dev/null || true' EXIT
 test_status=0
 echo "Starting XCTest on simulator $DEVICE."
 test_log="$(mktemp)"
+trap 'rm -f "$test_log"; kill "$FIX_FEED" 2>/dev/null || true' EXIT
 xcodebuild -project SailingGPS.xcodeproj -scheme SailingGPS -destination "id=$DEVICE" \
   -configuration Debug -derivedDataPath build -parallel-testing-enabled NO -resultBundlePath parity-actions.xcresult \
   -skip-testing:SailingGPSUITests/NativeParityActions/testCompactModeMenuOpensAllSixModes \
@@ -150,7 +151,6 @@ actual = (evidence/'map-clipboard-actual.txt').read_bytes()
 assert actual == values[-1].encode('utf-8'), (actual, values[-1])
 print(f"PASS iPhone: map coordinate copied byte-for-byte: {values[-1]}")
 PYCOPY
-rm -f "$test_log"
 kill -0 "$FIX_FEED"
 DATA=$(xcrun simctl get_app_container "$DEVICE" "$APP" data)
 export DATA
