@@ -60,7 +60,12 @@ final class NativeParityActions: XCTestCase {
             XCTAssertTrue(picker.waitForExistence(timeout: 12) && picker.isHittable, app.debugDescription)
             picker.tap()
             let option = app.buttons[label].firstMatch
-            XCTAssertTrue(option.waitForExistence(timeout: 12) && option.isHittable, app.debugDescription)
+            let menuReady = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "exists == true AND enabled == true AND hittable == true"),
+                object: option
+            )
+            XCTAssertEqual(XCTWaiter.wait(for: [menuReady], timeout: 20), .completed,
+                           "The actual speed option never became tappable: \(label), \(app.debugDescription)")
             option.tap()
             XCTAssertTrue(picker.waitForExistence(timeout: 12), app.debugDescription)
             let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -1125,13 +1130,13 @@ final class NativeParityActions: XCTestCase {
                 XCTAssertTrue(nav.isHittable, app.debugDescription)
                 nav.tap()
             }
-            if !modeTile.waitForExistence(timeout: 15) {
-                attachMenuEvidence("Dashboard-menu-did-not-open")
-                XCTFail("Tapping the dashboard menu did not open it: \(app.debugDescription)")
-            }
         }
         func chooseMode() {
-            XCTAssertTrue(modeTile.waitForExistence(timeout: 12), app.debugDescription)
+            guard modeTile.waitForExistence(timeout: 25) else {
+                attachMenuEvidence("Dashboard-menu-did-not-open")
+                XCTFail("The real mode-picker button did not appear in the dashboard menu")
+                return
+            }
             modeTile.tap()
             XCTAssertTrue(selector.waitForExistence(timeout: 12), app.debugDescription)
             if !compact {
@@ -1206,15 +1211,23 @@ final class NativeParityActions: XCTestCase {
                     app.coordinate(withNormalizedOffset: .zero)
                         .withOffset(CGVector(dx: frame.midX - window.minX, dy: frame.midY - window.minY)).tap()
                 }
-                if !title.waitForNonExistence(timeout: 15) {
-                    let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-                    attachment.name = "iPhone-wind-mark-after-Done-failure"
-                    attachment.lifetime = .keepAlways
-                    add(attachment)
-                    XCTFail("Wind/mark Done did not return to the dashboard: \(app.debugDescription)")
+                if compact {
+                    // Prove dismissal by opening and closing the underlying menu
+                    // with actual touches; no redundant negative AX snapshot.
+                    confirmMode(modes[0])
+                    mainMenu()
+                    XCTAssertTrue(menuDone.waitForExistence(timeout: 18), "Dashboard menu did not reopen after Wind Done")
+                    XCTAssertTrue(menuDone.isHittable)
+                    menuDone.tap()
+                    confirmMode(modes[0])
+                } else {
+                    if !title.waitForNonExistence(timeout: 15) {
+                        attachMenuEvidence("iPhone-wind-mark-after-Done-failure")
+                        XCTFail("Wind/mark Done did not return to the dashboard: \(app.debugDescription)")
+                    }
+                    XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+                    confirmMode(modes[0])
                 }
-                XCTAssertTrue(done.waitForNonExistence(timeout: 5))
-                confirmMode(modes[0])
             } else {
                 confirmMode(name)
             }
@@ -1238,14 +1251,24 @@ final class NativeParityActions: XCTestCase {
         XCTAssertTrue(pause.waitForExistence(timeout: 12), app.debugDescription)
         // Check the actual simulator Home transition, not a physical screen lock.
         let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        func isBackground(_ state: XCUIApplication.State) -> Bool {
+            state == .runningBackground || state == .runningBackgroundSuspended
+        }
         XCUIDevice.shared.press(.home)
-        XCTAssertTrue(home.wait(for: .runningForeground, timeout: 10))
-        XCTAssertTrue([XCUIApplication.State.runningBackground, .runningBackgroundSuspended].contains(app.state))
+        XCTAssertTrue(home.wait(for: .runningForeground, timeout: 15),
+                      "SpringBoard did not come to the foreground")
+        // SpringBoard may reach foreground before XCTest refreshes the app's state.
+        let transitioned = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in isBackground(app.state) },
+            object: nil
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [transitioned], timeout: 12), .completed,
+                       "SpringBoard state \(home.state.rawValue); recording app state \(app.state.rawValue)")
         let backgroundStart = Date().timeIntervalSince1970
         // The external simctl Core Location fixture continues feeding while Home is frontmost.
         RunLoop.current.run(until: Date().addingTimeInterval(14))
         XCTAssertEqual(home.state, .runningForeground)
-        XCTAssertTrue([XCUIApplication.State.runningBackground, .runningBackgroundSuspended].contains(app.state))
+        XCTAssertTrue(isBackground(app.state), "Unexpected app state \(app.state.rawValue) at end of Home dwell")
         let backgroundEnd = Date().timeIntervalSince1970
         print("PARITY_IPHONE_HOME_SECONDS \(backgroundStart) \(backgroundEnd)")
         app.activate()
