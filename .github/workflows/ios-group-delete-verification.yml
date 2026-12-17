@@ -1,0 +1,52 @@
+name: iPhone map group deletion verification
+on:
+  push:
+    branches: ['dot/gps-ios-group-delete-check']
+permissions:
+  contents: read
+jobs:
+  check-group-delete:
+    runs-on: xcode-27
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash scripts/verify-ios-sdk.sh
+      - run: brew install xcodegen
+      - name: Build the unsigned iPhone simulator app
+        working-directory: ios
+        run: |
+          xcodegen generate
+          xcodebuild -project SailingGPS.xcodeproj -scheme SailingGPS -destination 'generic/platform=iOS Simulator' -configuration Debug -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+      - name: Prepare disposable simulator
+        timeout-minutes: 10
+        run: bash scripts/prepare-ios-native-parity.sh
+      - name: Verify actual import, deletion cancellation and confirmed deletion
+        working-directory: ios
+        timeout-minutes: 12
+        run: |
+          set -o pipefail
+          DEVICE=$(xcrun simctl list devices booted -j | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["udid"] for k,a in d["devices"].items() if "iOS-" in k for x in a if x["name"].startswith("iPhone") and x["state"] == "Booted"))')
+          xcodebuild -project SailingGPS.xcodeproj -scheme SailingGPS -destination "id=$DEVICE" \
+            -configuration Debug -derivedDataPath build -parallel-testing-enabled NO -resultBundlePath group-delete.xcresult \
+            -only-testing:SailingGPSUITests/NativeParityActions/testMapFilesSaveImportNewAndRejectDuplicatesAfterRestart \
+            -only-testing:SailingGPSUITests/NativeParityActions/testMapGroupDeleteCancelAndCommit CODE_SIGNING_ALLOWED=NO test
+          DATA=$(xcrun simctl get_app_container "$DEVICE" com.goldenfalcons.sailinggps data)
+          python3 - "$DATA/Documents/map-library-v2.json" <<'PY'
+          import json, sys
+          from pathlib import Path
+          saved = json.loads(Path(sys.argv[1]).read_text())
+          lib = saved["library"]
+          assert "デモ海域" not in lib["groups"] and "取込検証" in lib["groups"], lib["groups"]
+          assert {f["kind"] for f in lib["features"]} == {"area", "circle", "line"}
+          assert all(f["group"] == "" for f in lib["features"])
+          assert {"TEST A", "TEST B", "TEST C"}.issubset(w["name"] for w in saved["waypoints"])
+          print("PASS: deleting one group keeps the other group, original waypoints and all three shapes.")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iPhone-group-delete-synthetic-results
+          path: ios/group-delete.xcresult
+          if-no-files-found: ignore
