@@ -1,8 +1,8 @@
-name: iPhone separate internal test archive (no upload)
+name: iPhone parity TestFlight Internal Only (controlled)
 on:
   push:
     branches: [dot/ios-owner-parity-test]
-    paths: ['ios/project.parity.yml', '.github/workflows/ios-parity-internal-archive.yml']
+    paths: ['ios/project.parity.yml', '.github/workflows/ios-parity-internal-archive.yml', 'release/ios-parity-internal-request.txt']
   workflow_dispatch:
     inputs:
       build_number:
@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   unsigned:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'Authorize separate iPhone internal TestFlight build 1')
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
@@ -42,19 +42,27 @@ jobs:
           print('Unsigned separate iPhone and Watch IDs verified.')
           PY
   archive:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dot/ios-owner-parity-test'
+    if: github.event_name == 'push' && github.repository == 'GoldenFalcons18/gps-pwa' && github.ref == 'refs/heads/dot/ios-owner-parity-test' && startsWith(github.event.head_commit.message, 'Authorize separate iPhone internal TestFlight build 1')
     runs-on: xcode-27
     timeout-minutes: 55
-    environment: testflight-parity
+    environment: testflight
     env:
-      BUILD_NUMBER: ${{ inputs.build_number }}
+      BUILD_NUMBER: '1'
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       IOS_DISTRIBUTION_P12_BASE64: ${{ secrets.IOS_DISTRIBUTION_P12_BASE64 }}
       IOS_DISTRIBUTION_P12_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_P12_PASSWORD }}
-      IOS_APPSTORE_PROFILE_BASE64: ${{ secrets.PARITY_IOS_APPSTORE_PROFILE_BASE64 }}
-      WATCH_APPSTORE_PROFILE_BASE64: ${{ secrets.PARITY_WATCH_APPSTORE_PROFILE_BASE64 }}
+      APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+      APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+      APPSTORE_PRIVATE_KEY_BASE64: ${{ secrets.APPSTORE_PRIVATE_KEY_BASE64 }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Guard the one-time internal release and fetch profiles
+        run: |
+          set -euo pipefail
+          test "$(cat release/ios-parity-internal-request.txt)" = "internal-only build 1"
+          ruby scripts/parity-internal-preflight.rb --profiles
       - name: Verify App Store toolchain
         run: |
           set -euo pipefail
@@ -151,10 +159,27 @@ jobs:
               print("Verified archived class logo PNG: " + name)
           }
           SWIFT
-          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/SailingGPS.xcarchive" -exportPath "$RUNNER_TEMP/testflight-export" -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" 2>&1 | tee testflight-logs/export.log
-          python3 -c 'import pathlib,sys; assert list(pathlib.Path(sys.argv[1]).glob("*.ipa")), "Internal-only export did not produce an IPA"' "$RUNNER_TEMP/testflight-export"
-      - name: Record archive-only result
-        run: echo 'Separate internal-testing archive verified. Nothing uploaded or shared.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the checked build using Xcode internal-only distribution
+        run: |
+          set -euo pipefail
+          ruby scripts/parity-internal-preflight.rb
+          umask 077
+          key_path="$RUNNER_TEMP/AppStoreParity.p8"
+          trap 'rm -f "$key_path"' EXIT
+          python3 - "$key_path" <<'PY'
+          import base64, os, pathlib, plistlib, sys
+          pathlib.Path(sys.argv[1]).write_bytes(base64.b64decode(os.environ['APPSTORE_PRIVATE_KEY_BASE64'], validate=True))
+          p = pathlib.Path(os.environ['RUNNER_TEMP']) / 'ExportOptions.plist'
+          options = plistlib.loads(p.read_bytes())
+          if options.get('testFlightInternalTestingOnly') is not True or options.get('method') != 'app-store-connect':
+              raise SystemExit('Internal-only Xcode upload option missing')
+          options['destination'] = 'upload'
+          p.write_bytes(plistlib.dumps(options))
+          PY
+          xcodebuild -help > "$RUNNER_TEMP/xcodebuild-parity-help.txt" 2>&1
+          grep -q 'testFlightInternalTestingOnly' "$RUNNER_TEMP/xcodebuild-parity-help.txt"
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/SailingGPS.xcarchive" -exportPath "$RUNNER_TEMP/testflight-export" -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -authenticationKeyPath "$key_path" -authenticationKeyID "$APPSTORE_KEY_ID" -authenticationKeyIssuerID "$APPSTORE_ISSUER_ID"
+          echo 'Apple accepted the upload. Check the processed build before assigning it manually to the verified internal group.' >> "$GITHUB_STEP_SUMMARY"
       - name: Remove temporary signing material
         if: always()
         run: |
