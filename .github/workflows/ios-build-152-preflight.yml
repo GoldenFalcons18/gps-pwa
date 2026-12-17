@@ -1,0 +1,62 @@
+name: Read-only production TestFlight build preflight
+on:
+  push:
+    branches: ['dot/gps-asc-build-152-preflight']
+permissions: {}
+jobs:
+  check-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: testflight
+    steps:
+      - name: Check build 152 in the production app without modifying Apple data
+        env:
+          APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+          APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+          APPSTORE_PRIVATE_KEY_BASE64: ${{ secrets.APPSTORE_PRIVATE_KEY_BASE64 }}
+        run: |
+          ruby <<'RUBY'
+          require "base64"
+          require "json"
+          require "net/http"
+          require "openssl"
+          require "time"
+          require "uri"
+          def b64url(data)
+            Base64.urlsafe_encode64(data, padding: false)
+          end
+          
+          def token
+            key_id = ENV.fetch("APPSTORE_KEY_ID")
+            issuer = ENV.fetch("APPSTORE_ISSUER_ID")
+            pem = Base64.decode64(ENV.fetch("APPSTORE_PRIVATE_KEY_BASE64"))
+            key = OpenSSL::PKey.read(pem)
+            now = Time.now.to_i
+            header = { alg: "ES256", kid: key_id, typ: "JWT" }
+            payload = { iss: issuer, iat: now, exp: now + 900, aud: "appstoreconnect-v1" }
+            signing_input = [header, payload].map { |part| b64url(JSON.generate(part)) }.join(".")
+            der_signature = key.sign("SHA256", signing_input)
+            sequence = OpenSSL::ASN1.decode(der_signature)
+            raw_signature = sequence.value.map do |integer|
+              [integer.value.to_i.to_s(16).rjust(64, "0")[-64, 64]].pack("H*")
+            end.join
+            "#{signing_input}.#{b64url(raw_signature)}"
+          end
+          params = {"filter[app]" => "6823543304", "filter[version]" => "152", "fields[builds]" => "version,processingState", "limit" => "10"}
+          uri = URI("https://api.appstoreconnect.apple.com/v1/builds")
+          uri.query = URI.encode_www_form(params)
+          req = Net::HTTP::Get.new(uri)
+          req["Authorization"] = "Bearer #{token}"
+          req["Accept"] = "application/json"
+          response = Net::HTTP.start(uri.host, uri.port, use_ssl: true, open_timeout: 20, read_timeout: 30) { |http| http.request(req) }
+          abort("App Store Connect HTTP #{response.code}") unless response.code == "200"
+          data = JSON.parse(response.body)
+          rows = data.fetch("data")
+          abort("Unexpected build API result") unless rows.is_a?(Array) && !data.dig("links", "next") && rows.all? { |r| r.dig("attributes", "version") == "152" }
+          if rows.empty?
+            puts "Production App Store Connect build 152: no existing build."
+          else
+            puts "Production App Store Connect build 152: present; do not reupload."
+            abort("Build collision")
+          end
+          RUBY
