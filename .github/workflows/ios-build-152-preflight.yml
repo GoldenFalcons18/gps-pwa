@@ -1,5 +1,5 @@
 # Verification only: performs a fixed HTTPS GET, never uploads or assigns a build.
-name: Read-only production TestFlight build preflight
+name: Read-only production TestFlight status
 on:
   push:
     branches: ['dot/gps-asc-build-152-preflight']
@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 5
     environment: testflight
     steps:
-      - name: Check build 152 in the production app without modifying Apple data
+      - name: Read production build 152 processing, visibility and review
         env:
           APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
           APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
@@ -43,21 +43,32 @@ jobs:
             end.join
             "#{signing_input}.#{b64url(raw_signature)}"
           end
-          params = {"filter[app]" => "6823543304", "filter[version]" => "152", "fields[builds]" => "version,processingState", "limit" => "10"}
-          uri = URI("https://api.appstoreconnect.apple.com/v1/builds")
-          uri.query = URI.encode_www_form(params)
-          req = Net::HTTP::Get.new(uri)
-          req["Authorization"] = "Bearer #{token}"
-          req["Accept"] = "application/json"
-          response = Net::HTTP.start(uri.host, uri.port, use_ssl: true, open_timeout: 20, read_timeout: 30) { |http| http.request(req) }
-          abort("App Store Connect HTTP #{response.code}") unless response.code == "200"
-          data = JSON.parse(response.body)
-          rows = data.fetch("data")
-          abort("Unexpected build API result") unless rows.is_a?(Array) && !data.dig("links", "next") && rows.all? { |r| r.dig("attributes", "version") == "152" }
-          if rows.empty?
-            puts "Production App Store Connect build 152: no existing build."
-          else
-            puts "Production App Store Connect build 152: present; do not reupload."
-            abort("Build collision")
+          def read(path, params = {})
+            uri = URI("https://api.appstoreconnect.apple.com/v1" + path)
+            uri.query = URI.encode_www_form(params) unless params.empty?
+            req = Net::HTTP::Get.new(uri)
+            req["Authorization"] = "Bearer #{token}"
+            req["Accept"] = "application/json"
+            res = Net::HTTP.start(uri.host, uri.port, use_ssl: true, open_timeout: 15, read_timeout: 20) { |http| http.request(req) }
+            return [res.code, nil] unless res.code == "200"
+            [res.code, JSON.parse(res.body).fetch("data")]
           end
+          build_attrs = "version,processingState,expired,buildAudienceType"
+          code, rows = read("/builds", {"filter[app]" => "6823543304", "filter[version]" => "152", "fields[builds]" => build_attrs, "limit" => "10"})
+          puts "Build list HTTP #{code}; matches #{Array(rows).length}"
+          abort("Expected one current build") unless code == "200" && rows.size == 1
+          id = rows.first.fetch("id")
+          abort("Invalid build id") unless id.match?(/\A[0-9a-f-]{36}\z/i)
+          puts "Build list attributes: #{rows.first.fetch("attributes").slice("version", "processingState", "expired", "buildAudienceType").to_json}"
+          code, row = read("/builds/" + id, {"fields[builds]" => build_attrs})
+          puts "Build direct HTTP #{code}; #{row&.dig("attributes")&.slice("version", "processingState", "expired", "buildAudienceType").to_json}"
+          code, row = read("/builds/" + id + "/buildBetaDetail", {"fields[buildBetaDetails]" => "internalBuildState,externalBuildState"})
+          puts "Build beta detail HTTP #{code}; #{row&.dig("attributes")&.slice("internalBuildState", "externalBuildState").to_json}"
+          code, row = read("/builds/" + id + "/betaAppReviewSubmission", {"fields[betaAppReviewSubmissions]" => "betaReviewState"})
+          puts "Beta review HTTP #{code}; #{row&.dig("attributes", "betaReviewState").to_json}"
+          code, groups = read("/builds/" + id + "/betaGroups", {"fields[betaGroups]" => "name,isInternalGroup", "limit" => "200"})
+          member = Array(groups).any? { |g| g.dig("attributes", "name") == "使用者" && g.dig("attributes", "isInternalGroup") == false }
+          puts "Build beta groups HTTP #{code}; assigned to expected external group: #{member}"
+          code, existing = read("/betaGroups/54a73202-4897-4d61-81f4-be0aaea745bf/relationships/builds", {"limit" => "200"})
+          puts "External group build list HTTP #{code}; includes build 152: #{Array(existing).any? { |g| g["id"] == id }}"
           RUBY
