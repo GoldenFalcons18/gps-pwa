@@ -1,5 +1,8 @@
 name: iPhone separate internal test archive (no upload)
 on:
+  push:
+    branches: [dot/ios-owner-parity-test]
+    paths: ['ios/project.parity.yml', '.github/workflows/ios-parity-internal-archive.yml']
   workflow_dispatch:
     inputs:
       build_number:
@@ -12,8 +15,34 @@ concurrency:
   group: iphone-parity-test-archive
   cancel-in-progress: false
 jobs:
+  unsigned:
+    if: github.event_name == 'push'
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash scripts/verify-ios-sdk.sh
+      - run: brew install xcodegen
+      - working-directory: ios
+        run: |
+          xcodegen generate --spec project.parity.yml
+          xcodebuild -project SailingGPS.xcodeproj -scheme SailingGPS -destination 'generic/platform=iOS Simulator' -configuration Debug -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+          python3 - <<'PY'
+          from pathlib import Path
+          import plistlib
+          iphone = Path('build/Build/Products/Debug-iphonesimulator/SailingGPS.app')
+          watch = Path('build/Build/Products/Debug-watchsimulator/SailingGPSWatch.app')
+          id_ = 'com.goldenfalcons.sailinggps.paritytest'
+          assert plistlib.loads((iphone/'Info.plist').read_bytes())['CFBundleIdentifier'] == id_
+          p = plistlib.loads((watch/'Info.plist').read_bytes())
+          assert p['CFBundleIdentifier'] == id_+'.watchkitapp'
+          assert p['WKCompanionAppBundleIdentifier'] == id_
+          print('Unsigned separate iPhone and Watch IDs verified.')
+          PY
   archive:
-    if: github.ref == 'refs/heads/dot/ios-owner-parity-test'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dot/ios-owner-parity-test'
     runs-on: xcode-27
     timeout-minutes: 55
     environment: testflight-parity
