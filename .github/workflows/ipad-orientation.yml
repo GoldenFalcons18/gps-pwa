@@ -1,0 +1,81 @@
+name: iPad orientation check
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['ios/**', '.github/workflows/ipad-orientation.yml']
+  push:
+    paths: ['ios/**', '.github/workflows/ipad-orientation.yml']
+permissions:
+  contents: read
+jobs:
+  tablet:
+    runs-on: xcode-27
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Require Xcode 27 and iOS 27 SDK
+        run: bash scripts/verify-ios-sdk.sh
+      - run: brew install xcodegen
+      - run: xcodegen generate
+        working-directory: ios
+      - name: Open the dashboard menu in two iPad orientations
+        timeout-minutes: 22
+        working-directory: ios
+        run: |
+          set -euo pipefail
+          mkdir -p ipad-parity-evidence
+          xcrun simctl list runtimes -j > ipad-parity-evidence/runtimes.json
+          xcrun simctl list devicetypes -j > ipad-parity-evidence/device-types.json
+          python3 - <<'PYSELECT' > ipad-parity-evidence/candidates.tsv
+          import json, re
+          from pathlib import Path
+          root = Path("ipad-parity-evidence")
+          runtimes = []
+          for row in json.loads((root / "runtimes.json").read_text())["runtimes"]:
+              version = tuple(map(int, re.findall(r"\d+", row["version"])))
+              if row.get("isAvailable") and ".iOS-" in row["identifier"] and version >= (17,):
+                  runtimes.append((version, row["identifier"]))
+          types = json.loads((root / "device-types.json").read_text())["devicetypes"]
+          tablets = [row for row in types if row["name"].startswith("iPad")]
+          for _, runtime in sorted(runtimes, reverse=True):
+              for row in reversed(tablets):
+                  print(runtime, row["identifier"], sep="\t")
+          PYSELECT
+          tablet=
+          while IFS=$'\t' read -r runtime type; do
+            echo "Trying $type with $runtime"
+            if tablet=$(xcrun simctl create Parity-iPad "$type" "$runtime" 2> ipad-parity-evidence/last-create-error.txt); then
+              printf '%s\n%s\n' "$type" "$runtime" > ipad-parity-evidence/device.txt
+              break
+            fi
+            cat ipad-parity-evidence/last-create-error.txt
+          done < ipad-parity-evidence/candidates.tsv
+          [[ -n "$tablet" ]] || { echo 'No compatible iPad simulator device type.' >&2; exit 1; }
+          cleanup() {
+            xcrun simctl shutdown "$tablet" || true
+            xcrun simctl delete "$tablet" || true
+          }
+          trap cleanup EXIT
+          xcodebuild -project SailingGPS.xcodeproj -scheme SailingGPS \
+            -destination 'generic/platform=iOS Simulator' -configuration Debug \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build |
+            tee ipad-parity-evidence/build.log
+          xcrun simctl boot "$tablet"
+          xcrun simctl bootstatus "$tablet" -b
+          xcrun simctl install "$tablet" build/Build/Products/Debug-iphonesimulator/SailingGPS.app
+          xcrun simctl privacy "$tablet" grant location-always com.goldenfalcons.sailinggps
+          xcodebuild -project SailingGPS.xcodeproj -scheme SailingGPS -destination "id=$tablet" \
+            -configuration Debug -derivedDataPath build -parallel-testing-enabled NO \
+            -only-testing:SailingGPSUITests/TabletOrientationActions/testDashboardMenuWorksInPortraitAndLandscape \
+            -resultBundlePath ipad-parity-evidence/ipad-menu.xcresult CODE_SIGNING_ALLOWED=NO test |
+            tee ipad-parity-evidence/ipad-menu.log
+          grep -Fq 'PASS iPad orientation: portrait' ipad-parity-evidence/ipad-menu.log
+          grep -Fq 'PASS iPad orientation: landscape' ipad-parity-evidence/ipad-menu.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iPad-orientation-evidence
+          path: ios/ipad-parity-evidence/
+          if-no-files-found: error

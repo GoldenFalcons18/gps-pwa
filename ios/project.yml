@@ -54,15 +54,28 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.goldenfalcons.sailinggps
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_VERSION: '5.0'
-        MARKETING_VERSION: '1.9.12'
-        CURRENT_PROJECT_VERSION: 151
+        MARKETING_VERSION: '1.9.13'
+        CURRENT_PROJECT_VERSION: 152
         TARGETED_DEVICE_FAMILY: '1,2'
       configs:
         Release:
           CODE_SIGN_STYLE: '$(SAILING_CODE_SIGN_STYLE)'
           CODE_SIGN_IDENTITY: '$(SAILING_CODE_SIGN_IDENTITY)'
           PROVISIONING_PROFILE_SPECIFIER: '$(SAILING_PROFILE_UUID)'
-    scheme: {}
+    scheme:
+      testTargets:
+        - SailingGPSUITests
+  SailingGPSUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: SailingGPS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.goldenfalcons.sailinggps.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: '5.0'
   SailingGPSWatch:
     type: application
     platform: watchOS
@@ -89,8 +102,8 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_BUNDLE_IDENTIFIER: com.goldenfalcons.sailinggps.watchkitapp
         SWIFT_VERSION: '5.0'
-        MARKETING_VERSION: '1.9.12'
-        CURRENT_PROJECT_VERSION: 151
+        MARKETING_VERSION: '1.9.13'
+        CURRENT_PROJECT_VERSION: 152
         SKIP_INSTALL: YES
       configs:
         Release:

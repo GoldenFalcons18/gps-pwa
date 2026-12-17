@@ -37,6 +37,17 @@ enum KmlArchive {
         func parser(_ parser: XMLParser, foundCDATA data: Data) { stack.last?.text += String(decoding:data,as:UTF8.self) }
         func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName: String?) { _ = stack.popLast() }
     }
+    static func decodeTransfer(_ data: Data) throws -> Import {
+        guard data.count <= maxBytes else { throw WaypointArchive.ArchiveError.invalid }
+        let skip = data.starts(with: [0xef, 0xbb, 0xbf] as [UInt8]) ? 3 : 0
+        let content = data.dropFirst(skip)
+        let whitespace: Set<UInt8> = [9, 10, 13, 32]
+        if content.first(where: { !whitespace.contains($0) }) == 0x7b {
+            return Import(waypoints: try WaypointArchive.decode(skip == 0 ? data : Data(content)))
+        }
+        return try decode(data)
+    }
+
     static func decode(_ data: Data) throws -> Import {
         guard data.count <= maxBytes else { throw WaypointArchive.ArchiveError.invalid }
         if data.starts(with: [0x50,0x4b]) {

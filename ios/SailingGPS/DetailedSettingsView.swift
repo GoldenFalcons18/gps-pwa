@@ -76,7 +76,7 @@ struct DetailedSettingsView: View {
                     }
                     Section("表示形式") {
                         Picker("座標",selection:$coordinateFormat) { Text("度分（35°19.0000′N）").tag("dm");Text("度（35.316667°N）").tag("dd");Text("度分秒（35°19′00.0″N）").tag("dms") }
-                        Toggle("12時間表示",isOn:$twelveHourClock)
+                        Toggle("12時間表示",isOn:$twelveHourClock).accessibilityIdentifier("settings-twelve-hour")
                         Toggle("画面を自動ロックしない",isOn:$keepScreenAwake)
                     }
                 }.navigationTitle("速度・座標・時刻")

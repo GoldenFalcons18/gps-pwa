@@ -1,4 +1,7 @@
 import SwiftUI
+#if DEBUG
+import OSLog
+#endif
 import MapKit
 import CoreLocation
 import UniformTypeIdentifiers
@@ -22,6 +25,20 @@ private struct TrackListView: View {
     var onExport: (URL) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var revision = 0
+    @State private var trackToDelete: URL?
+    @State private var confirmTrackDelete = false
+    @State private var trackDeleteError = false
+    private var activeTrackName: String? {
+        let marker = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("active-track.txt")
+        return (try? String(contentsOf: marker, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    private func removeSelectedTrack() {
+        guard let file = trackToDelete else { return }
+        trackToDelete = nil
+        guard file.lastPathComponent != activeTrackName else { trackDeleteError = true; return }
+        do { try FileManager.default.removeItem(at: file); revision += 1 }
+        catch { trackDeleteError = true }
+    }
     private struct Summary: Identifiable {
         var id: URL { file }; let file: URL; let date: Date?; let points: Int; let coordinates:[CLLocationCoordinate2D]; let distance: Double; let duration: TimeInterval; let average: Double?; let maximum: Double?
     }
@@ -45,11 +62,13 @@ private struct TrackListView: View {
         }.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
     }
     var body: some View {
+        let tracks = summaries
+        let activeName = activeTrackName
         NavigationStack {
             List {
-                ForEach(summaries) { s in
-                    let activeName=(try? String(contentsOf: FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0].appendingPathComponent("active-track.txt"),encoding:.utf8))?.trimmingCharacters(in:.whitespacesAndNewlines)
-                    let active=activeName == s.file.lastPathComponent
+                if tracks.isEmpty { Text("保存済みの航跡はありません").foregroundStyle(.secondary) }
+                ForEach(tracks) { s in
+                    let active = activeName == s.file.lastPathComponent
                     HStack(alignment:.top,spacing:10) {
                         TrackThumbnail(points:s.coordinates).frame(width:76,height:82).clipShape(RoundedRectangle(cornerRadius:5))
                         VStack(alignment:.leading,spacing:6) {
@@ -59,12 +78,27 @@ private struct TrackListView: View {
                             HStack {
                                 Button("地図") { onSelect(s.file);dismiss() }.buttonStyle(.bordered)
                                 Button("GPX") { onExport(s.file);dismiss() }.buttonStyle(.bordered)
-                                if !active { Button("削除",role:.destructive) { try? FileManager.default.removeItem(at:s.file);revision += 1 }.buttonStyle(.bordered) }
+                                    .accessibilityIdentifier("track-gpx-\(s.file.lastPathComponent)")
+                                if !active {
+                                    Button("削除", role: .destructive) { trackToDelete = s.file; confirmTrackDelete = true }
+                                        .buttonStyle(.bordered)
+                                        .accessibilityIdentifier("track-delete-\(s.file.lastPathComponent)")
+                                }
                             }
                         }
                     }.padding(.vertical,5)
                 }
-            }.id(revision).navigationTitle("航跡一覧（\(summaries.count)件）").toolbar { ToolbarItem(placement: .cancellationAction) { Button("閉じる") { dismiss() } } }
+            }.id(revision).navigationTitle("航跡一覧（\(tracks.count)件）")
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("閉じる") { dismiss() } } }
+        }
+        .alert("航跡を削除", isPresented: $confirmTrackDelete) {
+            Button("キャンセル", role: .cancel) { trackToDelete = nil }
+            Button("削除", role: .destructive) { removeSelectedTrack() }
+        } message: {
+            if let file = trackToDelete { Text(file.deletingPathExtension().lastPathComponent) }
+        }
+        .alert("航跡を削除できませんでした", isPresented: $trackDeleteError) {
+            Button("OK", role: .cancel) {}
         }
     }
     private func durationText(_ value:TimeInterval)->String { let n=max(0,Int(value));return String(format:"%02d:%02d:%02d",n/3600,(n/60)%60,n%60) }
@@ -137,8 +171,12 @@ final class GPSRecorder: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var quickWaypointID: UUID?
     @Published var savingCurrentWaypoint = false
     private var waypointTimeout: Timer?
+    #if DEBUG && targetEnvironment(simulator)
+    private var parityWindRecoveryAt: Date?
+    #endif
     private let manager = CLLocationManager()
     private var pendingStart = false
+    private var pendingNewTrack = false
     private var alwaysAuthorizationRequestAttempted = false
     private var handle: FileHandle?
     private let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -149,7 +187,11 @@ final class GPSRecorder: NSObject, ObservableObject, CLLocationManagerDelegate {
             return tracksDirectory.appendingPathComponent(name.trimmingCharacters(in: .whitespacesAndNewlines))
         }
         let files = (try? FileManager.default.contentsOfDirectory(at: tracksDirectory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-        return files.filter { $0.pathExtension == "csv" }.sorted { ($0.lastPathComponent) < ($1.lastPathComponent) }.last ?? directory.appendingPathComponent("track.csv")
+        return files.filter { $0.pathExtension == "csv" }.max { a, b in
+            let dateA = (try? a.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+            let dateB = (try? b.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+            return dateA == dateB ? a.lastPathComponent < b.lastPathComponent : dateA < dateB
+        } ?? directory.appendingPathComponent("track.csv")
     }
     private var waypointFile: URL { directory.appendingPathComponent("waypoints.json") }
 
@@ -199,13 +241,15 @@ final class GPSRecorder: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     func start(newTrack: Bool = false) {
-        guard !recording else { return }
+        guard !recording || newTrack else { return }
         if manager.authorizationStatus == .notDetermined {
+            pendingNewTrack = newTrack
             pendingStart = true
             manager.requestWhenInUseAuthorization()
             return
         }
         if manager.authorizationStatus == .authorizedWhenInUse {
+            pendingNewTrack = newTrack
             pendingStart = true
             alwaysAuthorizationRequestAttempted = false
             manager.requestAlwaysAuthorization()
@@ -219,10 +263,25 @@ final class GPSRecorder: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
         do {
             try FileManager.default.createDirectory(at: tracksDirectory, withIntermediateDirectories: true)
-            let resumedName = !newTrack ? (try? String(contentsOf: activeSessionFile, encoding: .utf8))?.trimmingCharacters(in:.whitespacesAndNewlines) : nil
-            let name = resumedName.flatMap { $0.isEmpty ? nil : $0 } ?? "track-\(ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "").replacingOccurrences(of: "-", with: "").replacingOccurrences(of: ".", with: "" )).csv"
+            let resumedName = !newTrack ? (try? String(contentsOf: activeSessionFile, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+            let name: String
+            if let resumedName, !resumedName.isEmpty {
+                name = resumedName
+            } else {
+                let clock = ISO8601DateFormatter()
+                clock.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+                let stamp = clock.string(from: Date()).replacingOccurrences(of: ":", with: "").replacingOccurrences(of: "-", with: "")
+                var sequence = 0
+                var candidate = "track-\(stamp)-0000.csv"
+                while FileManager.default.fileExists(atPath: tracksDirectory.appendingPathComponent(candidate).path) {
+                    sequence += 1
+                    candidate = "track-\(stamp)-\(String(format: "%04d", sequence)).csv"
+                }
+                name = candidate
+            }
             let sessionURL = tracksDirectory.appendingPathComponent(name)
             if !FileManager.default.fileExists(atPath: sessionURL.path) { try Data().write(to: sessionURL) }
+            if newTrack && (recording || recordingPaused) { stop() }
             try name.write(to: activeSessionFile, atomically: true, encoding: .utf8)
             let csv = sessionURL
             try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: csv.path)
@@ -293,6 +352,7 @@ final class GPSRecorder: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
     func stop() {
         pendingStart = false
+        pendingNewTrack = false
         manager.stopUpdatingLocation(); manager.stopUpdatingHeading()
         manager.stopMonitoringSignificantLocationChanges()
         manager.allowsBackgroundLocationUpdates = false
@@ -318,7 +378,9 @@ final class GPSRecorder: NSObject, ObservableObject, CLLocationManagerDelegate {
             case .authorizedAlways:
                 pendingStart = false
                 alwaysAuthorizationRequestAttempted = false
-                start()
+                let requestedNewTrack = pendingNewTrack
+                pendingNewTrack = false
+                start(newTrack: requestedNewTrack)
             case .authorizedWhenInUse:
                 if !alwaysAuthorizationRequestAttempted {
                     alwaysAuthorizationRequestAttempted = true
@@ -352,8 +414,25 @@ final class GPSRecorder: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
     }
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        #if DEBUG && targetEnvironment(simulator)
+        // A simulator may keep publishing a fix after simctl clears its override.
+        // In the endpoint UI test only, let a genuine previous fix age naturally.
+        if ProcessInfo.processInfo.arguments.contains("--test-start-line-fix-gap"),
+           FileManager.default.fileExists(atPath: FileManager.default.temporaryDirectory
+               .appendingPathComponent("parity-withhold-location").path) { return }
+        // This test accepts a genuine simulated fix, lets it expire, then
+        // resumes delivery; it never supplies a fake timestamp or UI state.
+        let testWindGap = ProcessInfo.processInfo.arguments.contains("--test-wind-fix-gap")
+        if testWindGap, let recovery = parityWindRecoveryAt, Date() < recovery { return }
+        #endif
         for point in locations where point.horizontalAccuracy >= 0 && abs(point.timestamp.timeIntervalSinceNow) < 30 {
             location = point
+            #if DEBUG && targetEnvironment(simulator)
+            if testWindGap && parityWindRecoveryAt == nil {
+                parityWindRecoveryAt = Date().addingTimeInterval(82)
+                return
+            }
+            #endif
             if let alert=ZoneAlerts.shared.check(point,library:library,waypoints:waypoints) { message=alert }
             WatchNavigationBridge.shared.updateLocation(point)
             if savingCurrentWaypoint { finishCurrentWaypoint(point) }
@@ -506,7 +585,20 @@ struct ContentView: View {
     @State private var following = true
     @State private var mapMetersPerCm = 200.0
     @StateObject private var gps = GPSRecorder()
-    @AppStorage("displayMode") private var mode = 0
+    @AppStorage("displayMode") private var savedMode = 0
+    @State private var activeMode: Int?
+    // Use view state for routing; defaults only restore the last selected mode.
+    // A defaults write must not be the sole trigger for replacing a full screen.
+    private var mode: Int {
+        get { activeMode ?? savedMode }
+        nonmutating set {
+            activeMode = newValue
+            savedMode = newValue
+        }
+    }
+    private var modeBinding: Binding<Int> {
+        Binding(get: { mode }, set: { mode = $0 })
+    }
     @AppStorage("magneticHeadingMode") private var magnetic = true
     @State private var compassDialAngle = 0.0
     @State private var selected: UUID?
@@ -521,15 +613,10 @@ struct ContentView: View {
     @State private var exported: URL?
     @State private var sharing = false
     @State private var importingWaypoints = false
-    @State private var pendingWaypointImport = KmlArchive.Import()
     @State private var libraryPresented = false
-    @State private var importConfirmation = false
     @State private var updateNoticeMessage = ""
     @State private var showUpdateNotice = false
     @State private var updateNoticeCheckedVersion = ""
-    @State private var transferNotice = ""
-    @State private var showTransferNotice = false
-    @State private var importSummary = ""
     @State private var settings = false
     @State private var menuPresented = false
     @State private var modeSelectorPresented = false
@@ -586,7 +673,15 @@ struct ContentView: View {
             return ProcessInfo.processInfo.arguments[index+1]
         }
         #endif
-        return InstrumentSettings.speedText(gps.location?.speed,factor:metricUnits ? 3.6:1.943844,zeroThreshold:zeroSpeedThreshold)
+        let factor = metricUnits ? 3.6 : 1.943844
+        #if DEBUG
+        if let index = ProcessInfo.processInfo.arguments.firstIndex(of: "--parity-speed-mps"),
+           ProcessInfo.processInfo.arguments.indices.contains(index + 1) {
+            let sample = Double(ProcessInfo.processInfo.arguments[index + 1])
+            return InstrumentSettings.speedText(sample, factor: factor, zeroThreshold: zeroSpeedThreshold)
+        }
+        #endif
+        return InstrumentSettings.speedText(gps.location?.speed, factor: factor, zeroThreshold: zeroSpeedThreshold)
     }
     private func displayCoordinate(_ value:Double,isLatitude:Bool)->String { InstrumentSettings.coordinate(value,isLatitude:isLatitude,format:coordinateFormat) }
     private func clock(_ date:Date)->String {
@@ -751,7 +846,8 @@ struct ContentView: View {
             Form {
                 Section("表示") {
                     Picker("単位", selection: $metricUnits) { Text("knot / nm").tag(false); Text("km/h / m・km").tag(true) }
-                    Picker("モード", selection: $mode) { Text("スピードメーター").tag(0); Text("ナビゲーション").tag(1); Text("セーリング").tag(2); Text("タイマー").tag(3); Text("シグナル").tag(4) }
+                        .accessibilityIdentifier("settings-speed-unit")
+                    Picker("モード", selection: modeBinding) { Text("スピードメーター").tag(0); Text("ナビゲーション").tag(1); Text("セーリング").tag(2); Text("タイマー").tag(3); Text("シグナル").tag(4) }
                     Toggle("端末の向きで追従", isOn: $magnetic)
                     Text("OFFではGPS進行方位で追従します").font(.caption)
                     Picker("計器の方位", selection: $instrumentMagnetic) {
@@ -902,8 +998,8 @@ struct ContentView: View {
             } else {
                 HStack(spacing: proxy.size.width * 0.12) {
                     VStack(spacing: 5) {
-                        menuTile("新規追跡", detail: "新しいカウンターで記録") { menuAction { if gps.recording { gps.stop() }; gps.start(newTrack: true) } }
-                        menuTile(gps.recording ? "カウンターを一時停止" : "カウンターを再開") { menuAction { gps.recording ? gps.stop() : gps.start() } }
+                        menuTile("新規追跡", detail: "新しいカウンターで記録") { menuAction { gps.start(newTrack: true) } }
+                        menuTile(gps.recording ? "カウンターを一時停止" : "カウンターを再開") { menuAction { gps.recording ? gps.pause() : gps.start() } }
                         menuTile("カウンターをリセット", detail: "保存した航跡は保持") { menuAction { gps.resetCounter() } }
                         menuTile("地点・グループ・エリア", detail: "入出力・円・囲み・直線") { menuAction { libraryPresented = true } }
                         menuTile("WPインポート", detail: "既存の地点を残して追加") { menuAction { importingWaypoints = true } }
@@ -911,6 +1007,7 @@ struct ContentView: View {
                         menuTile("航跡一覧", detail: "保存済み記録を確認") { menuAction { trackListPresented = true } }
                         menuTile("設定") { menuAction { settings = true } }
                         menuTile("モード", detail: "現在のモード・一覧から選択") { modeSelectorPresented = true }
+                            .accessibilityIdentifier("dashboard-mode-picker")
                     }
                     VStack(spacing: 5) {
                         menuTile("新規ウェイポイント") { menuAction { editorDraft = makeDraft() } }
@@ -918,10 +1015,11 @@ struct ContentView: View {
                         menuTile("📍 ウェイポイント", detail: "一覧・編集・削除") { menuAction { waypointListPresented = true } }
                         menuTile("現在地に打つ", detail:"保存先：\(mainWaypointFolder)") { menuAction { gps.saveCurrentWaypoint() } }
                         menuTile("完了", done: true) { menuPresented = false }
+                            .accessibilityIdentifier("dashboard-menu-done")
                     }
                 }.padding(4)
             }
-        }.background(.black.opacity(0.45))
+        }.background(Color.black)
     }
     private var topControls: some View {
         HStack(spacing: 12) {
@@ -977,8 +1075,7 @@ struct ContentView: View {
                         instrument(elapsed > 0 ? String(format: "%.1f", gps.recordedDistance / elapsed * (metricUnits ? 3.6 : 1.943844)) : "--", label: "平均速度 / " + speedUnit)
                         instrument(String(format: "%.1f", gps.maximumSpeed * (metricUnits ? 3.6 : 1.943844)), label: "MAX / " + speedUnit)
                     }
-                    Button { menuPresented = true } label: { Image(systemName: "line.3.horizontal").font(.title).foregroundStyle(.orange) }
-                        .accessibilityLabel("ウェイポイント・設定メニュー")
+                    dashboardMenuButton(label: "ウェイポイント・設定メニュー", font: .title)
                 }
                 HStack(alignment: .bottom, spacing: 4) {
                     instrument(gps.location.map { String(format: "%.0f", $0.altitude) } ?? "--", label: "高度 m")
@@ -997,6 +1094,7 @@ struct ContentView: View {
                 Text(["スピードメーター","ナビゲーション","セーリング","タイマー","シグナル","風・マーク記録"][min(max(mode, 0), 5)])
                     .font(.system(size: 29, weight: .medium)).minimumScaleFactor(0.6).lineLimit(1).foregroundStyle(.orange)
             }.buttonStyle(.plain).accessibilityLabel("モード切替")
+                .accessibilityValue(["スピードメーター","ナビゲーション","セーリング","タイマー","シグナル","風・マーク記録"][min(max(mode, 0), 5)])
             HStack(spacing: 4) {
                 Circle().fill(gps.recording ? Color.green : (gps.recordingPaused ? Color.orange : Color.gray)).frame(width: 8, height: 8)
                 Text(gps.recording ? "記録中" : (gps.recordingPaused ? "一時停止" : "停止中"))
@@ -1061,8 +1159,20 @@ struct ContentView: View {
                 case .unavailable: return .white
                 }
             }()
-            FocusDashboardView(speed:fresh ? speedText:"—",speedColor:speedColor,course:reading?.value,isCompass:reading?.compass ?? false,targetBearing:targetValue,targetRelativeAngle:targetValue.flatMap { bearing in reading.map { CoordinateInput.normalizeHeading(bearing - $0.value) } },targetDistance:distance,metricUnits:metricUnits,unit:speedUnit,mode:$mode,magnetic:$instrumentMagnetic,recording:gps.recording,recordingPaused:gps.recordingPaused,startRecording:{gps.start(newTrack:true)},pauseRecording:{gps.pause()},resumeRecording:{gps.start()},stopRecording:{gps.stop()},chooseTarget:{navigationOptionsPresented=true},openMenu:{menuPresented=true})
+            FocusDashboardView(speed:fresh ? speedText:"—",speedColor:speedColor,course:reading?.value,isCompass:reading?.compass ?? false,targetBearing:targetValue,targetRelativeAngle:targetValue.flatMap { bearing in reading.map { CoordinateInput.normalizeHeading(bearing - $0.value) } },targetDistance:distance,metricUnits:metricUnits,unit:speedUnit,mode:modeBinding,magnetic:$instrumentMagnetic,recording:gps.recording,recordingPaused:gps.recordingPaused,startRecording:{gps.start(newTrack:true)},pauseRecording:{gps.pause()},resumeRecording:{gps.start()},stopRecording:{gps.stop()},chooseTarget:{navigationOptionsPresented=true},openMenu:{menuPresented=true})
         }
+    }
+    private func dashboardMenuButton(label: String = "メニュー", font: Font = .caption) -> some View {
+        Button { menuPresented = true } label: {
+            Image(systemName: "line.3.horizontal")
+                .font(font)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.orange)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier("dashboard-menu")
     }
     private var startTimerDashboard: some View {
         VStack(spacing: 8) {
@@ -1070,12 +1180,10 @@ struct ContentView: View {
                 Spacer(minLength: 0)
                 modeTitle
                 recordingControls
-                Button { menuPresented = true } label: { Image(systemName: "line.3.horizontal") }
-                    .buttonStyle(.plain).foregroundStyle(.orange).accessibilityLabel("メニュー")
+                dashboardMenuButton()
             }.font(.caption)
             StartTimerPanel(
-                currentLocation: gps.location.flatMap { Date().timeIntervalSince($0.timestamp) <= 15 && $0.horizontalAccuracy >= 0
-                    ? StartLineCoordinate(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude) : nil },
+                location: gps.location,
                 metric: metricUnits,
                 onRegisterWaypoint: { kind, coordinate in gps.upsertStartLineWaypoint(kind: kind, coordinate: coordinate) }
             )
@@ -1087,8 +1195,7 @@ struct ContentView: View {
                 Spacer(minLength: 0)
                 modeTitle
                 recordingControls
-                Button { menuPresented = true } label: { Image(systemName: "line.3.horizontal") }
-                    .buttonStyle(.plain).foregroundStyle(.orange).accessibilityLabel("メニュー")
+                dashboardMenuButton()
             }.font(.caption)
             SignalTimerPanel()
         }.padding(8).background(.black).preferredColorScheme(.dark)
@@ -1096,11 +1203,7 @@ struct ContentView: View {
     private var dashboard: some View {
         GeometryReader { geometry in
             let height = max(620, geometry.size.height)
-            if mode == 5 {
-                WindMarkLogView(gps: gps, onClose: { mode = 0 })
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            else if mode == 2 { focusDashboard }
+            if mode == 2 { focusDashboard }
             else if mode == 3 { startTimerDashboard }
             else if mode == 4 { signalDashboard }
             else { ScrollView {
@@ -1120,30 +1223,32 @@ struct ContentView: View {
             }.scrollIndicators(.hidden) }
         }.background(.black).foregroundStyle(.white).preferredColorScheme(.dark)
     }
-    private func reportTransfer(_ text: String) {
-        transferNotice = text; showTransferNotice = true
-    }
-    private func readWaypointImport(_ result: Result<[URL], Error>) {
-        do {
-            guard let url = try result.get().first else { return }
-            let access = url.startAccessingSecurityScopedResource()
-            defer { if access { url.stopAccessingSecurityScopedResource() } }
-            let handle = try FileHandle(forReadingFrom: url); defer { try? handle.close() }
-            let data = try handle.read(upToCount: KmlArchive.maxBytes + 1) ?? Data()
-            let archive: KmlArchive.Import
-            if String(decoding:data.prefix(40),as:UTF8.self).trimmingCharacters(in:.whitespacesAndNewlines).hasPrefix("{") { archive = .init(waypoints:try WaypointArchive.decode(data)) } else { archive = try KmlArchive.decode(data) }
-            let entries = archive.waypoints
-            let preview = try WaypointArchive.merge(existing: gps.waypoints.map(\.archiveEntry), incoming: entries)
-            pendingWaypointImport = archive
-            importSummary = "追加 \(preview.added)件・重複 \(preview.skipped)件・図形 \(archive.features.count)件\n\(archive.warnings.joined(separator:"\n"))\n既存の地点と選択中の目標は保持します。"
-            importConfirmation = true
-        } catch { gps.log("Waypoint import rejected: " + error.localizedDescription); reportTransfer("取り込みできませんでした。\n" + error.localizedDescription) }
-    }
     private var navigationDashboard: some View {
-        ZStack {
-            dashboard
-            if menuPresented { navigationMenu }
-            VStack { Spacer(); if mapOperationsPresented { mapOperations } else if navigationOptionsPresented { navigationOptions } }
+        Group {
+            if mode == 5 {
+                // The full-screen record editor owns all touches while open.
+                WindMarkLogView(gps: gps, onClose: {
+                    mapOperationsPresented = false
+                    navigationOptionsPresented = false
+                    modeSelectorPresented = false
+                    menuPresented = false
+                    mode = 0
+                    #if DEBUG
+                    Logger(subsystem: "com.goldenfalcons.sailinggps", category: "CompactParity").notice("Dashboard mode after Wind Done: \(mode, privacy: .public)")
+                    #endif
+                })
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ZStack(alignment: .bottom) {
+                    dashboard
+                        .opacity(menuPresented ? 0 : 1)
+                        .allowsHitTesting(!menuPresented)
+                        .accessibilityHidden(menuPresented)
+                    if mapOperationsPresented { mapOperations }
+                    else if navigationOptionsPresented { navigationOptions }
+                    if menuPresented { navigationMenu }
+                }
+            }
         }
         .alert("この目標へナビ開始", isPresented: $confirmNavigation) {
             Button("Go!") { if let waypoint = navigationCandidate { selected = waypoint.id; following = true } }
@@ -1154,21 +1259,12 @@ struct ContentView: View {
     }
     private var transferDashboard: some View {
         navigationDashboard
-        .fileImporter(isPresented: $importingWaypoints, allowedContentTypes: [.json, .xml, .zip, .data, UTType(filenameExtension:"kmz") ?? .data, UTType(filenameExtension:"kml") ?? .xml], allowsMultipleSelection: false, onCompletion: readWaypointImport)
-        .confirmationDialog("ウェイポイントを取り込みますか？", isPresented: $importConfirmation, titleVisibility: .visible) {
-            Button("追加する") {
-                do { let counts = try gps.importWaypoints(pendingWaypointImport); reportTransfer("追加 \(counts.0)件・重複 \(counts.1)件") }
-                catch { gps.log("Waypoint import save failed: " + error.localizedDescription); reportTransfer("保存できませんでした。\n" + error.localizedDescription) }
-                pendingWaypointImport = KmlArchive.Import()
-            }
-            Button("キャンセル", role: .cancel) { pendingWaypointImport = KmlArchive.Import() }
-        } message: { Text(importSummary) }
-        .alert("ウェイポイントの入出力", isPresented: $showTransferNotice) { Button("OK", role: .cancel) {} } message: { Text(transferNotice) }
+        .modifier(MapImportPresentation(gps: gps, importingWaypoints: $importingWaypoints))
     }
     private var presentedDashboard: some View {
         transferDashboard
         .sheet(isPresented: $sharing) { if let exported { ShareView(url: exported) } }
-        .sheet(isPresented: $libraryPresented) { MapLibraryView(gps:gps,export:exportLibrary,importFile:beginLibraryImport) }
+        .sheet(isPresented: $libraryPresented) { MapLibraryView(gps: gps) }
         .sheet(isPresented: $settings) { waypointEditor }
         .sheet(isPresented: $waypointListPresented) { waypointList.onAppear { waypointFolder=mainWaypointFolder } }
         .sheet(isPresented: $trackListPresented) {
@@ -1181,12 +1277,6 @@ struct ContentView: View {
             }
         }
     }
-    private func exportLibrary(_ items:[Waypoint], _ features:[MapFeature], _ format:String) {
-        do { exported=try gps.exportWaypoints(items,features:features,format:format);libraryPresented=false
-            DispatchQueue.main.asyncAfter(deadline:.now()+0.5){sharing=true}
-        } catch { reportTransfer(error.localizedDescription) }
-    }
-    private func beginLibraryImport() { libraryPresented=false;DispatchQueue.main.asyncAfter(deadline:.now()+0.5){importingWaypoints=true} }
     private var previewDashboard: some View {
         presentedDashboard.onChange(of: scenePhase) { _, phase in gps.preview(phase == ScenePhase.active) }
         .onAppear {
@@ -1202,10 +1292,31 @@ struct ContentView: View {
             }
             #endif
             #if DEBUG
+            // Isolated simulator fixture: the archive has two points, while the
+            // import starts with only the existing point. No release code uses it.
+            let mixedExportFixture = ProcessInfo.processInfo.arguments.contains("--preview-mixed-import-export")
+            let mixedBaselineFixture = ProcessInfo.processInfo.arguments.contains("--preview-mixed-import-baseline")
+            if mixedExportFixture || mixedBaselineFixture,
+               let existing = UUID(uuidString: "00000000-0000-0000-0000-000000000101"),
+               let new = UUID(uuidString: "00000000-0000-0000-0000-000000000102") {
+                let section = "取込検証"
+                var points = gps.waypoints.filter { $0.id != existing && $0.id != new }
+                points.append(Waypoint(id: existing, name: "PARITY EXISTING", latitude: 0.017, longitude: 0.061, group: section))
+                if mixedExportFixture {
+                    points.append(Waypoint(id: new, name: "PARITY NEW", latitude: 0.018, longitude: 0.062, group: section))
+                }
+                var library = gps.library
+                if !library.groups.contains(section) { library.groups.append(section) }
+                try? gps.saveLibrary(points, library)
+            }
             if ProcessInfo.processInfo.arguments.contains("--preview-library-overlays") {
                 var items=gps.waypoints
-                if items.count<3 { items.append(Waypoint(name:"TEST C",latitude:35.316,longitude:139.468)) }
+                if items.count<3 { items.append(Waypoint(name:"TEST C",latitude:0.016,longitude:0.068)) }
                 if items.count>=3 {
+                    if ProcessInfo.processInfo.arguments.contains("--preview-group-export"),
+                       let first = items.firstIndex(where: { $0.name == "TEST A" }) {
+                        items[first].group = "デモ海域"
+                    }
                     var circle=MapFeature(name:"半径200m",kind:"circle");circle.waypointIDs=[items[0].id];circle.group="デモ海域"
                     var area=MapFeature(name:"囲みエリア",kind:"area");area.waypointIDs=Array(items.prefix(3)).map(\.id);area.color="#CC44AA";area.group="デモ海域"
                     var line=MapFeature(name:"地点間の直線",kind:"line");line.waypointIDs=Array(items.prefix(2)).map(\.id);line.color="#FFFF00";line.group="デモ海域"
@@ -1213,15 +1324,22 @@ struct ContentView: View {
                 }
             }
             if ProcessInfo.processInfo.arguments.contains("--preview-library") || ProcessInfo.processInfo.arguments.contains("--preview-circle-editor") { libraryPresented=true }
-            if ProcessInfo.processInfo.arguments.contains("--preview-map-operations") { mapOperationsCoordinate = .init(latitude: 35.318, longitude: 139.467); mapOperationsPresented = true }
+            if ProcessInfo.processInfo.arguments.contains("--preview-map-operations") { mapOperationsCoordinate = .init(latitude: 0.018, longitude: 0.067); mapOperationsPresented = true }
             if ProcessInfo.processInfo.arguments.contains("--preview-navigation-options") { navigationOptionsPresented = true }
             if ProcessInfo.processInfo.arguments.contains("--preview-focus") { mode=2 }
             if ProcessInfo.processInfo.arguments.contains("--preview-settings") { settings=true }
             if ProcessInfo.processInfo.arguments.contains("--preview-menu") { menuPresented = true }
+            if ProcessInfo.processInfo.arguments.contains("--preview-mode-picker") {
+                modeSelectorPresented = true
+                menuPresented = true
+            }
+            if ProcessInfo.processInfo.arguments.contains("--preview-wind-mark-log") || ProcessInfo.processInfo.arguments.contains("--preview-wind-tab") { mode = 5 }
+            if ProcessInfo.processInfo.arguments.contains("--preview-waypoint-list") { waypointListPresented = true }
+            if ProcessInfo.processInfo.arguments.contains("--preview-track-list") { trackListPresented = true }
             if ProcessInfo.processInfo.arguments.contains("--preview-waypoint") {
                 gps.library.groups=Array(Set(gps.library.groups+["港一覧","デモ海域"])).sorted()
                 savedMainWaypointFolder="港一覧"
-                editorDraft = Waypoint(name: "新規ウェイポイント", latitude: 35 + 19.528/60, longitude: 139 + 27.130/60, colorName: "#12ABCD", markSymbol: "marine.harbor", group:"港一覧")
+                editorDraft = Waypoint(name: "新規ウェイポイント", latitude: 0.019528, longitude: 0.027130, colorName: "#12ABCD", markSymbol: "marine.harbor", group:"港一覧")
             }
             #endif
             selected = savedTarget == "__none__" ? nil : (gps.waypoints.first { $0.id.uuidString == savedTarget }?.id ?? gps.waypoints.first?.id)
@@ -1278,6 +1396,10 @@ struct ContentView: View {
     }
 
     private func checkForAppUpdate() {
+        #if DEBUG && targetEnvironment(simulator)
+        // Native parity tests run against a fixed app build, not the public release feed.
+        if ProcessInfo.processInfo.environment["SAILING_PARITY_ISOLATE_RELEASE_FEED"] == "1" { return }
+        #endif
         guard updateNoticeCheckedVersion.isEmpty else { return }
         guard let url = URL(string: "https://api.github.com/repos/GoldenFalcons18/gps-pwa/releases?per_page=100") else { return }
         URLSession.shared.dataTask(with: url) { data, _, _ in

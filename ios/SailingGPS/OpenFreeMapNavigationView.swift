@@ -431,6 +431,8 @@ private struct OpenFreeMapMapView: UIViewRepresentable {
         private var boatPin: Pin?
         private var coursePins: [Int: Pin] = [:]
         private var waypointSignature = ""
+        private var renderedFeatureLibrary: MapLibrary?
+        private var renderedFeatureEntries: [WaypointArchive.Entry] = []
         private var cameraUpdateInProgress = false
         private var previousMetersPerCm: Double?
         private var followZoomOffset: Double?
@@ -498,8 +500,52 @@ private struct OpenFreeMapMapView: UIViewRepresentable {
             }
         }
 
+        private func updateFeatureLayers(_ style: MLNStyle) {
+            let id = "sailing-library"
+            let source: MLNShapeSource
+            if let existing = style.source(withIdentifier: id) as? MLNShapeSource {
+                source = existing
+            } else {
+                source = MLNShapeSource(identifier: id, shape: nil, options: nil)
+                style.addSource(source)
+                let color = NSExpression(mglJSONObject: ["to-color", ["get", "color"], "#00AAFF"] as [Any])
+                let fill = MLNFillStyleLayer(identifier: id + "-fill", source: source)
+                fill.predicate = NSPredicate(format: "kind != %@", "line")
+                fill.fillColor = color
+                fill.fillOpacity = NSExpression(forConstantValue: 0.22)
+                style.addLayer(fill)
+                let line = MLNLineStyleLayer(identifier: id + "-line", source: source)
+                line.lineColor = color
+                line.lineWidth = NSExpression(forConstantValue: 3)
+                style.addLayer(line)
+                renderedFeatureLibrary = nil
+            }
+            let entries = parent.waypoints.map(\.archiveEntry)
+            guard renderedFeatureLibrary != parent.library || renderedFeatureEntries != entries else { return }
+            renderedFeatureLibrary = parent.library
+            renderedFeatureEntries = entries
+            let features: [[String: Any]] = parent.library.visibleGeometry(entries).map { feature in
+                var coordinates = feature.points.map { [$0.longitude, $0.latitude] }
+                let geometry: [String: Any]
+                if feature.kind == "line" {
+                    geometry = ["type": "LineString", "coordinates": coordinates]
+                } else {
+                    if let first = coordinates.first { coordinates.append(first) }
+                    geometry = ["type": "Polygon", "coordinates": [coordinates]]
+                }
+                return ["type": "Feature", "id": feature.id.uuidString, "geometry": geometry, "properties": ["color": feature.color, "kind": feature.kind]]
+            }
+            guard !features.isEmpty,
+                  let data = try? JSONSerialization.data(withJSONObject: ["type": "FeatureCollection", "features": features]) else {
+                source.shape = nil
+                return
+            }
+            source.shape = try? MLNShape(data: data, encoding: String.Encoding.utf8.rawValue)
+        }
+
         private func updateLines(_ map: MLNMapView) {
             guard let style = map.style else { return }
+            updateFeatureLayers(style)
             let trackColor = parent.isRecording ? UIColor.systemOrange : UIColor.systemGray
             let definitions: [(String, UIColor, CGFloat)] = [
                 ("sailing-track", trackColor, 4),
