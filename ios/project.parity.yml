@@ -1,0 +1,113 @@
+name: SailingGPS
+options:
+  bundleIdPrefix: com.goldenfalcons
+  deploymentTarget:
+    iOS: '17.0'
+packages:
+  MapLibre:
+    url: https://github.com/maplibre/maplibre-gl-native-distribution
+    from: 6.0.0
+  ZIPFoundation:
+    url: https://github.com/weichsel/ZIPFoundation.git
+    exactVersion: 0.9.20
+targets:
+  SailingGPS:
+    type: application
+    platform: iOS
+    sources: [SailingGPS, Shared]
+    resources:
+      - path: Shared/ClassLogos
+        type: folder
+      - Shared/signal-class-logos.json
+      - Shared/signal-class-logos-extra-1.json
+      - Shared/signal-class-logos-extra-2.json
+      - Shared/signal-class-logos-extra-3.json
+      - Shared/signal-class-logos-extra-4.json
+      - Shared/signal-class-logos-extra-5.json
+      - Shared/signal-class-logos-extra-6.json
+      - Shared/signal-class-logos-extra-7.json
+      - Shared/signal-international-flags.json
+    dependencies:
+      - target: SailingGPSWatch
+        embed: true
+      - package: ZIPFoundation
+      - package: MapLibre
+    info:
+      path: SailingGPS/Info.plist
+      properties:
+        CFBundleDisplayName: Sailing GPS Test
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+          - UIInterfaceOrientationPortraitUpsideDown
+        UIBackgroundModes: [location]
+        NSLocationWhenInUseUsageDescription: 航行位置と航跡を表示・記録します。
+        NSLocationAlwaysAndWhenInUseUsageDescription: 画面を消した状態でも、開始した航跡記録を続けます。
+        UILaunchScreen: {}
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.goldenfalcons.sailinggps.paritytest
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_VERSION: '5.0'
+        MARKETING_VERSION: '1.0.0'
+        CURRENT_PROJECT_VERSION: 1
+        TARGETED_DEVICE_FAMILY: '1,2'
+      configs:
+        Release:
+          CODE_SIGN_STYLE: '$(SAILING_CODE_SIGN_STYLE)'
+          CODE_SIGN_IDENTITY: '$(SAILING_CODE_SIGN_IDENTITY)'
+          PROVISIONING_PROFILE_SPECIFIER: '$(SAILING_PROFILE_UUID)'
+    scheme:
+      testTargets:
+        - SailingGPSUITests
+  SailingGPSUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: SailingGPS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.goldenfalcons.sailinggps.paritytest.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: '5.0'
+  SailingGPSWatch:
+    type: application
+    platform: watchOS
+    deploymentTarget: '10.0'
+    sources: [SailingGPSWatch, Shared]
+    resources:
+      - path: Shared/ClassLogos
+        type: folder
+      - Shared/signal-class-logos.json
+      - Shared/signal-international-flags.json
+    info:
+      path: SailingGPSWatch/Info.plist
+      properties:
+        CFBundleDisplayName: Sailing GPS Test
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSLocationWhenInUseUsageDescription: Watchの現在地から目標距離・方位・SOG・COGを表示します。
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: com.goldenfalcons.sailinggps.paritytest
+        WKRunsIndependentlyOfCompanionApp: false
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        PRODUCT_BUNDLE_IDENTIFIER: com.goldenfalcons.sailinggps.paritytest.watchkitapp
+        SWIFT_VERSION: '5.0'
+        MARKETING_VERSION: '1.0.0'
+        CURRENT_PROJECT_VERSION: 1
+        SKIP_INSTALL: YES
+      configs:
+        Release:
+          CODE_SIGN_STYLE: '$(SAILING_CODE_SIGN_STYLE)'
+          CODE_SIGN_IDENTITY: '$(SAILING_CODE_SIGN_IDENTITY)'
+          PROVISIONING_PROFILE_SPECIFIER: '$(SAILING_WATCH_PROFILE_UUID)'
+    scheme: {}

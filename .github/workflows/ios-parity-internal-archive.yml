@@ -1,0 +1,136 @@
+name: iPhone separate internal test archive (no upload)
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: 'Build number for the separate parity test app only'
+        required: true
+        default: '1'
+permissions:
+  contents: read
+concurrency:
+  group: iphone-parity-test-archive
+  cancel-in-progress: false
+jobs:
+  archive:
+    if: github.ref == 'refs/heads/dot/ios-owner-parity-test'
+    runs-on: xcode-27
+    timeout-minutes: 55
+    environment: testflight-parity
+    env:
+      BUILD_NUMBER: ${{ inputs.build_number }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      IOS_DISTRIBUTION_P12_BASE64: ${{ secrets.IOS_DISTRIBUTION_P12_BASE64 }}
+      IOS_DISTRIBUTION_P12_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_P12_PASSWORD }}
+      IOS_APPSTORE_PROFILE_BASE64: ${{ secrets.PARITY_IOS_APPSTORE_PROFILE_BASE64 }}
+      WATCH_APPSTORE_PROFILE_BASE64: ${{ secrets.PARITY_WATCH_APPSTORE_PROFILE_BASE64 }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify App Store toolchain
+        run: |
+          set -euo pipefail
+          mkdir -p testflight-logs
+          bash scripts/verify-ios-sdk.sh | tee testflight-logs/toolchain.log
+      - name: Validate configuration
+        run: |
+          python3 - <<'PY'
+          import os, re
+          names = ['APPLE_TEAM_ID', 'IOS_DISTRIBUTION_P12_BASE64', 'IOS_DISTRIBUTION_P12_PASSWORD', 'IOS_APPSTORE_PROFILE_BASE64', 'WATCH_APPSTORE_PROFILE_BASE64']
+          missing = [n for n in names if not os.environ.get(n)]
+          if missing: raise SystemExit('Configure testflight environment secrets: ' + ', '.join(missing))
+          value = os.environ.get('BUILD_NUMBER') or ''
+          if not os.environ.get('BUILD_NUMBER'):
+              with open(os.environ['GITHUB_ENV'], 'a') as f: f.write(f'BUILD_NUMBER={value}\n')
+          if not re.fullmatch(r'[1-9][0-9]{0,3}', value):
+              raise SystemExit('Build number must be an integer from 1 through 9999.')
+          PY
+      - name: Run iPhone logic tests
+        run: swift test --package-path ios
+      - name: Prepare standalone class logo assets
+        run: |
+          python3 - <<'PY'
+          import base64, json, pathlib, re
+          shared = pathlib.Path("ios/Shared")
+          output = shared / "ClassLogos"
+          output.mkdir(parents=True, exist_ok=True)
+          count = 0
+          for source in sorted(shared.glob("signal-class-logos*.json")):
+              raw = source.read_text(encoding="utf-8-sig")
+              start = raw.find("{")
+              if start < 0:
+                  raise SystemExit(f"No JSON object in {source}")
+              catalog = json.loads(raw[start:])
+              for name, encoded in catalog.items():
+                  key = "".join(c for c in name.lower() if c.isalnum())
+                  if not key:
+                      continue
+                  try:
+                      compact = "".join(encoded.split())
+                      image = base64.b64decode(compact + "=" * (-len(compact) % 4), validate=True)
+                  except Exception:
+                      continue
+                  if image.startswith(bytes([137, 80, 78, 71, 13, 10, 26, 10])):
+                      (output / f"class-logo-{key}.png").write_bytes(image)
+                      count += 1
+          required = ["420", "470", "29er"]
+          missing = [name for name in required if not (output / f"class-logo-{name}.png").is_file()]
+          if missing:
+              raise SystemExit("Missing required class logo assets: " + ", ".join(missing))
+          print(f"Prepared {count} standalone class logo PNGs")
+          PY
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          cd ios
+          xcodegen generate --spec project.parity.yml
+      - name: Prepare temporary signing
+        run: bash scripts/prepare-parity-testflight-signing.sh
+      - name: Archive and export App Store signed app
+        run: |
+          set -euo pipefail
+          mkdir -p testflight-logs
+          xcodebuild -project ios/SailingGPS.xcodeproj -scheme SailingGPS -configuration Release -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/SailingGPS.xcarchive" DEVELOPMENT_TEAM="$APPLE_TEAM_ID" SAILING_CODE_SIGN_STYLE=Manual SAILING_CODE_SIGN_IDENTITY="$DISTRIBUTION_IDENTITY" SAILING_PROFILE_UUID="$PROFILE_UUID" SAILING_WATCH_PROFILE_UUID="$WATCH_PROFILE_UUID" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" OTHER_CODE_SIGN_FLAGS="--keychain $SIGNING_KEYCHAIN" archive 2>&1 | tee testflight-logs/archive.log
+          python3 - <<'PY'
+          import os, pathlib, plistlib
+          app_root = pathlib.Path(os.environ["RUNNER_TEMP"]) / "SailingGPS.xcarchive/Products/Applications"
+          phone = next(app_root.glob("*.app/Info.plist"))
+          watch = list(phone.parent.glob("Watch/*.app/Info.plist"))
+          assert len(watch) == 1, f"Expected one Watch app; found {len(watch)}"
+          apps = [phone, watch[0]]
+          values = [plistlib.loads(path.read_bytes()) for path in apps]
+          for label, value in zip(("iPhone", "Watch"), values):
+              print(f"{label}: version={value.get('CFBundleShortVersionString')} build={value.get('CFBundleVersion')} encryption={value.get('ITSAppUsesNonExemptEncryption')}")
+          assert all(value.get("ITSAppUsesNonExemptEncryption") is False for value in values), "Encryption declaration missing or not false"
+          assert all(value.get("CFBundleVersion") == os.environ["BUILD_NUMBER"] for value in values), "iPhone and Watch build numbers must match BUILD_NUMBER"
+          assert len({value.get("CFBundleShortVersionString") for value in values}) == 1, "iPhone and Watch marketing versions must match"
+          assert str(values[0].get("DTSDKName", "")).startswith("iphoneos27"), values[0].get("DTSDKName")
+          assert [item.get("CFBundleIdentifier") for item in values] == ["com.goldenfalcons.sailinggps.paritytest", "com.goldenfalcons.sailinggps.paritytest.watchkitapp"], "Unexpected bundle IDs; never sign production"
+          assert values[1].get("WKCompanionAppBundleIdentifier") == "com.goldenfalcons.sailinggps.paritytest", "Watch companion must be separate"
+          print("iOS 27 SDK, encryption export declaration and isolated iPhone/Watch IDs verified.")
+          PY
+          swift - "$RUNNER_TEMP/SailingGPS.xcarchive/Products/Applications/SailingGPS.app" <<'SWIFT'
+          import Foundation
+          import ImageIO
+          let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+          for name in ["420", "470", "29er"] {
+              let url = root.appendingPathComponent("class-logo-" + name + ".png")
+              guard let data = try? Data(contentsOf: url),
+                    let source = CGImageSourceCreateWithData(data as CFData, nil),
+                    CGImageSourceCreateImageAtIndex(source, 0, nil) != nil else {
+                  fatalError("Missing or unreadable archived class logo: " + name)
+              }
+              print("Verified archived class logo PNG: " + name)
+          }
+          SWIFT
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/SailingGPS.xcarchive" -exportPath "$RUNNER_TEMP/testflight-export" -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" 2>&1 | tee testflight-logs/export.log
+          python3 -c 'import pathlib,sys; assert list(pathlib.Path(sys.argv[1]).glob("*.ipa")), "Internal-only export did not produce an IPA"' "$RUNNER_TEMP/testflight-export"
+      - name: Record archive-only result
+        run: echo 'Separate internal-testing archive verified. Nothing uploaded or shared.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove temporary signing material
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/parity-signing.keychain-db" || true
+          rm -rf "$RUNNER_TEMP/SailingGPS.xcarchive" "$RUNNER_TEMP/testflight-export"
+          rm -f "$RUNNER_TEMP/distribution.p12" "$RUNNER_TEMP/appstore.mobileprovision" "$RUNNER_TEMP/profile.plist" "$RUNNER_TEMP/watch.mobileprovision" "$RUNNER_TEMP/watch-profile.plist" "$RUNNER_TEMP/ExportOptions.plist"
+          if [ -n "${PROFILE_UUID:-}" ]; then rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/$PROFILE_UUID.mobileprovision"; fi
+          if [ -n "${WATCH_PROFILE_UUID:-}" ]; then rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/$WATCH_PROFILE_UUID.mobileprovision"; fi
