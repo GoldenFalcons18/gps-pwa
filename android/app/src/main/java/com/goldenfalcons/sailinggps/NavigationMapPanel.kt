@@ -44,7 +44,6 @@ import org.maplibre.geojson.Polygon
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.floor
-import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /** OpenFreeMap rendering with the same navigation overlays and GPS samples as the recorder. */
@@ -55,6 +54,8 @@ class NavigationMapPanel(
     private val createWaypoint: (Double, Double) -> Unit,
     private val editWaypoint: (Waypoint) -> Unit
 ) {
+    private val cameraTestEvidence = BuildConfig.DEBUG &&
+        (context as? android.app.Activity)?.intent?.getBooleanExtra("verifyMapCamera", false) == true
     private val appContext = context
     private val mapView: MapView
     private var map: MapLibreMap? = null
@@ -91,7 +92,7 @@ class NavigationMapPanel(
         OpenFreeMapConfig.configure(context)
         MapLibre.getInstance(context)
         styleName = context.getSharedPreferences("display", Context.MODE_PRIVATE)
-            .getString("mapStyle", "liberty") ?: "liberty"
+            .getString("mapStyle", OpenFreeMapConfig.DEFAULT_STYLE) ?: OpenFreeMapConfig.DEFAULT_STYLE
         mapView = MapView(context)
         // Keep pan, pinch and long-press map gestures inside the map instead of
         // letting the dashboard ScrollView steal the touch sequence.
@@ -121,13 +122,15 @@ class NavigationMapPanel(
             }
             readyMap.addOnMapLongClickListener { location ->
                 setFollowing(false)
-                val clicked = readyMap.projection.toScreenLocation(location)
-                val hit = waypoints.asSequence()
+                val hit = if (showWaypoints) waypoints.asSequence()
                     .filter { (it.group ?: "") !in hiddenGroups }
-                    .map { wp -> wp to readyMap.projection.toScreenLocation(LatLng(wp.lat, wp.lon)) }
-                    .minByOrNull { (_, p) -> hypot((p.x - clicked.x).toDouble(), (p.y - clicked.y).toDouble()) }
-                    ?.takeIf { (_, p) -> hypot((p.x - clicked.x).toDouble(), (p.y - clicked.y).toDouble()) <= 48.0 * context.resources.displayMetrics.density }
+                    .mapNotNull { wp ->
+                        val meters = NavigationUtils.distanceMeters(location.latitude, location.longitude, wp.lat, wp.lon)
+                        if (NavigationUtils.isWaypointPressHit(meters)) wp to meters else null
+                    }
+                    .minByOrNull { (_, meters) -> meters }
                     ?.first
+                else null
                 if (hit != null) editWaypoint(hit) else createWaypoint(location.latitude, location.longitude)
                 true
             }
@@ -143,6 +146,19 @@ class NavigationMapPanel(
             readyMap.addOnCameraIdleListener {
                 if (!following) synchronizeScaleFromCamera(readyMap)
                 logWaypointTouchLocations(readyMap)
+                if (cameraTestEvidence) {
+                    val position = readyMap.cameraPosition
+                    position.target?.let {
+                        android.util.Log.d("SailingUiBounds",
+                            "QA_MAP_CAMERA zoom=${position.zoom} follow=$following lat=${it.latitude} lon=${it.longitude}")
+                    }
+                    // A parent-only relayout can move a control without changing its own bounds.
+                    listOf("地図を拡大" to "plus", "地図を縮小" to "minus", "現在地へ追従" to "follow").forEach { (label, name) ->
+                        val matches = arrayListOf<View>()
+                        container.findViewsWithText(matches, label, View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+                        matches.firstOrNull { it.contentDescription == label }?.let { logCameraTestControl(it, name) }
+                    }
+                }
             }
         }
         container.addView(mapView, FrameLayout.LayoutParams(-1, -1))
@@ -151,7 +167,7 @@ class NavigationMapPanel(
             gravity = Gravity.CENTER
         }
         listOf("＋" to "地図を拡大", "−" to "地図を縮小").forEachIndexed { index, entry ->
-            controls.addView(Button(context).apply {
+            controls.addView(androidx.appcompat.widget.AppCompatButton(context).apply {
                 text = entry.first
                 contentDescription = entry.second
                 textSize = 20f
@@ -159,8 +175,9 @@ class NavigationMapPanel(
                 setTextColor(Color.WHITE)
                 background = android.graphics.drawable.GradientDrawable().apply {
                     cornerRadius = 8 * context.resources.displayMetrics.density
-                    setColor(Color.argb(220, 20, 20, 20))
+                    setColor(0xffff9f0a.toInt())
                 }
+                backgroundTintList = null
                 setPadding(0, 0, 0, 0)
                 minWidth = 0
                 minHeight = 0
@@ -170,10 +187,12 @@ class NavigationMapPanel(
                 (40 * context.resources.displayMetrics.density).toInt()
             ).apply { bottomMargin = (4 * context.resources.displayMetrics.density).toInt() })
         }
-        container.addView(controls, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.CENTER_VERTICAL))
+        container.addView(controls, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.CENTER_VERTICAL).apply {
+            marginEnd = (8 * context.resources.displayMetrics.density).toInt()
+        })
 
         val density = context.resources.displayMetrics.density
-        val locate = Button(context).apply {
+        val locate = androidx.appcompat.widget.AppCompatButton(context).apply {
             text = "➤"
             textSize = 22f
             rotation = -45f
@@ -181,9 +200,10 @@ class NavigationMapPanel(
             isAllCaps = false
             contentDescription = "現在地へ追従"
             background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL
+                cornerRadius = 8 * density
                 setColor(Color.argb(230, 0, 0, 0))
             }
+            backgroundTintList = null
             setPadding(0, 0, 0, 0)
             setOnClickListener { followLocation() }
         }
@@ -196,6 +216,21 @@ class NavigationMapPanel(
         })
 
         log("Map initialized / OpenFreeMap / MapLibre")
+    }
+
+    private fun logCameraTestControl(view: View, name: String) {
+        if (!cameraTestEvidence) return
+        if (view.width > 0 && view.height > 0) {
+            val xy = IntArray(2)
+            view.getLocationOnScreen(xy)
+            // getLocationOnScreen includes the transformed origin, not the visible center.
+            // Transform the delta too (the Follow button is rotated).
+            val points = floatArrayOf(0f, 0f, view.width / 2f, view.height / 2f)
+            view.matrix.mapPoints(points)
+            val x = xy[0] + Math.round(points[2] - points[0])
+            val y = xy[1] + Math.round(points[3] - points[1])
+            android.util.Log.d("SailingUiBounds", "QA_MAP_CONTROL $name x=$x y=$y")
+        }
     }
 
     private fun logWaypointTouchLocations(readyMap: MapLibreMap) {
@@ -233,7 +268,7 @@ class NavigationMapPanel(
             if (style.getSource(id) == null) style.addSource(GeoJsonSource(id, empty))
         }
         if (style.getLayer("features-fill") == null) style.addLayer(
-            FillLayer("features-fill", "features").withProperties(
+            FillLayer("features-fill", "features").withFilter(Expression.neq(Expression.get("kind"), Expression.literal("line"))).withProperties(
                 PropertyFactory.fillColor(Expression.get("color")),
                 PropertyFactory.fillOpacity(0.22f)
             )
@@ -393,7 +428,10 @@ class NavigationMapPanel(
             } else {
                 if (coords.size < 3) null else Polygon.fromLngLats(listOf(coords + coords.first()))
             } ?: return@mapNotNull null
-            Feature.fromGeometry(geometry).also { it.addStringProperty("color", feature.color) }
+            Feature.fromGeometry(geometry).also {
+                it.addStringProperty("color", feature.color)
+                it.addStringProperty("kind", feature.kind)
+            }
         }
         setSource("features", featureShapes)
         val boatFeatures = current?.let {

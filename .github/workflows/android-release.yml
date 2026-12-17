@@ -40,9 +40,15 @@ jobs:
           gradle -p android :app:testDebugUnitTest :app:assembleRelease --no-daemon
           mkdir -p dist
           VERSION=$(sed -n 's/^appVersionName=//p' android/gradle.properties | tr -d '\r')
+          test "$VERSION" = "$(tr -d '\r\n' < release/android-signed-build.txt)"
           APK_NAME="SailingGpsLogger-v$VERSION.apk"
           cp android/app/build/outputs/apk/release/app-release.apk "dist/$APK_NAME"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "dist/$APK_NAME"
+          CERT_INFO=$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "dist/$APK_NAME")
+          EXPECTED_CERT=$(grep -Eio '[0-9a-f]{64}' android/signing-certificate-sha256.txt | tr '[:upper:]' '[:lower:]')
+          ACTUAL_CERT=$(printf '%s\n' "$CERT_INFO" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr '[:upper:]' '[:lower:]')
+          test "${#EXPECTED_CERT}" -eq 64
+          test "$ACTUAL_CERT" = "$EXPECTED_CERT"
+          printf '%s\n' 'Verified the production APK signing certificate.'
           python3 scripts/release-metadata.py "dist/$APK_NAME"
       - name: Enable emulator acceleration
         run: |
@@ -75,8 +81,8 @@ jobs:
           VERSION=$(sed -n 's/^appVersionName=//p' android/gradle.properties | tr -d '\r')
           APK_NAME="SailingGpsLogger-v$VERSION.apk"
           TAG="android-v$VERSION"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "dist/$APK_NAME" dist/android-update.json --clobber
-          else
-            gh release create "$TAG" "dist/$APK_NAME" dist/android-update.json --target "$GITHUB_SHA" --title "Android $VERSION" --notes-file android/RELEASE_NOTES.md
+          if gh release view "$TAG" >/dev/null 2>&1 || git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
+            echo "Refusing to overwrite existing release or tag: $TAG" >&2
+            exit 1
           fi
+          gh release create "$TAG" "dist/$APK_NAME" dist/android-update.json --target "$GITHUB_SHA" --title "Android $VERSION" --notes-file android/RELEASE_NOTES.md

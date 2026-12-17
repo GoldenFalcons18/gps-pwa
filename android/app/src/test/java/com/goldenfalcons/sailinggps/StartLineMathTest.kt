@@ -5,6 +5,14 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class StartLineMathTest {
+    @Test
+    fun distanceFollowsIphoneUnitsAndMissingFixIsNotZero() {
+        assertEquals("—", StartLineMath.formatDistance(null, true))
+        assertEquals("900 m", StartLineMath.formatDistance(900.0, true))
+        assertEquals("1.25 km", StartLineMath.formatDistance(1250.0, true))
+        assertEquals("1.00 nm  ·  1852 m", StartLineMath.formatDistance(1852.0, false))
+    }
+
     @Test fun distanceToSegmentAndBeyondEndpoints() {
         val west = StartLineCoordinate(0.0, 0.0)
         val east = StartLineCoordinate(0.0, 0.01)

@@ -18,21 +18,7 @@ class SignalFlagArtworkView(context: Context, var flagName: String) : View(conte
     private var signalMark: SignalFlagMark? = null
 
     fun show(mark: SignalFlagMark, raised: Boolean) {
-        flagName = when {
-            mark.id.startsWith("intl:") -> mark.id.removePrefix("intl:")
-            mark.id == "AP" -> "Answering Pennant"
-            mark.id == "第一代表" -> "First Substitute"
-            mark.id == "P" -> "Papa"
-            mark.id == "I" -> "India"
-            mark.id == "U" -> "Uniform"
-            mark.id == "N" -> "November"
-            mark.id == "H" -> "Hotel"
-            mark.id == "O" -> "Oscar"
-            mark.id == "X" -> "X-Ray"
-            mark.id == "Z" -> "Zulu"
-            mark.id == "L" -> "Lima"
-            else -> mark.id
-        }
+        flagName = SignalMastLayout.internationalArtworkName(mark.id)
         signalMark = if (mark.style == "internationalFlag") null else mark
         invalidate()
     }
