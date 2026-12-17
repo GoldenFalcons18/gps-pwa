@@ -41,6 +41,37 @@ data class MapLibrary(val groups: List<String> = emptyList(), val hiddenGroups: 
 }
 
 
+/** Export view over saved data. Empty legacy groups and the named main folder are the same scope. */
+internal object MapExportSelection {
+    const val MAIN_FOLDER = "メインフォルダ"
+    enum class Scope { ALL, GROUP, SELECTED }
+    data class Selection(val waypoints: List<Waypoint>, val features: List<MapFeature>)
+
+    fun folderName(group: String): String = group.trim().ifEmpty { MAIN_FOLDER }
+
+    fun select(waypoints: List<Waypoint>, features: List<MapFeature>, scope: Scope,
+               folder: String, selected: Set<String>, pointsOnly: Boolean): Selection {
+        val picked = waypoints.filter { point ->
+            when (scope) {
+                Scope.ALL -> true
+                Scope.GROUP -> folderName(point.group) == folderName(folder)
+                Scope.SELECTED -> point.id in selected
+            }
+        }
+        val knownSelected = picked.map { it.id }.toSet()
+        val shapes = if (pointsOnly) emptyList() else features.filter { feature ->
+            when (scope) {
+                Scope.ALL -> true
+                Scope.GROUP -> folderName(feature.group) == folderName(folder)
+                Scope.SELECTED -> feature.waypointIds.isNotEmpty() && knownSelected.containsAll(feature.waypointIds)
+            }
+        }
+        val neededIds = shapes.flatMapTo(mutableSetOf()) { it.waypointIds }
+        return Selection(picked + waypoints.filter { it.id in neededIds && it.id !in knownSelected }, shapes)
+    }
+}
+
+
 object DefaultWaypointFolder {
     fun resolve(requested:String?,folders:List<String>,waypointFolders:List<String>):String {
         val populated=waypointFolders.filter{it.isNotBlank()}.distinct().sorted()

@@ -98,6 +98,7 @@ struct FocusDashboardView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("モード切替")
+            .accessibilityValue(modeName)
             HStack(spacing: 4) {
                 Circle()
                     .fill(recording ? Color.green : (recordingPaused ? Color.orange : Color.gray))
@@ -109,10 +110,14 @@ struct FocusDashboardView: View {
             .accessibilityElement(children: .combine)
             recordingControls
             Button(action: openMenu) {
-                Image(systemName: "line.3.horizontal").foregroundStyle(.orange)
+                Image(systemName: "line.3.horizontal")
+                    .foregroundStyle(.orange)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("メニュー")
+            .accessibilityIdentifier("dashboard-menu")
         }
     }
 

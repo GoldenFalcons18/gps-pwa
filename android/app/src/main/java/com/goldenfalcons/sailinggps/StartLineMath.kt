@@ -28,6 +28,15 @@ object StartLineMath {
         return hypot(a.first + fraction * dx, a.second + fraction * dy)
     }
 
+    fun formatDistance(distance: Double?, metric: Boolean): String {
+        if (distance == null || !distance.isFinite() || distance < 0) return "—"
+        val locale = java.util.Locale.US
+        return if (metric) {
+            if (distance < 1000) String.format(locale, "%.0f m", distance)
+            else String.format(locale, "%.2f km", distance / 1000.0)
+        } else String.format(locale, "%.2f nm  ·  %.0f m", distance / 1852.0, distance)
+    }
+
     fun alignRemainingToNearestMinute(remainingSeconds: Double): Long =
         (remainingSeconds.coerceAtLeast(0.0) / 60.0).roundToLong() * 60L
 

@@ -8,12 +8,12 @@ import android.widget.*
 import androidx.appcompat.app.AlertDialog
 
 object WaypointAppearanceDialog {
-    fun show(context: Context, mark: String, color: String, save: (String, String) -> Unit) {
+    fun show(context: Context, mark: String, color: String, colorOnly: Boolean = false, save: (String, String) -> Unit) {
         val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 8, 24, 8) }
         val preview = TextView(context).apply { textSize = 36f; gravity = android.view.Gravity.CENTER }
         column.addView(preview)
         val input = EditText(context).apply { setText(mark); hint = "マーク・絵文字・文字"; setSingleLine(true); filters = arrayOf(android.text.InputFilter.LengthFilter(8)) }
-        column.addView(input)
+        if (!colorOnly) column.addView(input)
         val grid = GridLayout(context).apply { columnCount = 4 }
         for (symbol in MarineMarks.names + listOf("●", "▲", "■", "◆", "★", "⚑", "⚓", "⛵", "🏠", "☀", "🐟", "!")) {
             grid.addView(Button(context).apply {
@@ -28,7 +28,7 @@ object WaypointAppearanceDialog {
                 setOnClickListener { input.setText(symbol) }
             })
         }
-        column.addView(grid)
+        if (!colorOnly) column.addView(grid)
         val hex = EditText(context).apply { hint = "色 #RRGGBB"; setSingleLine(true); setText(color); contentDescription = "自由な色 HEX" }
         column.addView(hex)
         var selected = runCatching { Color.parseColor(color) }.getOrDefault(Color.rgb(255, 170, 0))
@@ -68,7 +68,7 @@ object WaypointAppearanceDialog {
                 }
             }
         })
-        val dialog = AlertDialog.Builder(context).setTitle("ウェイポイントのマーク・色")
+        val dialog = AlertDialog.Builder(context).setTitle(if (colorOnly) "カラー" else "ウェイポイントのマーク・色")
             .setView(ScrollView(context).apply { addView(column) }).setNegativeButton("キャンセル", null).setPositiveButton("保存", null).create()
         dialog.setOnShowListener { dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             if (!hex.text.toString().matches(Regex("#[0-9a-fA-F]{6}"))) { hex.error = "#RRGGBBで入力してください"; return@setOnClickListener }

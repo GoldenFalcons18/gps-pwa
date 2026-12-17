@@ -25,6 +25,18 @@ object KmlArchive {
     }
     private fun rgb(kml: String): String? = kml.trim().takeIf { Regex("[0-9A-Fa-f]{8}").matches(it) }?.let { "#"+it.substring(6,8)+it.substring(4,6)+it.substring(2,4) }
     private fun kmlColor(rgb: String, alpha: String="ff") = alpha+rgb.substring(5,7)+rgb.substring(3,5)+rgb.substring(1,3)
+    /** JSON and KML/KMZ chosen through the same content-based import flow on both platforms. */
+    fun decodeTransfer(data: ByteArray): Import {
+        require(data.size <= MAX_BYTES) { "32MBを超えています" }
+        val bom = if (data.size >= 3 && data[0] == 0xef.toByte() && data[1] == 0xbb.toByte() && data[2] == 0xbf.toByte()) 3 else 0
+        var first = bom
+        while (first < data.size && (data[first] == 9.toByte() || data[first] == 10.toByte() ||
+                   data[first] == 13.toByte() || data[first] == 32.toByte())) first++
+        return if (first < data.size && data[first] == '{'.code.toByte()) {
+            Import(WaypointArchive.decode(if (bom == 0) data else data.copyOfRange(bom, data.size)), emptyList())
+        } else decode(data)
+    }
+
     fun decode(data: ByteArray): Import {
         require(data.size<=MAX_BYTES) { "32MBを超えています" }
         if (data.take(2)==listOf(80.toByte(),75.toByte())) {

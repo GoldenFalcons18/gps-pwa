@@ -4,6 +4,14 @@ import kotlin.math.*
 import java.util.Locale
 
 object InstrumentSettings {
+    fun formatSpeed(value: Double?): String =
+        value?.takeIf { it.isFinite() && it >= 0 }?.let { String.format(Locale.US, "%.1f", it) } ?: "—"
+
+    fun speedText(speedMps: Double?, metric: Boolean, zeroThresholdMps: Double = 0.0): String {
+        val speed = speedMps?.takeIf { it.isFinite() && it >= 0 } ?: return "—"
+        val displayed = if (speed < zeroThresholdMps) 0.0 else speed
+        return formatSpeed(displayed * (if (metric) 3.6 else NavigationUtils.MPS_TO_KT))
+    }
     fun course(course:Double?,speed:Double?,age:Double):Double? = course?.takeIf {
         age.isFinite() && age in 0.0..15.0 && speed!=null && speed.isFinite() && speed>=0.25 && it.isFinite() && it>=0 && it<360
     }

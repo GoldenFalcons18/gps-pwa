@@ -20,6 +20,11 @@ object GpxExporter {
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val out = File(exportDir, "sailing-track-$stamp.gpx")
 
+        writeTrack(out, waypoints, source)
+        return out
+    }
+
+    internal fun writeTrack(out: File, waypoints: List<Waypoint>, source: File) {
         val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
             timeZone = TimeZone.getTimeZone("UTC")
         }
@@ -28,7 +33,7 @@ object GpxExporter {
             w.appendLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>")
             w.appendLine("<gpx version=\"1.1\" creator=\"Sailing GPS Logger Android\"")
             w.appendLine(" xmlns=\"http://www.topografix.com/GPX/1/1\"")
-            w.appendLine(" xmlns:gpxtpx=\"http://www.garmin.com/xmlschemas/TrackPointExtension/v1\">")
+            w.appendLine(" xmlns:gpxtpx=\"http://www.garmin.com/xmlschemas/TrackPointExtension/v2\">")
 
             waypoints.forEach { wp ->
                 w.appendLine("  <wpt lat=\"${wp.lat}\" lon=\"${wp.lon}\"><name>${esc(wp.name)}</name></wpt>")
@@ -47,7 +52,6 @@ object GpxExporter {
 
                         w.appendLine("    <trkpt lat=\"$lat\" lon=\"$lon\">")
                         altitude?.let { w.appendLine("      <ele>$it</ele>") }
-                        speed?.let { w.appendLine("      <speed>$it</speed>") }
                         w.appendLine("      <time>${iso.format(Date(ts))}</time>")
                         speed?.let {
                             w.appendLine("      <extensions><gpxtpx:TrackPointExtension><gpxtpx:speed>$it</gpxtpx:speed></gpxtpx:TrackPointExtension></extensions>")
@@ -59,6 +63,5 @@ object GpxExporter {
             w.appendLine("  </trkseg></trk>")
             w.appendLine("</gpx>")
         }
-        return out
     }
 }

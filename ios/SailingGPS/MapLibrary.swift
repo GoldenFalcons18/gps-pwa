@@ -41,6 +41,58 @@ struct MapLibrary: Codable, Equatable {
     var features: [MapFeature] = []
 }
 
+extension MapLibrary {
+    struct Geometry: Equatable {
+        let id: UUID
+        let kind: String
+        let color: String
+        let points: [MapCoordinate]
+    }
+
+    func visibleGeometry(_ entries: [WaypointArchive.Entry]) -> [Geometry] {
+        let hidden = Set(hiddenGroups)
+        return features.compactMap { feature in
+            guard feature.visible, !hidden.contains(feature.group) else { return nil }
+            let points = feature.boundary(entries)
+            guard points.count >= (feature.kind == "line" ? 2 : 3), points.allSatisfy(\.valid) else { return nil }
+            return Geometry(id: feature.id, kind: feature.kind, color: feature.color, points: points)
+        }
+    }
+}
+
+
+enum MapExportSelection {
+    static let mainFolder = "メインフォルダ"
+    enum Scope { case all, group, selected }
+
+    static func folderName(_ group: String?) -> String {
+        let name = (group ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? mainFolder : name
+    }
+
+    static func select(_ entries: [WaypointArchive.Entry], features: [MapFeature],
+                       scope: Scope, folder: String, selected: Set<UUID>, pointsOnly: Bool)
+        -> (entries: [WaypointArchive.Entry], features: [MapFeature]) {
+        let picked = entries.filter { entry in
+            switch scope {
+            case .all: return true
+            case .group: return folderName(entry.group) == folderName(folder)
+            case .selected: return selected.contains(entry.id)
+            }
+        }
+        let knownSelected = Set(picked.map(\.id))
+        let shapes = pointsOnly ? [] : features.filter { feature in
+            switch scope {
+            case .all: return true
+            case .group: return folderName(feature.group) == folderName(folder)
+            case .selected: return !feature.waypointIDs.isEmpty && Set(feature.waypointIDs).isSubset(of: knownSelected)
+            }
+        }
+        let needed = Set(shapes.flatMap(\.waypointIDs))
+        return (picked + entries.filter { needed.contains($0.id) && !knownSelected.contains($0.id) }, shapes)
+    }
+}
+
 
 /// One rule shared by the displayed default and current-position saves.
 enum DefaultWaypointFolder {

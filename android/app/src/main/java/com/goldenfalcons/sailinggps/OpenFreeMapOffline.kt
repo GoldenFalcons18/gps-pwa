@@ -17,6 +17,7 @@ import kotlin.math.pow
 
 /** OpenFreeMap allows no-key online use and bounded offline downloads. */
 object OpenFreeMapConfig {
+    const val DEFAULT_STYLE = "dark"
     const val STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
     const val MAX_TILES_PER_DOWNLOAD = 3000L
     const val MAX_BYTES_PER_DOWNLOAD = 50L * 1024L * 1024L

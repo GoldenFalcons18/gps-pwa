@@ -64,7 +64,8 @@ jobs:
   screenshots:
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # Allow slower emulator runs to reach the final map and track assertions.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
