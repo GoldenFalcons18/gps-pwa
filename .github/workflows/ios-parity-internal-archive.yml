@@ -49,16 +49,15 @@ jobs:
     env:
       BUILD_NUMBER: '1'
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-      IOS_DISTRIBUTION_P12_BASE64: ${{ secrets.IOS_DISTRIBUTION_P12_BASE64 }}
-      IOS_DISTRIBUTION_P12_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_P12_PASSWORD }}
-      APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
-      APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
-      APPSTORE_PRIVATE_KEY_BASE64: ${{ secrets.APPSTORE_PRIVATE_KEY_BASE64 }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - name: Guard the one-time internal release and fetch profiles
+        env:
+          APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+          APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+          APPSTORE_PRIVATE_KEY_BASE64: ${{ secrets.APPSTORE_PRIVATE_KEY_BASE64 }}
         run: |
           set -euo pipefail
           test "$(cat release/ios-parity-internal-request.txt)" = "internal-only build 1"
@@ -72,7 +71,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import os, re
-          names = ['APPLE_TEAM_ID', 'IOS_DISTRIBUTION_P12_BASE64', 'IOS_DISTRIBUTION_P12_PASSWORD', 'IOS_APPSTORE_PROFILE_BASE64', 'WATCH_APPSTORE_PROFILE_BASE64']
+          names = ['APPLE_TEAM_ID', 'IOS_APPSTORE_PROFILE_BASE64', 'WATCH_APPSTORE_PROFILE_BASE64']
           missing = [n for n in names if not os.environ.get(n)]
           if missing: raise SystemExit('Configure testflight environment secrets: ' + ', '.join(missing))
           value = os.environ.get('BUILD_NUMBER') or ''
@@ -121,6 +120,9 @@ jobs:
           cd ios
           xcodegen generate --spec project.parity.yml
       - name: Prepare temporary signing
+        env:
+          IOS_DISTRIBUTION_P12_BASE64: ${{ secrets.IOS_DISTRIBUTION_P12_BASE64 }}
+          IOS_DISTRIBUTION_P12_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_P12_PASSWORD }}
         run: bash scripts/prepare-parity-testflight-signing.sh
       - name: Archive and export App Store signed app
         run: |
@@ -160,6 +162,10 @@ jobs:
           }
           SWIFT
       - name: Upload the checked build using Xcode internal-only distribution
+        env:
+          APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+          APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+          APPSTORE_PRIVATE_KEY_BASE64: ${{ secrets.APPSTORE_PRIVATE_KEY_BASE64 }}
         run: |
           set -euo pipefail
           ruby scripts/parity-internal-preflight.rb

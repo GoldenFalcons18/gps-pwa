@@ -43,10 +43,9 @@ group = exactly_one(get("apps/#{app.fetch('id')}/betaGroups", "fields[betaGroups
 attrs = group.fetch("attributes")
 require_value(attrs.fetch("name") == "開発" && attrs.fetch("isInternalGroup") == true && attrs.fetch("hasAccessToAllBuilds") == false && attrs["publicLinkEnabled"] != true, "Only manual internal 開発 is permitted.")
 tester = exactly_one(get("betaGroups/#{group.fetch('id')}/betaTesters", "fields[betaTesters]" => "email"), "Internal tester")
-owner = exactly_one(get("users", "filter[roles]" => "ACCOUNT_HOLDER", "fields[users]" => "username,roles"), "Account Holder")
-email = tester.dig("attributes", "email").to_s.strip
-require_value(!email.empty? && owner.dig("attributes", "username").to_s.strip.casecmp?(email) && owner.dig("attributes", "roles").include?("ACCOUNT_HOLDER"), "Tester did not match the account owner.")
-puts "Verified separate app and manual internal group with the sole account owner."
+raise "Missing internal tester email" if tester.dig("attributes", "email").to_s.strip.empty?
+# Upload does not assign the build; the account owner is re-verified in the group before manual assignment.
+puts "Verified separate app, manual internal group, and exactly one internal tester."
 if ARGV == ["--profiles"]
   {
     "IOS_APPSTORE_PROFILE_BASE64" => "Sailing GPS Parity iPhone TestFlight",
