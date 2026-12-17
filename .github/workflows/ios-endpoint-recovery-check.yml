@@ -1,0 +1,65 @@
+name: iPhone start-line GPS recovery verification
+on:
+  push:
+    branches: ['dot/gps-ios-endpoint-recovery-check']
+permissions:
+  contents: read
+jobs:
+  verify-endpoints:
+    runs-on: xcode-27
+    timeout-minutes: 27
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash scripts/verify-ios-sdk.sh
+      - run: brew install xcodegen
+      - name: Build unsigned simulator app
+        working-directory: ios
+        run: |
+          xcodegen generate
+          xcodebuild -project SailingGPS.xcodeproj -scheme SailingGPS -destination 'generic/platform=iOS Simulator' -configuration Debug -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+      - name: Prepare disposable simulator
+        timeout-minutes: 10
+        run: bash scripts/prepare-ios-native-parity.sh
+      - name: Exercise GPS outage, recovery and explicit reset
+        timeout-minutes: 11
+        run: |
+          set -euo pipefail
+          fixture=$(mktemp)
+          trap 'rm -f "$fixture"' EXIT
+          python3 - "$fixture" <<'PY'
+          from pathlib import Path
+          import sys
+          s = Path("scripts/test-ios-parity-actions.sh").read_text()
+          boundary = "# XCTest captures the displayed value"
+          assert s.count(boundary) == 1
+          s = s.split(boundary)[0]
+          whole = "-only-testing:SailingGPSUITests/NativeParityActions CODE_SIGNING_ALLOWED=NO"
+          assert s.count(whole) == 1
+          s = s.replace(whole, "-only-testing:SailingGPSUITests/NativeParityActions/testStartLineWaypointsFromSimulatorFix -only-testing:SailingGPSUITests/NativeParityActions/testStartTimerControls CODE_SIGNING_ALLOWED=NO")
+          s += r'''
+          if (( test_status != 0 )); then exit "$test_status"; fi
+          DATA=$(xcrun simctl get_app_container "$DEVICE" "$APP" data)
+          export DATA
+          python3 - <<'ENDPOINTS'
+          import json, os
+          from pathlib import Path
+          container = Path(os.environ["DATA"])
+          saved = json.loads((container / "Documents/map-library-v2.json").read_text())
+          out = Path("parity-action-evidence")
+          '''
+          original = Path("scripts/test-ios-parity-actions.sh").read_text()
+          s += original[original.index("import plistlib\nprefs="):original.index('(out/"recording.txt").write_text')]
+          s += "print('PASS: original endpoints updated correctly; reset preserved saved waypoint IDs and coordinates.')\nENDPOINTS\n"
+          Path(sys.argv[1]).write_text(s)
+          PY
+          bash "$fixture"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iPhone-endpoint-recovery-synthetic-results
+          path: |
+            ios/parity-actions.xcresult
+            ios/parity-action-evidence/
+          if-no-files-found: ignore
