@@ -1,3 +1,4 @@
+# Verification only: performs a fixed HTTPS GET, never uploads or assigns a build.
 name: Read-only production TestFlight build preflight
 on:
   push:
