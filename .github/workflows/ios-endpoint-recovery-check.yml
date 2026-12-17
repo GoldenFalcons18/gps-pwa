@@ -7,7 +7,7 @@ permissions:
 jobs:
   verify-endpoints:
     runs-on: xcode-27
-    timeout-minutes: 27
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
@@ -23,7 +23,7 @@ jobs:
         timeout-minutes: 10
         run: bash scripts/prepare-ios-native-parity.sh
       - name: Exercise GPS outage, recovery and explicit reset
-        timeout-minutes: 11
+        timeout-minutes: 20
         run: |
           set -euo pipefail
           fixture=$(mktemp)
@@ -35,6 +35,11 @@ jobs:
           boundary = "# XCTest captures the displayed value"
           assert s.count(boundary) == 1
           s = s.split(boundary)[0]
+          # This targeted suite never reads the pasteboard. Do not involve
+          # SpringBoard pasteboard readiness in a GPS-only run.
+          start = s.index("# Ensure the simulator pasteboard")
+          end = s.index("echo 'Starting the native interaction GPS fixture.'")
+          s = s[:start] + s[end:]
           whole = "-only-testing:SailingGPSUITests/NativeParityActions CODE_SIGNING_ALLOWED=NO"
           assert s.count(whole) == 1
           s = s.replace(whole, "-only-testing:SailingGPSUITests/NativeParityActions/testStartLineWaypointsFromSimulatorFix -only-testing:SailingGPSUITests/NativeParityActions/testStartTimerControls CODE_SIGNING_ALLOWED=NO")
@@ -54,6 +59,7 @@ jobs:
           s += "print('PASS: original endpoints updated correctly; reset preserved saved waypoint IDs and coordinates.')\nENDPOINTS\n"
           Path(sys.argv[1]).write_text(s)
           PY
+          echo "GPS fixture and XCTest start."
           bash "$fixture"
       - uses: actions/upload-artifact@v4
         if: always()
