@@ -1,74 +1,45 @@
-# Verification only: performs a fixed HTTPS GET, never uploads or assigns a build.
-name: Read-only production TestFlight status
+name: Attach accepted build 152 to the existing TestFlight group
 on:
   push:
     branches: ['dot/gps-asc-build-152-preflight']
-permissions: {}
+permissions:
+  contents: read
+concurrency:
+  group: iphone-testflight-group-assignment
+  cancel-in-progress: false
 jobs:
-  check-build:
+  attach:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     environment: testflight
     steps:
-      - name: Read production build 152 processing, visibility and review
+      - uses: actions/checkout@v4
+        with:
+          ref: '111241bedab012bb643738cff61e2da8eb961598'
+          persist-credentials: false
+      - name: Associate existing build using Apple's build-to-group endpoint
         env:
+          BUILD_NUMBER: '152'
           APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
           APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
           APPSTORE_PRIVATE_KEY_BASE64: ${{ secrets.APPSTORE_PRIVATE_KEY_BASE64 }}
         run: |
-          ruby <<'RUBY'
-          require "base64"
-          require "json"
-          require "net/http"
-          require "openssl"
-          require "time"
-          require "uri"
-          def b64url(data)
-            Base64.urlsafe_encode64(data, padding: false)
-          end
-          
-          def token
-            key_id = ENV.fetch("APPSTORE_KEY_ID")
-            issuer = ENV.fetch("APPSTORE_ISSUER_ID")
-            pem = Base64.decode64(ENV.fetch("APPSTORE_PRIVATE_KEY_BASE64"))
-            key = OpenSSL::PKey.read(pem)
-            now = Time.now.to_i
-            header = { alg: "ES256", kid: key_id, typ: "JWT" }
-            payload = { iss: issuer, iat: now, exp: now + 900, aud: "appstoreconnect-v1" }
-            signing_input = [header, payload].map { |part| b64url(JSON.generate(part)) }.join(".")
-            der_signature = key.sign("SHA256", signing_input)
-            sequence = OpenSSL::ASN1.decode(der_signature)
-            raw_signature = sequence.value.map do |integer|
-              [integer.value.to_i.to_s(16).rjust(64, "0")[-64, 64]].pack("H*")
-            end.join
-            "#{signing_input}.#{b64url(raw_signature)}"
-          end
-          def read(path, params = {})
-            uri = URI("https://api.appstoreconnect.apple.com/v1" + path)
-            uri.query = URI.encode_www_form(params) unless params.empty?
-            req = Net::HTTP::Get.new(uri)
-            req["Authorization"] = "Bearer #{token}"
-            req["Accept"] = "application/json"
-            res = Net::HTTP.start(uri.host, uri.port, use_ssl: true, open_timeout: 15, read_timeout: 20) { |http| http.request(req) }
-            return [res.code, nil] unless res.code == "200"
-            [res.code, JSON.parse(res.body).fetch("data")]
-          end
-          build_attrs = "version,processingState,expired,buildAudienceType"
-          code, rows = read("/builds", {"filter[app]" => "6823543304", "filter[version]" => "152", "fields[builds]" => build_attrs, "limit" => "10"})
-          puts "Build list HTTP #{code}; matches #{Array(rows).length}"
-          abort("Expected one current build") unless code == "200" && rows.size == 1
-          id = rows.first.fetch("id")
-          abort("Invalid build id") unless id.match?(/\A[0-9a-f-]{36}\z/i)
-          puts "Build list attributes: #{rows.first.fetch("attributes").slice("version", "processingState", "expired", "buildAudienceType").to_json}"
-          code, row = read("/builds/" + id, {"fields[builds]" => build_attrs})
-          puts "Build direct HTTP #{code}; #{row&.dig("attributes")&.slice("version", "processingState", "expired", "buildAudienceType").to_json}"
-          code, row = read("/builds/" + id + "/buildBetaDetail", {"fields[buildBetaDetails]" => "internalBuildState,externalBuildState"})
-          puts "Build beta detail HTTP #{code}; #{row&.dig("attributes")&.slice("internalBuildState", "externalBuildState").to_json}"
-          code, row = read("/builds/" + id + "/betaAppReviewSubmission", {"fields[betaAppReviewSubmissions]" => "betaReviewState"})
-          puts "Beta review HTTP #{code}; #{row&.dig("attributes", "betaReviewState").to_json}"
-          code, groups = read("/builds/" + id + "/betaGroups", {"fields[betaGroups]" => "name,isInternalGroup", "limit" => "200"})
-          member = Array(groups).any? { |g| g.dig("attributes", "name") == "使用者" && g.dig("attributes", "isInternalGroup") == false }
-          puts "Build beta groups HTTP #{code}; assigned to expected external group: #{member}"
-          code, existing = read("/betaGroups/54a73202-4897-4d61-81f4-be0aaea745bf/relationships/builds", {"limit" => "200"})
-          puts "External group build list HTTP #{code}; includes build 152: #{Array(existing).any? { |g| g["id"] == id }}"
-          RUBY
+          set -euo pipefail
+          script=$(mktemp)
+          trap 'rm -f "$script"' EXIT
+          python3 - "$script" <<'PY'
+          from pathlib import Path
+          import sys
+          s = Path("scripts/associate-testflight-users-group.rb").read_text()
+          assert 'APP_BUNDLE_ID = "com.goldenfalcons.sailinggps"' in s
+          assert 'GROUP_NAME = "使用者"' in s
+          old = '"/betaGroups/#{URI.encode_www_form_component(group_id)}/relationships/builds",\n    { data: [{ type: "builds", id: build.fetch("id") }] }'
+          new = '"/builds/#{URI.encode_www_form_component(build.fetch("id"))}/relationships/betaGroups",\n    { data: [{ type: "betaGroups", id: group_id }] }'
+          assert s.count(old) == 1
+          s = s.replace(old,new)
+          guard = 'group_id = group_matches.first.fetch("id")'
+          assert s.count(guard) == 1
+          s = s.replace(guard, guard + '\nabort("Unexpected production app or group") unless app_id == "6823543304" && group_id == "54a73202-4897-4d61-81f4-be0aaea745bf"')
+          Path(sys.argv[1]).write_text(s)
+          PY
+          ruby "$script"
