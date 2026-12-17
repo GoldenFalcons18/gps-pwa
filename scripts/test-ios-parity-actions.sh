@@ -109,11 +109,18 @@ PYFIX
       rm -f "$gate"
       printf '%s\n' 'Callback forwarding resumed; publishing a fresh synthetic fix.' |
         tee -a parity-action-evidence/timer-fix-feed.txt
+      received=false
       while :; do
-        publish_fix "0.020500,0.069000" || true
-        sleep 2
-        publish_fix "0.020500,0.069014" || true
-        sleep 2
+        # A larger longitudinal step keeps the synthetic provider emitting
+        # distinct locations even after a callback gap. Both fixes stay
+        # within the same persisted fixture bounds and target latitude.
+        for recovery_coordinate in 0.020500,0.068934 0.020500,0.069066; do
+          if publish_fix "$recovery_coordinate" && [[ "$received" == false ]]; then
+            echo 'CoreSimulator accepted the first recovery fix.' | tee -a parity-action-evidence/timer-fix-feed.txt
+            received=true
+          fi
+          sleep 2
+        done
       done
     fi
     sleep 2
@@ -263,7 +270,7 @@ for key,name,mark in [("outer","アウターマーク","marine.buoy"),("signal",
     w=rows[0]
     assert w["id"].upper()==prefs["startLine."+key+".waypointID"].upper(), w
     assert w["id"].upper()==initial_ids[mark].upper(),w
-    assert abs(w["latitude"]-.0205)<.00002 and abs(w["longitude"]-.069)<.00002,w
+    assert abs(w["latitude"]-.0205)<.00002 and min(abs(w["longitude"]-lon) for lon in (.068934,.069066))<.00002,w
     assert w["markSymbol"]==mark,w
 for endpoint in ("Outer","Signal"):
     assert not prefs.get("startLine"+endpoint+"Set", False), endpoint

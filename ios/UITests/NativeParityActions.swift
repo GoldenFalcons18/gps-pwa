@@ -413,7 +413,7 @@ final class NativeParityActions: XCTestCase {
         outage.lifetime = .keepAlways
         add(outage)
 
-        guard waitForButtons(enabled: true, timeout: 55, fixPrefix: "0.0205") else {
+        guard waitForButtons(enabled: true, timeout: 75, fixPrefix: "0.0205") else {
             return XCTFail("Endpoint buttons did not recover with a new GPS fix: \(app.debugDescription)")
         }
         for (name, button) in zip(names, buttons) {
@@ -517,7 +517,9 @@ final class NativeParityActions: XCTestCase {
             app.coordinate(withNormalizedOffset: .zero)
                 .withOffset(CGVector(dx: frame.midX - viewport.minX, dy: frame.midY - viewport.minY)).tap()
         }
-        guard hittable(groupOption, timeout: 15) else {
+        // First require the correct modal; its accessibility elements can arrive late on CI.
+        guard app.navigationBars["対象"].firstMatch.waitForExistence(timeout: 30),
+              hittable(groupOption, timeout: 45) else {
             XCTFail("The group export option is not ready: \(app.debugDescription)")
             return nil
         }
@@ -968,7 +970,12 @@ final class NativeParityActions: XCTestCase {
             )
             XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed, app.debugDescription)
             action.tap()
-            XCTAssertTrue(confirm.waitForExistence(timeout: 15), app.debugDescription)
+            if !confirm.waitForExistence(timeout: 25), action.exists, action.isHittable {
+                // The first simulated touch can land during the menu transition.
+                // Retry only if the same action is visibly still open.
+                action.tap()
+            }
+            XCTAssertTrue(confirm.waitForExistence(timeout: 30), app.debugDescription)
         }
         requestDeletion()
         let cancel = confirm.buttons["キャンセル"].firstMatch

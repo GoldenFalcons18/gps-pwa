@@ -52,6 +52,7 @@ jobs:
           sleep 5
           bash scripts/prepare-ios-native-parity.sh
       - name: Verify native iPhone interactions
+        timeout-minutes: 50
         run: bash scripts/test-ios-parity-actions.sh
       - uses: actions/upload-artifact@v4
         if: always()
