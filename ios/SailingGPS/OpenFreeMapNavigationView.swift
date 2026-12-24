@@ -731,8 +731,13 @@ private struct OpenFreeMapMapView: UIViewRepresentable {
                 view.subviews.forEach { $0.removeFromSuperview() }
                 return view
             }
-            view.bounds = CGRect(x: 0, y: 0, width: 156, height: 54)
-            view.centerOffset = CGVector(dx: 0, dy: 10)
+            let name = pin.isBoat ? "" : (pin.title ?? "")
+            let lineCount = max(1, min(8, name.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: .newlines).count))
+            let labelHeight = CGFloat(17 + (lineCount - 1) * 15)
+            let viewHeight = 37 + labelHeight
+            view.bounds = CGRect(x: 0, y: 0, width: 156, height: viewHeight)
+            // Keep the marker center at its geographical coordinate as the label grows.
+            view.centerOffset = CGVector(dx: 0, dy: viewHeight / 2 - 17)
             view.backgroundColor = .clear
             view.layer.cornerRadius = 0
             view.layer.borderWidth = 0
@@ -761,12 +766,13 @@ private struct OpenFreeMapMapView: UIViewRepresentable {
                 marker.addSubview(image)
             }
             if !pin.isBoat, let name = pin.title, !name.isEmpty {
-                let nameLabel = UILabel(frame: CGRect(x: 0, y: 36, width: 156, height: 17))
+                let nameLabel = UILabel(frame: CGRect(x: 0, y: 36, width: 156, height: labelHeight))
                 nameLabel.text = name
                 nameLabel.textColor = .white
                 nameLabel.backgroundColor = UIColor.black.withAlphaComponent(0.82)
                 nameLabel.font = .systemFont(ofSize: 12, weight: .semibold)
                 nameLabel.textAlignment = .center
+                nameLabel.numberOfLines = lineCount
                 nameLabel.adjustsFontSizeToFitWidth = true
                 nameLabel.minimumScaleFactor = 0.65
                 nameLabel.lineBreakMode = .byTruncatingTail
