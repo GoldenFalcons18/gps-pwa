@@ -175,6 +175,8 @@ for _ in {1..6}; do
   adb shell input tap "$INPUT_X" "$INPUT_Y"
   adb shell input keycombination 113 29
   adb shell input text MAP_TEST
+  adb shell input keyevent KEYCODE_ENTER
+  adb shell input text LINE2
   sleep 1
   adb shell rm -f /sdcard/gps-parity-map-name.xml
   adb shell uiautomator dump /sdcard/gps-parity-map-name.xml >/dev/null || true
@@ -186,7 +188,7 @@ try:
 except E.ParseError:
     sys.exit(1)
 sys.exit(0 if any(n.get('class') == 'android.widget.EditText'
-                  and n.get('text') == 'MAP_TEST' for n in root.iter('node')) else 1)
+                  and n.get('text', '').replace('\n', ' ') == 'MAP_TEST LINE2' for n in root.iter('node')) else 1)
 PYMAPNAME
   then name_ready=true; break; fi
 done
@@ -204,7 +206,7 @@ root=E.parse('screenshots/map-waypoints.xml').getroot()
 items=json.loads(next(n.text for n in root if n.get('name')=='items'))
 assert len(items)==4,items
 point=items[-1]
-assert point['name']=='MAP_TEST',point
+assert point['name']=='MAP_TEST\nLINE2',point
 assert -90<=point['lat']<=90 and -180<=point['lon']<=180, f'Invalid map waypoint coordinate: {point!r}'
 assert abs(point['lat']-0.018)+abs(point['lon']-0.067)>0.0001,point
 assert next(n.text for n in root if n.get('name')=='activeId')!=point['id']
@@ -249,7 +251,7 @@ for _ in {1..8}; do
 import json, sys, unicodedata, xml.etree.ElementTree as E
 root = E.parse('screenshots/appearance-before-restart.xml').getroot()
 items = json.loads(next(n.text for n in root if n.get('name') == 'items'))
-point = next(p for p in items if p['name'] == 'MAP_TEST')
+point = next(p for p in items if p['name'] == 'MAP_TEST\nLINE2')
 mark = ''.join(c for c in unicodedata.normalize('NFC', point['mark'])
                if not unicodedata.category(c).startswith('M')).strip()
 sys.exit(0 if mark == '灯台' and point['color'].strip().upper() == '#12ABCD' else 1)
@@ -296,7 +298,7 @@ python3 - <<'PYAPPEARANCEVERIFY'
 import json,pathlib,xml.etree.ElementTree as E
 root=E.parse('screenshots/appearance-waypoints.xml').getroot()
 items=json.loads(next(n.text for n in root if n.get('name')=='items'))
-point=next(p for p in items if p['name']=='MAP_TEST')
+point=next(p for p in items if p['name']=='MAP_TEST\nLINE2')
 import unicodedata
 mark=''.join(ch for ch in unicodedata.normalize('NFC',str(point.get('mark',''))) if not unicodedata.category(ch).startswith('M')).strip()
 color=str(point.get('color','')).strip().upper()
@@ -332,7 +334,7 @@ read -r TOUCH_LON TOUCH_LAT < <(python3 - <<'PYTOUCHGPS'
 import json,xml.etree.ElementTree as ET
 root=ET.parse('screenshots/appearance-waypoints.xml').getroot()
 points=json.loads(next(n.text for n in root if n.get('name')=='items'))
-wp=next(p for p in points if p['name']=='MAP_TEST')
+wp=next(p for p in points if p['name']=='MAP_TEST\nLINE2')
 lon,lat=float(wp['lon']),float(wp['lat'])
 assert abs(lat)<1 and abs(lon)<1, (lat,lon)
 print(f'{lon+0.00055:.7f}', f'{lat-0.00040:.7f}')
@@ -349,7 +351,7 @@ for attempt in {1..12}; do
 import pathlib,re,json,sys,xml.etree.ElementTree as E
 root=E.parse('screenshots/appearance-waypoints.xml').getroot()
 points=json.loads(next(n.text for n in root if n.get('name')=='items'))
-wp=next(p for p in points if p['name']=='MAP_TEST')
+wp=next(p for p in points if p['name']=='MAP_TEST\nLINE2')
 log=pathlib.Path(sys.argv[1]).read_text()
 maps=re.findall(r'MAP_CONTAINER bounds=(-?\d+),(-?\d+),(-?\d+),(-?\d+)',log)
 rows=re.findall(r'WP_TOUCH id='+re.escape(wp['id'])+r' x=(-?\d+) y=(-?\d+)',log)
@@ -420,7 +422,7 @@ import json,pathlib,re,sys,xml.etree.ElementTree as E
 x,y=map(int,sys.argv[1:])
 root=E.parse('screenshots/tap-waypoints.xml').getroot()
 points=json.loads(next(n.text for n in root if n.get('name')=='items'))
-pin=next(p for p in points if p['name']=='MAP_TEST')
+pin=next(p for p in points if p['name']=='MAP_TEST\nLINE2')
 log=pathlib.Path('screenshots/android-live-map-pan.log').read_text()
 positions=re.findall(r'WP_TOUCH id='+re.escape(pin['id'])+r' x=(-?\d+) y=(-?\d+)',log)
 if not positions: raise SystemExit(1)
@@ -632,7 +634,7 @@ def data(path):
  r=E.parse(path).getroot();return json.loads(next(n.text for n in r if n.get('name')=='items')),next((n.text for n in r if n.get('name')=='activeId'),'__none__')
 before,_=data('screenshots/appearance-waypoints.xml');after,target=data('screenshots/edited-waypoints.xml')
 print('Waypoint edit verification:', {'before':[p.get('name') for p in before], 'after':[p.get('name') for p in after], 'target':target})
-original=next(p for p in before if p['name']=='MAP_TEST');changed=next(p for p in after if p['id']==original['id'])
+original=next(p for p in before if p['name']=='MAP_TEST\nLINE2');changed=next(p for p in after if p['id']==original['id'])
 assert changed['name']=='MAP_TEST_EDIT',changed
 assert len(after)==len(before)
 for key in ['id','lat','lon','mark','color']:assert changed[key]==original[key],(key,changed,original)

@@ -267,7 +267,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             }, 1000)
         }
         if (BuildConfig.DEBUG && intent.getBooleanExtra("previewWaypointEdit", false)) b.root.postDelayed({
-            if (!isFinishing && !isDestroyed) waypoints.firstOrNull { it.name == "MAP_TEST" }?.let(::editWaypoint)
+            if (!isFinishing && !isDestroyed) waypoints.firstOrNull { it.name == "MAP_TEST\nLINE2" }?.let(::editWaypoint)
         }, 750)
         if (BuildConfig.DEBUG && intent.getBooleanExtra("previewMapOperations", false)) b.root.post { showMapOperations(0.019,0.069) }
         if (BuildConfig.DEBUG && intent.getBooleanExtra("previewNavigationOptions", false)) b.root.post { showNavigationOptions() }
@@ -287,7 +287,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
         if (BuildConfig.DEBUG && intent.getBooleanExtra("previewAppearance", false)) b.root.post {
             WaypointAppearanceDialog.show(this, "灯台", "#12ABCD") { mark, color ->
-                (waypoints.firstOrNull { it.name == "MAP_TEST" } ?: activeWaypoint)?.let { original ->
+                (waypoints.firstOrNull { it.name == "MAP_TEST\nLINE2" } ?: activeWaypoint)?.let { original ->
                     val changed = original.copy(mark = mark, color = color)
                     val index = waypoints.indexOfFirst { it.id == original.id }
                     if (index >= 0) waypoints[index] = changed
@@ -3358,7 +3358,16 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             minimumHeight = dp(46)
             setPadding(dp(8), 0, dp(8), 0)
         }
-        val name = field("名前", draft.name)
+        val name = field("名前", draft.name).apply {
+            setSingleLine(false)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_NONE or android.view.inputmethod.EditorInfo.IME_FLAG_NO_ENTER_ACTION
+            setHorizontallyScrolling(false)
+            minLines = 1
+            maxLines = 6
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setText(draft.name)
+        }
         val note = field("注記", draft.note.orEmpty())
         val freeMark = field("絵文字・文字も入力できます", if (mark in MarineMarks.names) "" else mark)
         freeMark.setSingleLine(true)
