@@ -253,6 +253,7 @@ struct AppleNavigationMapView: UIViewRepresentable {
                         pin.markText = wp.markText
                         if appearanceChanged, let view = map.view(for: pin) {
                             view.image = CompactWaypointMarker.image(name: wp.name, color: UIColor(waypointColor(wp.colorName)), markText: wp.markText, markSymbol: wp.markSymbol)
+                            view.centerOffset = CGPoint(x: 0, y: -(view.image?.size.height ?? 38) / 2)
                             view.accessibilityLabel = wp.name
                         }
                     } else {
@@ -372,7 +373,7 @@ struct AppleNavigationMapView: UIViewRepresentable {
             }
             let view = MKAnnotationView(annotation:pin,reuseIdentifier:nil)
             view.image=CompactWaypointMarker.image(name:pin.title ?? "",color:UIColor(waypointColor(pin.colorName)),markText:pin.markText,markSymbol:pin.markSymbol)
-            view.centerOffset=CGPoint(x:0,y:-19)
+            view.centerOffset=CGPoint(x:0,y:-(view.image?.size.height ?? 38)/2)
             view.displayPriority = .required;view.collisionMode = .rectangle
             view.canShowCallout=false;view.isEnabled=false
             view.accessibilityLabel=pin.title
@@ -391,20 +392,29 @@ enum CompactWaypointMarker {
     static func image(name:String,color:UIColor,markText:String?,markSymbol:String?)->UIImage {
         let font=UIFont.systemFont(ofSize:9,weight:.medium)
         let attrs:[NSAttributedString.Key:Any]=[.font:font,.foregroundColor:UIColor.white,.strokeColor:UIColor.black.withAlphaComponent(0.85),.strokeWidth:-2]
-        let labelSize=(name as NSString).size(withAttributes:attrs)
-        let width=ceil(max(22,labelSize.width+8));let height:CGFloat=38
-        return UIGraphicsImageRenderer(size:CGSize(width:width,height:height)).image { _ in
-            (name as NSString).draw(at:CGPoint(x:(width-labelSize.width)/2,y:0),withAttributes:attrs)
+        let normalized = name.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        let allLines = normalized.components(separatedBy: "\n")
+        var lines = Array(allLines.prefix(8))
+        if allLines.count > 8 { lines[7] += "…" }
+        let sizes = lines.map { ($0 as NSString).size(withAttributes: attrs) }
+        let lineHeight = ceil(font.lineHeight)
+        let extra = CGFloat(max(0, lines.count - 1)) * lineHeight
+        let width = ceil(max(22, (sizes.map(\.width).max() ?? 0) + 8))
+        let height: CGFloat = 38 + extra
+        return UIGraphicsImageRenderer(size: CGSize(width: width, height: height)).image { _ in
+            for (index, line) in lines.enumerated() {
+                (line as NSString).draw(at: CGPoint(x: (width - sizes[index].width) / 2, y: CGFloat(index) * lineHeight), withAttributes: attrs)
+            }
             let x=width/2
             color.setFill()
-            let tail=UIBezierPath();tail.move(to:CGPoint(x:x-6,y:27));tail.addLine(to:CGPoint(x:x,y:38));tail.addLine(to:CGPoint(x:x+6,y:27));tail.close();tail.fill()
-            UIBezierPath(ovalIn:CGRect(x:x-9,y:14,width:18,height:18)).fill()
+            let tail=UIBezierPath();tail.move(to:CGPoint(x:x-6,y:27+extra));tail.addLine(to:CGPoint(x:x,y:height));tail.addLine(to:CGPoint(x:x+6,y:27+extra));tail.close();tail.fill()
+            UIBezierPath(ovalIn:CGRect(x:x-9,y:14+extra,width:18,height:18)).fill()
             if let text=markText,!text.isEmpty {
                 let glyph:[NSAttributedString.Key:Any]=[.font:UIFont.systemFont(ofSize:10,weight:.semibold),.foregroundColor:UIColor.white]
                 let size=(text as NSString).size(withAttributes:glyph)
-                (text as NSString).draw(at:CGPoint(x:x-size.width/2,y:23-size.height/2),withAttributes:glyph)
+                (text as NSString).draw(at:CGPoint(x:x-size.width/2,y:23+extra-size.height/2),withAttributes:glyph)
             } else {
-                MarineMarks.image(markSymbol ?? "flag.fill").withTintColor(.white,renderingMode:.alwaysOriginal).draw(in:CGRect(x:x-5,y:18,width:10,height:10))
+                MarineMarks.image(markSymbol ?? "flag.fill").withTintColor(.white,renderingMode:.alwaysOriginal).draw(in:CGRect(x:x-5,y:18+extra,width:10,height:10))
             }
         }
     }

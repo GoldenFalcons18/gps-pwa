@@ -349,7 +349,7 @@ struct FeatureDraftMap: UIViewRepresentable {
             let mark=entry?.mark ?? "symbol:flag.fill"
             let view=MKAnnotationView(annotation:annotation,reuseIdentifier:nil)
             view.image=CompactWaypointMarker.image(name:(annotation as? MKPointAnnotation)?.title ?? "",color:entry.map{UIColor(waypointColor($0.color))} ?? color,markText:mark.hasPrefix("text:") ? String(mark.dropFirst(5)) : nil,markSymbol:mark.hasPrefix("symbol:") ? String(mark.dropFirst(7)) : "flag.fill")
-            view.centerOffset=CGPoint(x:0,y:-19);view.displayPriority = .required;view.canShowCallout=true;return view
+            view.centerOffset=CGPoint(x:0,y:-(view.image?.size.height ?? 38)/2);view.displayPriority = .required;view.canShowCallout=true;return view
         }
         func mapView(_ mapView:MKMapView,rendererFor overlay:MKOverlay)->MKOverlayRenderer {
             if let polygon=overlay as? MKPolygon { let r=MKPolygonRenderer(polygon:polygon);r.strokeColor=color;r.fillColor=color.withAlphaComponent(0.22);r.lineWidth=2;return r }

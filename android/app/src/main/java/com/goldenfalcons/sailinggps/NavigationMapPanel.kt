@@ -320,7 +320,8 @@ class NavigationMapPanel(
                 PropertyFactory.textColor(Color.WHITE),
                 PropertyFactory.textHaloColor(Color.BLACK),
                 PropertyFactory.textHaloWidth(1.5f),
-                PropertyFactory.textOffset(arrayOf(0f, 1.4f)),
+                PropertyFactory.textAnchor("top"),
+                PropertyFactory.textOffset(arrayOf(0f, 0.9f)),
                 PropertyFactory.textAllowOverlap(true),
                 PropertyFactory.textIgnorePlacement(true)
             )
