@@ -685,7 +685,7 @@ final class NativeParityActions: XCTestCase {
         let actions = app.staticTexts["地図の操作"].firstMatch
         let show = app.buttons["ウェイポイントを表示"].firstMatch
         let hide = app.buttons["ウェイポイントを非表示"].firstMatch
-        let name = app.textFields["waypointName"].firstMatch
+        let name = app.descendants(matching: .any)["waypointName"].firstMatch
         let noTarget = app.staticTexts["設定目標"].firstMatch
         XCTAssertTrue(noTarget.waitForExistence(timeout: 10), app.debugDescription)
 
@@ -717,8 +717,8 @@ final class NativeParityActions: XCTestCase {
         XCTAssertTrue(hide.isHittable)
         tap(app, "ここにウェイポイントを作成")
         XCTAssertTrue(name.waitForExistence(timeout: 12), app.debugDescription)
-        enterPinNameSuffix(" MAP PIN QA")
-        guard let savedName = name.value as? String, savedName.contains("MAP PIN QA") else {
+        enterPinNameSuffix(" MAP PIN QA\nLINE2")
+        guard let savedName = name.value as? String, savedName.contains("MAP PIN QA\nLINE2") else {
             XCTFail("The synthetic pin name was not entered.")
             return
         }
