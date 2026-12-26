@@ -52,12 +52,14 @@ class NavigationMapPanel(
     container: FrameLayout,
     private val log: (String) -> Unit,
     private val createWaypoint: (Double, Double) -> Unit,
+    private val toggleFullScreen: () -> Unit,
     private val editWaypoint: (Waypoint) -> Unit
 ) {
     private val cameraTestEvidence = BuildConfig.DEBUG &&
         (context as? android.app.Activity)?.intent?.getBooleanExtra("verifyMapCamera", false) == true
     private val appContext = context
     private val mapView: MapView
+    private val fullScreenButton: androidx.appcompat.widget.AppCompatButton
     private var map: MapLibreMap? = null
     private var mapStyle: Style? = null
     private val track = mutableListOf<LatLng>()
@@ -166,6 +168,26 @@ class NavigationMapPanel(
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
         }
+        fullScreenButton = androidx.appcompat.widget.AppCompatButton(context).apply {
+            text = "⛶"
+            contentDescription = "地図を全画面表示"
+            textSize = 22f
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 8 * context.resources.displayMetrics.density
+                setColor(0xffff9f0a.toInt())
+            }
+            backgroundTintList = null
+            setPadding(0, 0, 0, 0)
+            minWidth = 0
+            minHeight = 0
+            setOnClickListener { toggleFullScreen() }
+        }
+        controls.addView(fullScreenButton, LinearLayout.LayoutParams(
+            (44 * context.resources.displayMetrics.density).toInt(),
+            (44 * context.resources.displayMetrics.density).toInt()
+        ).apply { bottomMargin = (4 * context.resources.displayMetrics.density).toInt() })
         listOf("＋" to "地図を拡大", "−" to "地図を縮小").forEachIndexed { index, entry ->
             controls.addView(androidx.appcompat.widget.AppCompatButton(context).apply {
                 text = entry.first
@@ -216,6 +238,11 @@ class NavigationMapPanel(
         })
 
         log("Map initialized / OpenFreeMap / MapLibre")
+    }
+
+    fun setFullScreen(enabled: Boolean) {
+        fullScreenButton.text = if (enabled) "×" else "⛶"
+        fullScreenButton.contentDescription = if (enabled) "地図の全画面表示を終了" else "地図を全画面表示"
     }
 
     private fun logCameraTestControl(view: View, name: String) {
