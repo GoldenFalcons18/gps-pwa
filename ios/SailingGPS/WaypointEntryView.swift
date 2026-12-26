@@ -6,6 +6,7 @@ struct WaypointEntryView: View {
     @State var waypoint: Waypoint
     @State private var format = 1
     @State private var latitudeSelected = true
+    @State private var keyboardPresented = false
     let folders: [String]
     let defaultFolder: String
     private var folderOptions:[String] { let values=Array(Set(folders + [waypoint.group ?? "",defaultFolder])).filter{!$0.isEmpty}.sorted();return values.isEmpty ? ["メインフォルダ"] : values }
@@ -59,13 +60,27 @@ struct WaypointEntryView: View {
                     row("注記") { TextField("注記", text: Binding(get: { waypoint.note ?? "" }, set: { waypoint.note = $0 })) }
                     row("保存フォルダ") { folderSelection }
                     row("緯度/経度") { Text(formatted(waypoint.latitude, latitude: true) + ", " + formatted(waypoint.longitude, latitude: false)).font(.caption.monospacedDigit()).minimumScaleFactor(0.5).lineLimit(1) }
-                    Picker("座標形式", selection: $format) { Text("度").tag(0); Text("度分").tag(1); Text("度分秒").tag(2) }.pickerStyle(.segmented).padding(6)
+                    HStack(spacing: 4) {
+                        ForEach(0..<3) { index in
+                            Button { format = index } label: {
+                                Text(["度", "度分", "度分秒"][index])
+                                    .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+                                    .background(format == index ? Color(white: 0.36) : Color(white: 0.12))
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                            }.buttonStyle(.plain).accessibilityIdentifier("coordinate-format-\(index)")
+                        }
+                    }.padding(.horizontal, 6).padding(.vertical, 4)
+                    Button { keyboardPresented = true } label: {
+                        Label("キーボード入力", systemImage: "keyboard")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }.buttonStyle(.bordered).tint(.orange).padding(.horizontal, 8)
+                        .accessibilityIdentifier("coordinate-keyboard")
                     HStack(spacing: 0) {
                         axisButton(true)
                         axisButton(false)
                     }
                     CoordinateWheel(value: coordinate, latitude: latitudeSelected, format: format)
-                        .id("\(latitudeSelected)-\(format)").frame(height: 210).background(Color(white: 0.11))
+                        .id("\(latitudeSelected)-\(format)").frame(maxWidth: .infinity).frame(height: 210).background(Color(white: 0.11))
                     row("マーク") {
                         VStack(alignment: .leading, spacing: 10) {
                             LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 10) {
@@ -95,6 +110,10 @@ struct WaypointEntryView: View {
                     }
                 }
             }
+        }.sheet(isPresented: $keyboardPresented) {
+            CoordinateKeyboardEditor(latitude: waypoint.latitude, longitude: waypoint.longitude, format: format) { lat, lon in
+                waypoint.latitude = lat; waypoint.longitude = lon
+            }
         }.onAppear { if (waypoint.group ?? "").isEmpty { waypoint.group=defaultFolder } }.background(.black).foregroundStyle(.white).preferredColorScheme(.dark)
     }
     private func axisButton(_ latitude: Bool) -> some View {
@@ -104,6 +123,75 @@ struct WaypointEntryView: View {
                 Text(latitude ? "緯度" : "経度").font(.caption).foregroundStyle(.white)
             }.padding(8).frame(maxWidth: .infinity).background(latitudeSelected == latitude ? Color(white: 0.16) : .black)
         }
+    }
+}
+
+// Keyboard entry is transactional: a cancel or invalid draft never moves a saved waypoint.
+private struct CoordinateKeyboardEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    let latitude: Double
+    let longitude: Double
+    let format: Int
+    let apply: (Double, Double) -> Void
+    @State private var latFields: [String]
+    @State private var lonFields: [String]
+    @State private var latDirection: String
+    @State private var lonDirection: String
+
+    init(latitude: Double, longitude: Double, format: Int, apply: @escaping (Double, Double) -> Void) {
+        self.latitude = latitude; self.longitude = longitude; self.format = format; self.apply = apply
+        _latFields = State(initialValue: CoordinateInput.keyboardParts(latitude, latitude: true, format: format))
+        _lonFields = State(initialValue: CoordinateInput.keyboardParts(longitude, latitude: false, format: format))
+        _latDirection = State(initialValue: latitude.sign == .minus ? "S" : "N")
+        _lonDirection = State(initialValue: longitude.sign == .minus ? "W" : "E")
+    }
+    private var labels: [String] { format == 0 ? ["度"] : format == 1 ? ["度", "分（小数4桁）"] : ["度", "分", "秒"] }
+    private func resolved(_ original: Double, fields: [String], direction: String, isLat: Bool) -> Double? {
+        let originalDirection = isLat ? (original.sign == .minus ? "S" : "N") : (original.sign == .minus ? "W" : "E")
+        if direction == originalDirection && fields == CoordinateInput.keyboardParts(original, latitude: isLat, format: format) {
+            return original
+        }
+        return CoordinateInput.keyboardValue(fields, direction: direction, latitude: isLat, format: format)
+    }
+    private var latValue: Double? { resolved(latitude, fields: latFields, direction: latDirection, isLat: true) }
+    private var lonValue: Double? { resolved(longitude, fields: lonFields, direction: lonDirection, isLat: false) }
+    private func fields(_ isLat: Bool, values: Binding<[String]>, direction: Binding<String>) -> some View {
+        Section(isLat ? "緯度" : "経度") {
+            ForEach(labels.indices, id: \.self) { index in
+                HStack {
+                    Text(labels[index])
+                    Spacer()
+                    TextField(labels[index], text: values[index])
+                        .keyboardType(format == 0 || index == labels.count - 1 ? .decimalPad : .numberPad)
+                        .multilineTextAlignment(.trailing).monospacedDigit()
+                        .accessibilityIdentifier("coordinate-\(isLat ? "lat" : "lon")-\(index)")
+                }
+            }
+            Picker("方角", selection: direction) {
+                ForEach(isLat ? ["N", "S"] : ["E", "W"], id: \.self) { Text($0).tag($0) }
+            }.pickerStyle(.segmented)
+        }
+    }
+    var body: some View {
+        NavigationStack {
+            Form {
+                fields(true, values: $latFields, direction: $latDirection)
+                fields(false, values: $lonFields, direction: $lonDirection)
+                if latValue == nil || lonValue == nil {
+                    Text("有効な座標を入力してください（分・秒は60未満）").foregroundStyle(.red)
+                }
+            }.navigationTitle("座標を入力（\(["度", "度分", "度分秒"][format])）")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("キャンセル") { dismiss() } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("適用") {
+                            guard let lat = latValue, let lon = lonValue else { return }
+                            apply(lat, lon); dismiss()
+                        }.disabled(latValue == nil || lonValue == nil)
+                    }
+                }
+        }.preferredColorScheme(.dark).tint(.orange)
     }
 }
 
@@ -123,20 +211,24 @@ struct CoordinateWheel: UIViewRepresentable {
     func makeUIView(context: Context) -> UIPickerView {
         let picker = UIPickerView(); picker.dataSource = context.coordinator; picker.delegate = context.coordinator
         picker.accessibilityLabel = latitude ? "緯度ホイール" : "経度ホイール"
+        picker.reloadAllComponents()
         return picker
     }
     func updateUIView(_ picker: UIPickerView, context: Context) {
         context.coordinator.parent = self
         let rows = context.coordinator.rows
-        picker.reloadAllComponents()
-        for (component, row) in rows.enumerated() { picker.selectRow(row, inComponent: component, animated: false) }
+        // Format/axis changes recreate the native picker via .id. Avoid reloading
+        // every time a wheel moves; reloads interrupt the gesture and selection.
+        for (component, row) in rows.enumerated() where picker.selectedRow(inComponent: component) != row {
+            picker.selectRow(row, inComponent: component, animated: false)
+        }
     }
     final class Coordinator: NSObject, UIPickerViewDataSource, UIPickerViewDelegate {
         var parent: CoordinateWheel
         init(_ parent: CoordinateWheel) { self.parent = parent }
         var maximum: Int { parent.latitude ? 90 : 180 }
         var rows: [Int] { CoordinateInput.wheelRows(parent.value, latitude: parent.latitude, format: parent.format) }
-        func numberOfComponents(in pickerView: UIPickerView) -> Int { parent.format == 0 ? 8 : 6 }
+        func numberOfComponents(in pickerView: UIPickerView) -> Int { parent.format == 0 ? 8 : parent.format == 1 ? 7 : 6 }
         func pickerView(_ pickerView: UIPickerView, numberOfRowsInComponent component: Int) -> Int {
             if component == 0 { return maximum + 1 }
             if component == numberOfComponents(in: pickerView)-1 { return 2 }
@@ -145,7 +237,14 @@ struct CoordinateWheel: UIViewRepresentable {
             return 10
         }
         func pickerView(_ pickerView: UIPickerView, widthForComponent component: Int) -> CGFloat {
-            max(24, pickerView.bounds.width / CGFloat(numberOfComponents(in: pickerView)) - 12)
+            let count = numberOfComponents(in: pickerView)
+            let weights = (0..<count).map { index -> CGFloat in
+                if index == 0 { return 1.6 }
+                if index == 1 && parent.format != 0 { return 1.35 }
+                if index == 2 && parent.format == 2 { return 1.35 }
+                return 1
+            }
+            return max(20, (pickerView.bounds.width - CGFloat(3 * count)) * weights[component] / weights.reduce(0, +))
         }
         func pickerView(_ pickerView: UIPickerView, viewForRow row: Int, forComponent component: Int, reusing view: UIView?) -> UIView {
             let label = (view as? UILabel) ?? UILabel(); label.textAlignment = .center; label.textColor = .white
