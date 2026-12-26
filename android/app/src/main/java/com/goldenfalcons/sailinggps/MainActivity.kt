@@ -114,6 +114,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private var windMarkDialog: androidx.appcompat.app.AppCompatDialog? = null
     private var updateWindLogLocation: (() -> Unit)? = null
     private var mapPanel: NavigationMapPanel? = null
+    private var mapFullScreen = false
+    private val mapHiddenVisibility = linkedMapOf<View, Int>()
+    private var mapPreviousScrollY = 0
+    private val mapFullScreenBackCallback = object : androidx.activity.OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() { setMapFullScreen(false) }
+    }
     private val displayPrefs by lazy { getSharedPreferences("display", MODE_PRIVATE) }
 
     private val logBuffer = ArrayDeque<String>()
@@ -222,6 +228,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         migrateSignalHornDefaults()
         b = ActivityMainBinding.inflate(layoutInflater)
         setContentView(b.root)
+        onBackPressedDispatcher.addCallback(this, mapFullScreenBackCallback)
+        b.root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (mapFullScreen) resizeFullScreenMap()
+        }
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(b.root) { view, insets ->
             val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
@@ -1352,8 +1362,52 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
     }
 
+    private fun resizeFullScreenMap() {
+        if (!mapFullScreen) return
+        val content = b.navigatorPanel.parent as LinearLayout
+        val viewport = b.root.height - b.root.paddingTop - b.root.paddingBottom -
+            content.paddingTop - content.paddingBottom
+        if (viewport <= 0) return
+        // Leave the map attribution visible and keep the same MapLibre instance.
+        val attribution = b.navigatorPanel.getChildAt(1)
+        val attributionHeight = attribution.measuredHeight.takeIf { it > 0 } ?: dp(14)
+        val height = (viewport - attributionHeight).coerceAtLeast(dp(100))
+        val params = b.mapContainer.layoutParams
+        if (params.height != height) {
+            params.height = height
+            b.mapContainer.layoutParams = params
+        }
+    }
+
+    private fun setMapFullScreen(enabled: Boolean) {
+        if (enabled == mapFullScreen || (enabled && currentDisplayMode != 1)) return
+        val content = b.navigatorPanel.parent as LinearLayout
+        mapFullScreen = enabled
+        mapFullScreenBackCallback.isEnabled = enabled
+        mapPanel?.setFullScreen(enabled)
+        if (enabled) {
+            mapPreviousScrollY = b.root.scrollY
+            mapHiddenVisibility.clear()
+            for (index in 0 until content.childCount) {
+                val view = content.getChildAt(index)
+                if (view != b.navigatorPanel) {
+                    mapHiddenVisibility[view] = view.visibility
+                    view.visibility = View.GONE
+                }
+            }
+            resizeFullScreenMap()
+            b.root.post { if (mapFullScreen) b.root.scrollTo(0, 0) }
+        } else {
+            mapHiddenVisibility.forEach { (view, visibility) -> view.visibility = visibility }
+            mapHiddenVisibility.clear()
+            resizeNavigationDashboardToViewport()
+            b.root.post { if (!mapFullScreen) b.root.scrollTo(0, mapPreviousScrollY) }
+        }
+    }
+
     private fun resizeNavigationDashboardToViewport() {
         b.root.post {
+            if (mapFullScreen) { resizeFullScreenMap(); return@post }
             if (currentDisplayMode !in 0..1) return@post
             val density = resources.displayMetrics.density
             val viewport = b.root.height - b.root.paddingTop - b.root.paddingBottom
@@ -1382,6 +1436,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     }
 
     private fun setDisplayMode(requestedMode:Int) {
+        if (mapFullScreen) setMapFullScreen(false)
         val mode=requestedMode.coerceIn(0,5)
         val immersive=mode>=2
         val wasImmersive=currentDisplayMode>=2
@@ -1402,7 +1457,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         val navigator=mode==1
         navigatorMode = navigator
         if (navigator && mapPanel == null) {
-            mapPanel = NavigationMapPanel(this, b.mapContainer, { debug(it) }, { lat, lon -> showMapOperations(lat, lon) }) { waypoint -> editWaypoint(waypoint) }
+            mapPanel = NavigationMapPanel(this, b.mapContainer, { debug(it) }, { lat, lon -> showMapOperations(lat, lon) }, { setMapFullScreen(!mapFullScreen) }) { waypoint -> editWaypoint(waypoint) }
             mapPanel?.setDisplayOptions(displayPrefs.getBoolean("showWaypoints", true), displayPrefs.getBoolean("showCourse", true))
             mapPanel?.setWaypoints(waypoints, activeWaypoint, library.hiddenGroups)
             mapPanel?.setFeatures(library.features.filter { it.visible && it.group !in library.hiddenGroups },waypoints)
