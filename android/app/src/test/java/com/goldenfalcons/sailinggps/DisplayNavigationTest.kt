@@ -29,6 +29,20 @@ class DisplayNavigationTest {
             assertEquals(200.0, metersPerPixel * 400.0/2.54, 0.001)
         }
     }
+    @Test fun keyboardCoordinateNotationAndLimits() {
+        val lat = 35 + 17.9768 / 60
+        val lon = 139 + 29.1562 / 60
+        assertEquals(listOf("35","17.9768"), NavigationUtils.keyboardCoordinateParts(lat, 1))
+        assertEquals(lat, NavigationUtils.keyboardCoordinateValue(listOf("35","17.9768"),"N",true,1)!!, 1e-12)
+        assertEquals(-lon, NavigationUtils.keyboardCoordinateValue(listOf("139","29.1562"),"W",false,1)!!, 1e-12)
+        assertEquals(-35.3, NavigationUtils.keyboardCoordinateValue(listOf("35.3"),"S",true,0)!!, 1e-12)
+        assertEquals(35 + 18.0/60 + 0.25/3600, NavigationUtils.keyboardCoordinateValue(listOf("35","18","0.25"),"N",true,2)!!, 1e-12)
+        assertNull(NavigationUtils.keyboardCoordinateValue(listOf("90","0.0001"),"N",true,1))
+        assertNull(NavigationUtils.keyboardCoordinateValue(listOf("35","60"),"N",true,1))
+        assertNull(NavigationUtils.keyboardCoordinateValue(listOf("35","18","60"),"N",true,2))
+        assertNull(NavigationUtils.keyboardCoordinateValue(listOf("35.2"),"E",true,0))
+        assertNull(NavigationUtils.keyboardCoordinateValue(listOf("NaN"),"N",true,0))
+    }
     @Test fun distanceUnits() {
         assertTrue(DisplayNavigation.distance(999.0,true).endsWith(" m"))
         assertTrue(DisplayNavigation.distance(1000.0,true).endsWith(" km"))
