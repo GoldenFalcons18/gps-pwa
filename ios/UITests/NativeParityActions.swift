@@ -588,9 +588,11 @@ final class NativeParityActions: XCTestCase {
         func enter(_ identifier: String, _ value: String) {
             let field = app.textFields[identifier].firstMatch
             XCTAssertTrue(field.waitForExistence(timeout: 8), app.debugDescription)
-            field.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
-            let old = field.value as? String ?? ""
-            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + value)
+            let clear = app.buttons["clear-\(identifier)"].firstMatch
+            XCTAssertTrue(clear.waitForExistence(timeout: 8), app.debugDescription)
+            clear.tap()
+            field.tap()
+            field.typeText(value)
             XCTAssertEqual(field.value as? String, value)
         }
         enter("coordinate-lat-0", "35")

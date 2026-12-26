@@ -137,6 +137,7 @@ private struct CoordinateKeyboardEditor: View {
     @State private var lonFields: [String]
     @State private var latDirection: String
     @State private var lonDirection: String
+    @FocusState private var focusedField: String?
 
     init(latitude: Double, longitude: Double, format: Int, apply: @escaping (Double, Double) -> Void) {
         self.latitude = latitude; self.longitude = longitude; self.format = format; self.apply = apply
@@ -158,13 +159,25 @@ private struct CoordinateKeyboardEditor: View {
     private func fields(_ isLat: Bool, values: Binding<[String]>, direction: Binding<String>) -> some View {
         Section(isLat ? "緯度" : "経度") {
             ForEach(labels.indices, id: \.self) { index in
+                let fieldID = "coordinate-\(isLat ? "lat" : "lon")-\(index)"
                 HStack {
                     Text(labels[index])
                     Spacer()
                     TextField(labels[index], text: values[index])
                         .keyboardType(format == 0 || index == labels.count - 1 ? .decimalPad : .numberPad)
                         .multilineTextAlignment(.trailing).monospacedDigit()
-                        .accessibilityIdentifier("coordinate-\(isLat ? "lat" : "lon")-\(index)")
+                        .focused($focusedField, equals: fieldID)
+                        .accessibilityIdentifier(fieldID)
+                    Button {
+                        values[index].wrappedValue = ""
+                        focusedField = fieldID
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("\(isLat ? "緯度" : "経度")\(labels[index])をクリア")
+                    .accessibilityIdentifier("clear-\(fieldID)")
                 }
             }
             Picker("方角", selection: direction) {
