@@ -478,6 +478,48 @@ followed=after_tap('follow', lambda q: q[1] and math.hypot(q[2]-gps_lat,q[3]-gps
 PYCAMERA
 adb shell run-as "$APP" cat shared_prefs/waypoints.xml > screenshots/android-live-map-after-camera.xml
 cmp screenshots/tap-waypoints.xml screenshots/android-live-map-after-camera.xml
+# Expand the existing navigator (no second map or activity), then restore it.
+python3 - <<'PYFULLSCREEN'
+import pathlib, re, subprocess, time, xml.etree.ElementTree as ET
+root=pathlib.Path("screenshots")
+remote="/sdcard/gps-fullscreen.xml"
+def snapshot(label):
+    for _ in range(5):
+        subprocess.run(["adb","shell","uiautomator","dump",remote],capture_output=True,timeout=15)
+        raw=subprocess.check_output(["adb","shell","cat",remote],text=True)
+        try:
+            tree=ET.fromstring(raw)
+            node=next(n for n in tree.iter("node") if n.get("content-desc")==label)
+            bounds=tuple(map(int,re.findall(r"\d+",node.get("bounds",""))))
+            log=subprocess.check_output(["adb","logcat","-d","-s","SailingUiBounds"],text=True)
+            maps=re.findall(r"MAP_CONTAINER bounds=(-?\d+),(-?\d+),(-?\d+),(-?\d+)",log)
+            assert maps, log[-500:]
+            mapbounds=tuple(map(int,maps[-1]))
+            assert len(bounds)==len(mapbounds)==4
+            return bounds,mapbounds
+        except (ET.ParseError, StopIteration, AssertionError):
+            time.sleep(1)
+    raise AssertionError(label)
+def tap(bounds):
+    x,y,x2,y2=bounds
+    subprocess.run(["adb","shell","input","tap",str((x+x2)//2),str((y+y2)//2)],check=True)
+start,normal=snapshot("地図を全画面表示")
+tap(start)
+expanded,full=snapshot("地図の全画面表示を終了")
+assert full[3]-full[1] > 1.6*(normal[3]-normal[1]), (normal,full)
+with (root/"Android-map-fullscreen.png").open("wb") as f:
+    subprocess.run(["adb","exec-out","screencap","-p"],stdout=f,check=True)
+tap(expanded)
+start,restored=snapshot("地図を全画面表示")
+assert abs((restored[3]-restored[1])-(normal[3]-normal[1]))<=4,(normal,restored)
+tap(start)
+snapshot("地図の全画面表示を終了")
+subprocess.run(["adb","shell","input","keyevent","KEYCODE_BACK"],check=True)
+snapshot("地図を全画面表示")
+(root/"android-fullscreen-map.txt").write_text(f"PASS: map expanded from {normal} to {full}, restored via button and Back.\n")
+PYFULLSCREEN
+adb shell run-as "$APP" cat shared_prefs/waypoints.xml > screenshots/android-fullscreen-waypoints.xml
+cmp screenshots/tap-waypoints.xml screenshots/android-fullscreen-waypoints.xml
 # With the same saved pin hidden, resolve its fresh projected position on
 # restart. The real long press there must open generic map actions, not edit.
 adb shell am force-stop "$APP"
