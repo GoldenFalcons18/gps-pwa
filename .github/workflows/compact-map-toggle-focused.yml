@@ -1,0 +1,91 @@
+name: Compact map toggle focused verification
+on:
+  push:
+    branches: ['dot/compact-map-toggle-test-20261227']
+    paths: ['.github/workflows/compact-map-toggle-focused.yml']
+permissions:
+  contents: read
+jobs:
+  iphone:
+    runs-on: xcode-27
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash scripts/verify-ios-sdk.sh
+      - run: brew install xcodegen
+      - run: xcodegen generate
+        working-directory: ios
+      - run: xcodebuild -project SailingGPS.xcodeproj -scheme SailingGPS -destination 'generic/platform=iOS Simulator' -configuration Debug -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+        working-directory: ios
+      - run: bash scripts/prepare-ios-native-parity.sh
+        timeout-minutes: 12
+      - name: Verify compact map control for Apple and OpenFreeMap
+        working-directory: ios
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          DEVICE=$(xcrun simctl list devices booted --json | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["udid"] for k,v in d["devices"].items() if "iOS-" in k for x in v if x["name"].startswith("iPhone") and x["state"]=="Booted"))')
+          xcrun simctl privacy "$DEVICE" grant location-always com.goldenfalcons.sailinggps
+          xcrun simctl location "$DEVICE" set "0.020000,0.069000"
+          xcodebuild -project SailingGPS.xcodeproj -scheme SailingGPS -destination "id=$DEVICE" -configuration Debug -derivedDataPath build -parallel-testing-enabled NO -resultBundlePath compact-map.xcresult -only-testing:SailingGPSUITests/NativeParityActions/testNavigationMapFullScreenAndReturnForBothProviders CODE_SIGNING_ALLOWED=NO test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iPhone-compact-map-evidence
+          path: ios/compact-map.xcresult
+          if-no-files-found: ignore
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.0'
+      - run: gradle -p android :app:assembleDebug --no-daemon
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Prepare only the fullscreen test from existing evidence suite
+        run: |
+          mkdir -p screenshots
+          cat >/tmp/compact-map.sh <<'SH'
+          set -euo pipefail
+          APP=com.goldenfalcons.sailinggps
+          case "$(adb get-serialno)" in emulator-*) ;; *) exit 1 ;; esac
+          adb shell am force-stop com.android.launcher3
+          adb install -g android/app/build/outputs/apk/debug/app-debug.apk
+          adb shell run-as "$APP" mkdir -p shared_prefs
+          printf '%s' '<map><int name="displayMode" value="1"/><boolean name="navigator" value="true"/></map>' | adb shell run-as "$APP" sh -c "'cat > shared_prefs/display.xml'"
+          adb emu geo fix 0.067 0.018
+          adb logcat -c
+          adb shell am start -W -n "$APP/.MainActivity"
+          sleep 8
+          adb exec-out screencap -p > screenshots/Android-map-compact-normal.png
+          SH
+          sed -n "/^python3 - <<'PYFULLSCREEN'$/,/^PYFULLSCREEN$/p" scripts/capture-android.sh >> /tmp/compact-map.sh
+          grep -q 'snapshot("地図を全画面表示")' /tmp/compact-map.sh
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash /tmp/compact-map.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Android-compact-map-evidence
+          path: screenshots/
+          if-no-files-found: ignore
