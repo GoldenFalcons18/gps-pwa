@@ -575,6 +575,45 @@ final class NativeParityActions: XCTestCase {
         return (app, nativeSheet)
     }
 
+    func testWaypointCoordinateKeyboardFourDigitsAndFormatSwitch() {
+        let app = makeParityApp()
+        app.launchArguments = ["-displayMode", "1", "--preview-waypoint"]
+        app.launch()
+        let format = app.buttons["coordinate-format-1"].firstMatch
+        XCTAssertTrue(format.waitForExistence(timeout: 15), app.debugDescription)
+        app.buttons["coordinate-format-0"].tap()
+        app.buttons["coordinate-format-2"].tap()
+        format.tap()
+        app.buttons["coordinate-keyboard"].tap()
+        func enter(_ identifier: String, _ value: String) {
+            let field = app.textFields[identifier].firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 8), app.debugDescription)
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
+            let old = field.value as? String ?? ""
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + value)
+            XCTAssertEqual(field.value as? String, value)
+        }
+        enter("coordinate-lat-0", "35")
+        enter("coordinate-lat-1", "17.9768")
+        enter("coordinate-lon-0", "139")
+        enter("coordinate-lon-1", "29.1562")
+        tap(app, "適用")
+        let latitude = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "35°17.9768")).firstMatch
+        let longitude = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "139°29.1562")).firstMatch
+        XCTAssertTrue(latitude.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(longitude.exists)
+        app.buttons["coordinate-format-2"].tap()
+        app.buttons["coordinate-format-0"].tap()
+        format.tap()
+        XCTAssertTrue(latitude.waitForExistence(timeout: 8))
+        XCTAssertTrue(longitude.exists)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "waypoint-four-decimal-minutes"
+        shot.lifetime = .keepAlways
+        add(shot)
+        tap(app, "キャンセル")
+    }
+
     func testNavigationMapFullScreenAndReturnForBothProviders() {
         let app = makeParityApp()
         for provider in ["apple", "openfreemap"] {
