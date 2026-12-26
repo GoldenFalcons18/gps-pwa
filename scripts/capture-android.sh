@@ -562,6 +562,10 @@ def tap(bounds):
     x,y,x2,y2=bounds
     subprocess.run(["adb","shell","input","tap",str((x+x2)//2),str((y+y2)//2)],check=True)
 start,normal=snapshot("地図を全画面表示")
+density_lines=subprocess.check_output(["adb","shell","wm","density"],text=True).splitlines()
+density=int(density_lines[-1].split(":")[-1].strip())/160
+assert abs((start[2]-start[0])-44*density)<=2, start
+assert abs((start[3]-start[1])-44*density)<=2, start
 tap(start)
 expanded,full=snapshot("地図の全画面表示を終了")
 assert full[3]-full[1] > 1.6*(normal[3]-normal[1]), (normal,full)
