@@ -826,8 +826,14 @@ struct ContentView: View {
                 VStack(spacing: 4) {
                     Button { mapFullScreen.toggle() } label: {
                         Image(systemName: mapFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                            .frame(minWidth: 44, minHeight: 44)
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 32, height: 32)
+                            .background(.orange, in: RoundedRectangle(cornerRadius: 6))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                     .accessibilityLabel(mapFullScreen ? "地図の全画面表示を終了" : "地図を全画面表示")
                     .accessibilityIdentifier("map-fullscreen-toggle")
                     Button { mapMetersPerCm = max(12.5, mapMetersPerCm / 2) } label: { Image(systemName: "plus") }
