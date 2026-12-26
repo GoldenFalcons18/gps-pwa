@@ -1,0 +1,72 @@
+name: iPhone focused coordinate and map regression
+on:
+  push:
+    branches: ['dot/map-coordinate-focused-20261227']
+    paths: ['.github/workflows/ios-map-coordinate-focused.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  coordinate:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash scripts/verify-ios-sdk.sh
+      - run: brew install xcodegen
+      - run: xcodegen generate
+        working-directory: ios
+      - run: xcodebuild -project SailingGPS.xcodeproj -scheme SailingGPS -destination 'generic/platform=iOS Simulator' -configuration Debug -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+        working-directory: ios
+      - run: bash scripts/prepare-ios-native-parity.sh
+        timeout-minutes: 12
+      - name: Verify four-digit coordinate input and format switching
+        timeout-minutes: 25
+        working-directory: ios
+        run: |
+          set -euo pipefail
+          DEVICE=$(xcrun simctl list devices booted --json | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["udid"] for k,v in d["devices"].items() if "iOS-" in k for x in v if x["name"].startswith("iPhone") and x["state"]=="Booted"))')
+          xcrun simctl privacy "$DEVICE" grant location-always com.goldenfalcons.sailinggps
+          xcrun simctl location "$DEVICE" set "0.020000,0.069000"
+          xcodebuild -project SailingGPS.xcodeproj -scheme SailingGPS -destination "id=$DEVICE" -configuration Debug -derivedDataPath build -parallel-testing-enabled NO -resultBundlePath coordinate-focused.xcresult -only-testing:SailingGPSUITests/NativeParityActions/testWaypointCoordinateKeyboardFourDigitsAndFormatSwitch CODE_SIGNING_ALLOWED=NO test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coordinate-focused-xcresult
+          path: ios/coordinate-focused.xcresult
+          if-no-files-found: ignore
+  map-regression:
+    runs-on: xcode-27
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash scripts/verify-ios-sdk.sh
+      - run: brew install xcodegen
+      - run: xcodegen generate
+        working-directory: ios
+      - run: xcodebuild -project SailingGPS.xcodeproj -scheme SailingGPS -destination 'generic/platform=iOS Simulator' -configuration Debug -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+        working-directory: ios
+      - run: bash scripts/prepare-ios-native-parity.sh
+        timeout-minutes: 12
+      - name: Verify live long-press, pan, zoom and follow
+        timeout-minutes: 45
+        working-directory: ios
+        run: |
+          set -euo pipefail
+          DEVICE=$(xcrun simctl list devices booted --json | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["udid"] for k,v in d["devices"].items() if "iOS-" in k for x in v if x["name"].startswith("iPhone") and x["state"]=="Booted"))')
+          APP=com.goldenfalcons.sailinggps
+          xcrun simctl privacy "$DEVICE" grant location-always "$APP"
+          (while :; do xcrun simctl location "$DEVICE" set "0.020000,0.069000" || true; sleep 2; xcrun simctl location "$DEVICE" set "0.020000,0.069024" || true; sleep 2; done) &
+          FEED=$!
+          trap 'kill "$FEED" 2>/dev/null || true' EXIT
+          xcodebuild -project SailingGPS.xcodeproj -scheme SailingGPS -destination "id=$DEVICE" -configuration Debug -derivedDataPath build -parallel-testing-enabled NO -resultBundlePath map-focused.xcresult -only-testing:SailingGPSUITests/NativeParityActions/testOpenFreeMapLongPressOpensActionsAtPressedCoordinate CODE_SIGNING_ALLOWED=NO test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: map-focused-xcresult
+          path: ios/map-focused.xcresult
+          if-no-files-found: ignore
