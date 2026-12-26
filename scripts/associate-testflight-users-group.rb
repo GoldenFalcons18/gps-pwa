@@ -15,6 +15,7 @@ APP_BUNDLE_ID = "com.goldenfalcons.sailinggps"
 GROUP_NAME = "使用者"
 TEST_LOCALE = "ja"
 TEST_NOTES = <<~NOTES.freeze
+  地図の全画面切替ボタンを小型化し、押しやすさを維持しました。
   地図を全画面表示に切り替えられるようにしました。
   ウェイポイントの座標をキーボードで直接入力でき、度・度分・度分秒の切り替えと度分の小数4桁入力を改善しました。
 NOTES
