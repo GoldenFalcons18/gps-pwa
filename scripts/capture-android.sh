@@ -397,6 +397,64 @@ if grep -Fq 'MAPOPS create=' screenshots/waypoint-long-press.log; then
   echo 'Long-pressing a visible pin opened map actions instead of editing the pin.' >&2
   exit 1
 fi
+# Verify four-decimal keyboard entry on the actual waypoint editor; cancel
+# the parent edit afterwards so this synthetic test never alters the fixture.
+python3 - <<'PYCOORD'
+import pathlib,re,subprocess,time,xml.etree.ElementTree as ET
+root=pathlib.Path("screenshots")
+remote="/sdcard/gps-coordinate-keyboard.xml"
+def shell(*args):
+    return subprocess.check_output(["adb","shell",*map(str,args)],text=True,timeout=15)
+def find(predicate, attempts=6):
+    for _ in range(attempts):
+        try:
+            shell("uiautomator","dump",remote)
+            tree=ET.fromstring(shell("cat",remote))
+            node=next(n for n in tree.iter("node") if predicate(n))
+            bounds=tuple(map(int,re.findall(r"\d+",node.get("bounds",""))))
+            if len(bounds)==4 and bounds[2]>bounds[0] and bounds[3]>bounds[1]:
+                return node,bounds
+        except (subprocess.SubprocessError, ET.ParseError, StopIteration):
+            pass
+        time.sleep(.7)
+    raise AssertionError("Coordinate editor control missing")
+def tap_match(predicate):
+    node,(x,y,x2,y2)=find(predicate)
+    shell("input","tap",(x+x2)//2,(y+y2)//2)
+    return node
+def text_is(label):
+    return lambda n:n.get("text")==label
+def description_is(label):
+    return lambda n:n.get("content-desc")==label
+tap_match(text_is("度分秒"))
+tap_match(text_is("度"))
+tap_match(text_is("度分"))
+tap_match(text_is("キーボード入力"))
+def enter(label,value):
+    node=tap_match(description_is(label))
+    shell("input","keyevent","KEYCODE_MOVE_END")
+    for _ in node.get("text",""): shell("input","keyevent","KEYCODE_DEL")
+    shell("input","text",value)
+    find(lambda n:n.get("content-desc")==label and n.get("text")==value)
+    ime=shell("dumpsys","input_method")
+    if "mInputShown=true" in ime or "mIsInputViewShown=true" in ime:
+        shell("input","keyevent","KEYCODE_BACK")
+enter("緯度 度","35")
+enter("緯度 分（小数4桁）","17.9768")
+enter("経度 度","139")
+enter("経度 分（小数4桁）","29.1562")
+tap_match(text_is("適用"))
+find(lambda n:"35°17.9768" in n.get("text",""))
+find(lambda n:"139°29.1562" in n.get("text",""))
+tap_match(text_is("度分秒"))
+tap_match(text_is("度"))
+tap_match(text_is("度分"))
+find(lambda n:"35°17.9768" in n.get("text",""))
+find(lambda n:"139°29.1562" in n.get("text",""))
+with (root/"Android-waypoint-coordinate-four-decimals.png").open("wb") as f:
+    subprocess.run(["adb","exec-out","screencap","-p"],stdout=f,check=True)
+(root/"android-coordinate-keyboard.txt").write_text("PASS: entered four decimal minutes for both axes; format switches preserved the coordinate.\n")
+PYCOORD
 adb shell input keyevent KEYCODE_BACK
 adb shell run-as "$APP" cat shared_prefs/waypoints.xml > screenshots/waypoint-long-press-after-cancel.xml
 cmp screenshots/tap-waypoints.xml screenshots/waypoint-long-press-after-cancel.xml
