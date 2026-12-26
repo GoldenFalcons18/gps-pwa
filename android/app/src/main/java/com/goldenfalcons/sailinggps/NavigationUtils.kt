@@ -77,6 +77,37 @@ object NavigationUtils {
         return value
     }
 
+    /** Direct keyboard coordinate entry, with strict geographic range checking. */
+    fun keyboardCoordinateParts(value: Double, format: Int): List<String> {
+        val scale = when(format) { 0 -> 1000000; 1 -> 600000; else -> 360000 }
+        val ticks = (abs(value) * scale).roundToInt()
+        val deg = ticks / scale
+        val rem = ticks % scale
+        return when(format) {
+            0 -> listOf(String.format(Locale.US, "%d.%06d", deg, rem))
+            1 -> listOf(deg.toString(), String.format(Locale.US, "%d.%04d", rem / 10000, rem % 10000))
+            else -> listOf(deg.toString(), (rem / 6000).toString(), String.format(Locale.US, "%d.%02d", rem / 100 % 60, rem % 100))
+        }
+    }
+
+    fun keyboardCoordinateValue(parts: List<String>, direction: String, isLat: Boolean, format: Int): Double? {
+        if (format !in 0..2 || parts.size != format + 1 ||
+            direction !in (if (isLat) listOf("N","S") else listOf("E","W"))) return null
+        fun number(input: String, integer: Boolean): Double? {
+            val raw = input.trim()
+            if (raw.isEmpty() || !raw.all { it in (if (integer) "0123456789" else "0123456789.") }) return null
+            return raw.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 }
+        }
+        val degrees = number(parts[0], format != 0) ?: return null
+        val minutes = if (format >= 1) (number(parts[1], format == 2)?.takeIf { it < 60 } ?: return null) else 0.0
+        val seconds = if (format == 2) (number(parts[2], false)?.takeIf { it < 60 } ?: return null) else 0.0
+        val maximum = if (isLat) 90.0 else 180.0
+        if (degrees > maximum || (degrees == maximum && (minutes != 0.0 || seconds != 0.0))) return null
+        val decimal = degrees + minutes / 60 + seconds / 3600
+        if (decimal > maximum) return null
+        return if (direction == "S" || direction == "W") -decimal else decimal
+    }
+
     // Match the iPhone OpenFreeMap long-press radius in map meters, not screen pixels.
     fun isWaypointPressHit(distanceMeters: Double): Boolean = distanceMeters >= 0.0 && distanceMeters < 55.0
 
