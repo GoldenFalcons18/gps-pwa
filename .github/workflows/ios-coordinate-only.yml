@@ -9,7 +9,7 @@ permissions:
 jobs:
   coordinate:
     runs-on: xcode-27
-    timeout-minutes: 55
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4
         with:
@@ -18,17 +18,19 @@ jobs:
       - run: brew install xcodegen
       - run: xcodegen generate
         working-directory: ios
-      - name: Boot disposable iPhone simulator
-        timeout-minutes: 10
+      - name: Prebuild iPhone simulator app
+        timeout-minutes: 20
         working-directory: ios
+        run: xcodebuild -project SailingGPS.xcodeproj -scheme SailingGPS -destination 'generic/platform=iOS Simulator' -configuration Debug -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+      - name: Prepare disposable simulator
+        timeout-minutes: 12
         run: |
           set -euo pipefail
-          DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["udid"] for k,v in d["devices"].items() if "iOS-" in k for x in v if x["name"].startswith("iPhone")))')
-          xcrun simctl boot "$DEVICE" || true
-          xcrun simctl bootstatus "$DEVICE" -b
+          bash scripts/prepare-ios-native-parity.sh
+          DEVICE=$(xcrun simctl list devices booted --json | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["udid"] for k,v in d["devices"].items() if "iOS-" in k for x in v if x["name"].startswith("iPhone") and x["state"]=="Booted"))')
           echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
       - name: Verify coordinate entry, clear button, four digits and format switching
-        timeout-minutes: 40
+        timeout-minutes: 45
         working-directory: ios
         run: |
           set -euo pipefail
