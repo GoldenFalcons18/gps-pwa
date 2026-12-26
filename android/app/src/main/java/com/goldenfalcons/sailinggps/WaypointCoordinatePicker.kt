@@ -32,7 +32,7 @@ internal class WaypointCoordinatePicker(
     private val axes = row()
     private val wheels = row()
     private val formatButtons = formats.mapIndexed { index, name ->
-        control(name) { format = index; refresh() }.also { tabs.addView(it, weighted()) }
+        control(name) { if (format != index) { format = index; refresh() } }.also { tabs.addView(it, weighted()) }
     }
     private val latitudeButton = control("") { latitudeSelected = true; refresh() }
     private val longitudeButton = control("") { latitudeSelected = false; refresh() }
@@ -40,6 +40,7 @@ internal class WaypointCoordinatePicker(
     init {
         orientation = VERTICAL
         addView(tabs)
+        addView(control("キーボード入力") { openKeyboard() }, LayoutParams(-1, -2))
         axes.addView(latitudeButton, weighted())
         axes.addView(longitudeButton, weighted())
         addView(axes)
@@ -83,6 +84,75 @@ internal class WaypointCoordinatePicker(
             }
         }
     }
+    private fun openKeyboard() {
+        val labels = when(format) { 0 -> listOf("度"); 1 -> listOf("度", "分（小数4桁）"); else -> listOf("度","分","秒") }
+        val form = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+        data class Draft(val original: Double, val isLat: Boolean, val initial: List<String>,
+                         val initialDirection: String, val fields: List<android.widget.EditText>,
+                         val direction: android.widget.Spinner)
+        fun addAxis(value: Double, isLat: Boolean): Draft {
+            val axis = if (isLat) "緯度" else "経度"
+            val directions = if (isLat) listOf("N","S") else listOf("E","W")
+            val originalDirection = directions[if (java.lang.Double.doubleToRawLongBits(value) < 0) 1 else 0]
+            form.addView(android.widget.TextView(context).apply { text = axis; setTextColor(orange); textSize = 18f })
+            val initial = NavigationUtils.keyboardCoordinateParts(value, format)
+            val fields = labels.mapIndexed { index, label ->
+                val line = row()
+                line.addView(android.widget.TextView(context).apply { text = label; setTextColor(Color.WHITE) }, LayoutParams(dp(116), -2))
+                val edit = android.widget.EditText(context).apply {
+                    contentDescription = "$axis $label"
+                    setSingleLine(true)
+                    inputType = android.text.InputType.TYPE_CLASS_NUMBER or
+                        (if (format == 0 || index == labels.lastIndex) android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL else 0)
+                    setText(initial[index])
+                    setSelectAllOnFocus(true)
+                    setTextColor(Color.WHITE)
+                }
+                line.addView(edit, weighted())
+                form.addView(line)
+                edit
+            }
+            val direction = android.widget.Spinner(context).apply {
+                contentDescription = "$axis 方角"
+                adapter = android.widget.ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, directions)
+                setSelection(directions.indexOf(originalDirection))
+            }
+            form.addView(direction, LayoutParams(-1, -2))
+            return Draft(value, isLat, initial, originalDirection, fields, direction)
+        }
+        val lat = addAxis(latitude, true)
+        val lon = addAxis(longitude, false)
+        val hint = android.widget.TextView(context).apply { setTextColor(Color.RED) }
+        form.addView(hint)
+        fun resolve(draft: Draft): Double? {
+            val values = draft.fields.map { it.text.toString() }
+            val direction = draft.direction.selectedItem.toString()
+            if (values == draft.initial && direction == draft.initialDirection) return draft.original
+            return NavigationUtils.keyboardCoordinateValue(values, direction, draft.isLat, format)
+        }
+        val scroll = android.widget.ScrollView(context).apply { addView(form) }
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(context)
+            .setTitle("座標を入力（${formats[format]}）").setView(scroll)
+            .setNegativeButton("キャンセル", null).setPositiveButton("適用", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+                val newLat = resolve(lat)
+                val newLon = resolve(lon)
+                if (newLat == null || newLon == null) {
+                    hint.text = "有効な座標を入力してください（分・秒は60未満）"
+                    return@setOnClickListener
+                }
+                latitude = newLat; longitude = newLon
+                refresh()
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
+    }
+
     private fun refreshHeader() {
         formatButtons.forEachIndexed { index, button -> mark(button, index == format) }
         latitudeButton.text = "${formatted(latitude, true)}\n緯度"
