@@ -55,21 +55,55 @@ enum CoordinateInput {
 
     static func wheelRows(_ value: Double, latitude: Bool, format: Int) -> [Int] {
         let maximum = latitude ? 90 : 180
-        let scale = format == 0 ? 1000000 : format == 1 ? 60000 : 360000
+        let scale = format == 0 ? 1000000 : format == 1 ? 600000 : 360000
         let total = min(maximum * scale, Int((abs(value) * Double(scale)).rounded()))
         let degrees = total / scale, remainder = total % scale
         let sign = value.sign == .minus ? 1 : 0
         if format == 0 { return [degrees] + (0..<6).map { remainder / Int(pow(10.0, Double(5-$0))) % 10 } + [sign] }
-        if format == 1 { return [degrees, remainder / 1000, remainder / 100 % 10, remainder / 10 % 10, remainder % 10, sign] }
+        if format == 1 { return [degrees, remainder / 10000, remainder / 1000 % 10, remainder / 100 % 10, remainder / 10 % 10, remainder % 10, sign] }
         return [degrees, remainder / 6000, remainder / 100 % 60, remainder / 10 % 10, remainder % 10, sign]
     }
     static func wheelValue(_ rows: [Int], latitude: Bool, format: Int) -> Double {
         var result = Double(rows[0])
         if format == 0 { for index in 1...6 { result += Double(rows[index]) / pow(10, Double(index)) } }
-        else if format == 1 { result += (Double(rows[1]) + Double(rows[2]*100 + rows[3]*10 + rows[4])/1000) / 60 }
+        else if format == 1 { result += (Double(rows[1]) + Double(rows[2]*1000 + rows[3]*100 + rows[4]*10 + rows[5])/10000) / 60 }
         else { result += Double(rows[1])/60 + (Double(rows[2]) + Double(rows[3]*10 + rows[4])/100)/3600 }
         result = min(Double(latitude ? 90 : 180), result)
         return rows.last == 1 ? -result : result
+    }
+
+    // The editable fields correspond exactly to the chosen coordinate notation.
+    static func keyboardParts(_ value: Double, latitude: Bool, format: Int) -> [String] {
+        let rows = wheelRows(value, latitude: latitude, format: format)
+        if format == 0 { return [String(rows[0]) + "." + rows[1...6].map { String($0) }.joined()] }
+        if format == 1 { return [String(rows[0]), String(rows[1]) + "." + rows[2...5].map { String($0) }.joined()] }
+        return [String(rows[0]), String(rows[1]), String(rows[2]) + "." + rows[3...4].map { String($0) }.joined()]
+    }
+
+    static func keyboardValue(_ parts: [String], direction: String, latitude: Bool, format: Int) -> Double? {
+        guard (0...2).contains(format), parts.count == format + 1,
+              (latitude ? ["N","S"] : ["E","W"]).contains(direction) else { return nil }
+        func number(_ input: String, integer: Bool) -> Double? {
+            let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !value.isEmpty, value.allSatisfy({ (integer ? "0123456789" : "0123456789.").contains($0) }),
+                  let parsed = Double(value), parsed.isFinite, parsed >= 0 else { return nil }
+            return parsed
+        }
+        guard let degrees = number(parts[0], integer: format != 0) else { return nil }
+        var minutes = 0.0, seconds = 0.0
+        if format >= 1 {
+            guard let value = number(parts[1], integer: format == 2), value < 60 else { return nil }
+            minutes = value
+        }
+        if format == 2 {
+            guard let value = number(parts[2], integer: false), value < 60 else { return nil }
+            seconds = value
+        }
+        let maximum = latitude ? 90.0 : 180.0
+        guard degrees <= maximum, degrees < maximum || (minutes == 0 && seconds == 0) else { return nil }
+        let decimal = degrees + minutes / 60 + seconds / 3600
+        guard decimal <= maximum else { return nil }
+        return direction == "S" || direction == "W" ? -decimal : decimal
     }
 
     struct HeadingReading {

@@ -583,6 +583,7 @@ struct ContentView: View {
     @State private var mapDraftName = ""
     @State private var mapDraftPresented = false
     @State private var following = true
+    @State private var mapFullScreen = false
     @State private var mapMetersPerCm = 200.0
     @StateObject private var gps = GPSRecorder()
     @AppStorage("displayMode") private var savedMode = 0
@@ -592,6 +593,7 @@ struct ContentView: View {
     private var mode: Int {
         get { activeMode ?? savedMode }
         nonmutating set {
+            if newValue != 1 { mapFullScreen = false }
             activeMode = newValue
             savedMode = newValue
         }
@@ -822,6 +824,12 @@ struct ContentView: View {
             })
             .overlay(alignment: .trailing) {
                 VStack(spacing: 4) {
+                    Button { mapFullScreen.toggle() } label: {
+                        Image(systemName: mapFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .accessibilityLabel(mapFullScreen ? "地図の全画面表示を終了" : "地図を全画面表示")
+                    .accessibilityIdentifier("map-fullscreen-toggle")
                     Button { mapMetersPerCm = max(12.5, mapMetersPerCm / 2) } label: { Image(systemName: "plus") }
                         .accessibilityLabel("地図を拡大").disabled(mapMetersPerCm <= 12.5)
                     Button { mapMetersPerCm = min(6400, mapMetersPerCm * 2) } label: { Image(systemName: "minus") }
@@ -1213,14 +1221,17 @@ struct ContentView: View {
                         else {
                             SevenSegmentSpeed(text: speedText, largeDecimal:largeDecimal).padding(.horizontal, 12).padding(.top, 48).padding(.bottom, 12)
                         }
-                        topControls
-                    }.frame(height: height * 0.39)
-                    targetPanel.frame(height: height * 0.205).padding(.horizontal, 3)
-                    modeTitle.frame(height: 40)
-                    instruments.frame(height: height * 0.205).padding(.horizontal, 3)
-                    positionReadings.frame(height: height * 0.11)
+                        if !mapFullScreen { topControls }
+                    }.frame(height: mapFullScreen && mode == 1 ? geometry.size.height : height * 0.39)
+                    if !mapFullScreen {
+                        targetPanel.frame(height: height * 0.205).padding(.horizontal, 3)
+                        modeTitle.frame(height: 40)
+                        instruments.frame(height: height * 0.205).padding(.horizontal, 3)
+                        positionReadings.frame(height: height * 0.11)
+                    }
                 }.frame(minHeight: geometry.size.height)
-            }.scrollIndicators(.hidden) }
+            }.scrollIndicators(.hidden)
+                .scrollDisabled(mapFullScreen && mode == 1) }
         }.background(.black).foregroundStyle(.white).preferredColorScheme(.dark)
     }
     private var navigationDashboard: some View {

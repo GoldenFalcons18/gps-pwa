@@ -575,6 +575,82 @@ final class NativeParityActions: XCTestCase {
         return (app, nativeSheet)
     }
 
+    func testWaypointCoordinateKeyboardFourDigitsAndFormatSwitch() {
+        let app = makeParityApp()
+        app.launchArguments = ["-displayMode", "1", "--preview-waypoint"]
+        app.launch()
+        let format = app.buttons["coordinate-format-1"].firstMatch
+        XCTAssertTrue(format.waitForExistence(timeout: 15), app.debugDescription)
+        app.buttons["coordinate-format-0"].tap()
+        app.buttons["coordinate-format-2"].tap()
+        format.tap()
+        app.buttons["coordinate-keyboard"].tap()
+        func enter(_ identifier: String, _ value: String) {
+            let field = app.textFields[identifier].firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 8), app.debugDescription)
+            let clear = app.buttons["clear-\(identifier)"].firstMatch
+            XCTAssertTrue(clear.waitForExistence(timeout: 8), app.debugDescription)
+            clear.tap()
+            field.tap()
+            field.typeText(value)
+            XCTAssertEqual(field.value as? String, value)
+        }
+        enter("coordinate-lat-0", "35")
+        enter("coordinate-lat-1", "17.9768")
+        enter("coordinate-lon-0", "139")
+        enter("coordinate-lon-1", "29.1562")
+        tap(app, "適用")
+        let latitude = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "35°17.9768")).firstMatch
+        let longitude = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "139°29.1562")).firstMatch
+        XCTAssertTrue(latitude.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(longitude.exists)
+        app.buttons["coordinate-format-2"].tap()
+        app.buttons["coordinate-format-0"].tap()
+        format.tap()
+        XCTAssertTrue(latitude.waitForExistence(timeout: 8))
+        XCTAssertTrue(longitude.exists)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "waypoint-four-decimal-minutes"
+        shot.lifetime = .keepAlways
+        add(shot)
+        tap(app, "キャンセル")
+    }
+
+    func testNavigationMapFullScreenAndReturnForBothProviders() {
+        let app = makeParityApp()
+        for provider in ["apple", "openfreemap"] {
+            app.launchArguments = ["-displayMode", "1", "-mapProvider", provider, "-showMapWaypoints", "NO"]
+            app.launch()
+            let toggle = app.buttons["map-fullscreen-toggle"].firstMatch
+            let follow = app.buttons["現在地へ追従"].firstMatch
+            let zoom = app.buttons["地図を拡大"].firstMatch
+            let target = app.buttons["目標"].firstMatch
+            XCTAssertTrue(toggle.waitForExistence(timeout: 15), app.debugDescription)
+            XCTAssertTrue(follow.isHittable)
+            XCTAssertTrue(target.exists)
+            let normalBottom = follow.frame.midY
+            toggle.tap()
+            let expanded = NSPredicate(format: "label == %@", "地図の全画面表示を終了")
+            expectation(for: expanded, evaluatedWith: toggle)
+            waitForExpectations(timeout: 8)
+            XCTAssertTrue(follow.isHittable)
+            XCTAssertTrue(zoom.isHittable)
+            XCTAssertFalse(target.exists)
+            XCTAssertGreaterThan(follow.frame.midY - normalBottom, app.frame.height * 0.25)
+            zoom.tap()
+            follow.tap()
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "map-fullscreen-\(provider)"
+            shot.lifetime = .keepAlways
+            add(shot)
+            toggle.tap()
+            XCTAssertTrue(target.waitForExistence(timeout: 8))
+            XCTAssertEqual(toggle.label, "地図を全画面表示")
+            XCTAssertEqual(follow.frame.midY, normalBottom, accuracy: 16)
+            app.terminate()
+        }
+    }
+
     func testOpenFreeMapLongPressOpensActionsAtPressedCoordinate() {
         let app = makeParityApp()
         app.launchArguments = ["-displayMode", "1", "-mapProvider", "openfreemap", "-showMapWaypoints", "NO"]

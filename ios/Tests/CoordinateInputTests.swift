@@ -12,17 +12,34 @@ final class CoordinateInputTests: XCTestCase {
     }
 
     func testCoordinateWheels() {
-        XCTAssertEqual(CoordinateInput.wheelRows(35 + 19.528 / 60, latitude: true, format: 1), [35,19,5,2,8,0])
-        XCTAssertEqual(CoordinateInput.wheelValue([139,27,1,3,0,0], latitude: false, format: 1), 139 + 27.130/60, accuracy: 1e-10)
+        XCTAssertEqual(CoordinateInput.wheelRows(35 + 19.528 / 60, latitude: true, format: 1), [35,19,5,2,8,0,0])
+        XCTAssertEqual(CoordinateInput.wheelValue([139,27,1,3,0,0,0], latitude: false, format: 1), 139 + 27.130/60, accuracy: 1e-10)
         for format in 0...2 {
             for value in [0.0, -0.0, 35.3254666667, -35.3254666667, 90.0, -90.0] {
                 let rows = CoordinateInput.wheelRows(value, latitude: true, format: format)
                 XCTAssertEqual(CoordinateInput.wheelValue(rows, latitude: true, format: format), value, accuracy: 0.000009)
             }
         }
-        XCTAssertEqual(CoordinateInput.wheelValue([90,59,9,9,9,0], latitude: true, format: 1), 90)
+        XCTAssertEqual(CoordinateInput.wheelValue([90,59,9,9,9,9,0], latitude: true, format: 1), 90)
         XCTAssertEqual(CoordinateInput.wheelValue([180,59,59,9,9,1], latitude: false, format: 2), -180)
-        XCTAssertEqual(CoordinateInput.wheelValue([0,0,0,0,0,1], latitude: true, format: 1).sign, .minus)
+        XCTAssertEqual(CoordinateInput.wheelValue([0,0,0,0,0,0,1], latitude: true, format: 1).sign, .minus)
+    }
+
+    func testFourDecimalMinuteDigitsAndKeyboardValidation() {
+        let lat = 35 + 17.9768 / 60
+        let lon = 139 + 29.1562 / 60
+        XCTAssertEqual(CoordinateInput.wheelRows(lat, latitude: true, format: 1), [35,17,9,7,6,8,0])
+        XCTAssertEqual(CoordinateInput.wheelValue([139,29,1,5,6,2,0], latitude: false, format: 1), lon, accuracy: 1e-12)
+        XCTAssertEqual(CoordinateInput.keyboardParts(lat, latitude: true, format: 1), ["35","17.9768"])
+        XCTAssertEqual(CoordinateInput.keyboardValue(["35","17.9768"], direction:"N", latitude:true, format:1)!, lat, accuracy:1e-12)
+        XCTAssertEqual(CoordinateInput.keyboardValue(["139","29.1562"], direction:"W", latitude:false, format:1)!, -lon, accuracy:1e-12)
+        XCTAssertEqual(CoordinateInput.keyboardValue(["35.3"], direction:"S", latitude:true, format:0), -35.3)
+        XCTAssertEqual(CoordinateInput.keyboardValue(["35","18","0.25"], direction:"N", latitude:true, format:2)!, 35 + 18.0/60 + 0.25/3600, accuracy:1e-12)
+        XCTAssertNil(CoordinateInput.keyboardValue(["90","0.0001"], direction:"N", latitude:true, format:1))
+        XCTAssertNil(CoordinateInput.keyboardValue(["35","60"], direction:"N", latitude:true, format:1))
+        XCTAssertNil(CoordinateInput.keyboardValue(["35","18","60"], direction:"N", latitude:true, format:2))
+        XCTAssertNil(CoordinateInput.keyboardValue(["35.2"], direction:"E", latitude:true, format:0))
+        XCTAssertNil(CoordinateInput.keyboardValue(["NaN"], direction:"N", latitude:true, format:0))
     }
 
     func testHemisphereConversion() throws {

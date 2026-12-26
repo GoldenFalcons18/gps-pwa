@@ -15,8 +15,8 @@ APP_BUNDLE_ID = "com.goldenfalcons.sailinggps"
 GROUP_NAME = "使用者"
 TEST_LOCALE = "ja"
 TEST_NOTES = <<~NOTES.freeze
-  ウェイポイント名を複数行で入力・保存できるようにしました。
-  地図上の名称表示、再編集、データ出力でも改行を保持します。
+  地図を全画面表示に切り替えられるようにしました。
+  ウェイポイントの座標をキーボードで直接入力でき、度・度分・度分秒の切り替えと度分の小数4桁入力を改善しました。
 NOTES
 API_ROOT = "https://api.appstoreconnect.apple.com/v1"
 
