@@ -626,6 +626,9 @@ final class NativeParityActions: XCTestCase {
             let zoom = app.buttons["地図を拡大"].firstMatch
             let target = app.buttons["目標"].firstMatch
             XCTAssertTrue(toggle.waitForExistence(timeout: 15), app.debugDescription)
+            XCTAssertEqual(toggle.frame.width, 44, accuracy: 2)
+            XCTAssertEqual(toggle.frame.height, 44, accuracy: 2)
+            XCTAssertTrue(toggle.isHittable)
             XCTAssertTrue(follow.isHittable)
             XCTAssertTrue(target.exists)
             let normalBottom = follow.frame.midY

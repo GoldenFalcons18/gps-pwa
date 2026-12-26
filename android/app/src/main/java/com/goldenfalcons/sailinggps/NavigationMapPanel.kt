@@ -171,13 +171,16 @@ class NavigationMapPanel(
         fullScreenButton = androidx.appcompat.widget.AppCompatButton(context).apply {
             text = "⛶"
             contentDescription = "地図を全画面表示"
-            textSize = 22f
+            textSize = 16f
             isAllCaps = false
             setTextColor(Color.WHITE)
-            background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = 8 * context.resources.displayMetrics.density
+            val density = context.resources.displayMetrics.density
+            val visualBackground = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 6 * density
                 setColor(0xffff9f0a.toInt())
             }
+            // 32dp visual control, 44dp accessible touch area.
+            background = android.graphics.drawable.InsetDrawable(visualBackground, (6 * density).toInt())
             backgroundTintList = null
             setPadding(0, 0, 0, 0)
             minWidth = 0
